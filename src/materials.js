@@ -9,7 +9,8 @@
 
 export const RECIPE = {
   RIBBONS: 0, CRYSTALS: 1, STRATA: 2, FOLIAGE: 3, POLYPS: 4, VOID: 5, SILK: 6, LABYRINTH: 7, FEATHERS: 8, FILIGREE: 9,
-  CHLADNI: 10, QUASICRYSTAL: 11, MARBLE: 12, AGATE: 13, SPOTS: 14,
+  CHLADNI: 10, QUASICRYSTAL: 11, MARBLE: 12, AGATE: 13, SPOTS: 14, GIRIH: 15, KNOTS: 16, FROST: 17, BLOOMS: 18,
+  CAUSTICS: 19, VEINS: 20, WHIRLPOOLS: 21, SHELLS: 22, BEADS: 23,
 };
 
 /**
@@ -23,6 +24,9 @@ export const RECIPE = {
  *              dark base, deep, mid, bright, accent. Measured from the texture itself, as shares of light (colours squared), a little
  *              darkened for the shading of the disc's tiles. The disc's edge settles to it.
  */
+/** Colouring for textures whose recipes were written to it, with each colour having about a quarter of the ramp. */
+const EVEN = { stops: [0.20, 0.48, 0.80], soft: [0.11, 0.11, 0.12], accent: [0.05, 0.95, 1.00, 0], pivot: 0.50, spread: 1 };
+
 const STYLES = {
   [RECIPE.RIBBONS]:  { stops: [0.15, 0.50, 1.40],  soft: [0.15, 0.30, 0.50],   accent: [0.38, 0.60, 1.00, 1], pivot: 0.40, spread: 1, average: [0.25, 0.27, 0.24, 0.05, 0.1] },
   [RECIPE.CRYSTALS]: { stops: [-0.10, 0.375, 0.75], soft: [0.10, 0.225, 0.20],  accent: [0.78, 1.00, 0.45, 0], pivot: 0.60, spread: 1, average: [0, 0.1, 0.51, 0.15, 0.05] },
@@ -38,6 +42,15 @@ const STYLES = {
   [RECIPE.MARBLE]:   { stops: [0.165, 0.50, 0.83], soft: [0.12, 0.12, 0.12],   accent: [0.30, 0.70, 1.00, 0], pivot: 0.50, spread: 1, average: [0.23, 0.20, 0.15, 0.15, 0.09] },
   [RECIPE.AGATE]: { stops: [0.25, 0.50, 0.80], soft: [0.13, 0.14, 0.16], accent: [0.10, 0.90, 1.00, 0], pivot: 0.50, spread: 1, average: [0.00, 0.08, 0.22, 0.09, 0.17] },
   [RECIPE.SPOTS]: { stops: [0.20, 0.45, 0.80], soft: [0.10, 0.08, 0.14], accent: [0.30, 0.70, 1.00, 0], pivot: 0.50, spread: 1, average: [0.27, 0.01, 0.27, 0.17, 0.02] },
+  [RECIPE.GIRIH]: { ...EVEN, average: [0.2, 0.03, 0.1, 0.17, 0.06] },
+  [RECIPE.KNOTS]: { ...EVEN, average: [0.14, 0.21, 0.18, 0.05, 0.09] },
+  [RECIPE.FROST]: { ...EVEN, average: [0.07, 0.3, 0.3, 0.14, 0.06] },
+  [RECIPE.BLOOMS]: { ...EVEN, average: [0.11, 0.1, 0.09, 0, 0.17] },
+  [RECIPE.CAUSTICS]: { ...EVEN, average: [0, 0.18, 0.19, 0.07, 0.25] },
+  [RECIPE.VEINS]: { ...EVEN, average: [0, 0.17, 0.34, 0.15, 0.02] },
+  [RECIPE.WHIRLPOOLS]: { ...EVEN, average: [0.04, 0.17, 0.16, 0.17, 0.2] },
+  [RECIPE.SHELLS]: { ...EVEN, average: [0.06, 0.14, 0.17, 0.02, 0.02] },
+  [RECIPE.BEADS]: { ...EVEN, average: [0.12, 0.19, 0.15, 0.13, 0.14] },
 };
 
 /** What lit spots on a dark skin come to, when too small to make out. The style above has it for dark ones on a lit skin. */

@@ -79,6 +79,56 @@ const LOOKS = {
     { knobs: [0, 0, [0.8, 1.2], [-0.55, -0.4]], average: [0.14, 0.18, 0.06, 0.05, 0.04] }, // rosettes far apart on a dark ground
     { knobs: [0, 0, [0.8, 1.2], [0.4, 0.55]], average: [0.09, 0.14, 0.22, 0.21, 0.05] }, // dark eyes in a bright net
   ],
+  [RECIPE.GIRIH]: [
+    { knobs: [0, [1.0, 1.15], 0.045, 0.5] }, // eights
+    { knobs: [1, [1.05, 1.2], 0.028, 0.5], size: 0.7, average: [0.17, 0.08, 0.09, 0.14, 0.17] }, // twelves, edge to edge
+    { knobs: [2, [1.0, 1.15], 0.026, 0.5], size: 0.7, average: [0.19, 0.06, 0.09, 0.17, 0.05] }, // twelves, sixes and fours
+    { knobs: [0, [0.75, 0.85], 0.06, 0.35], size: 0.8, average: [0.09, 0.03, 0.15, 0.24, 0.04] }, // wide straps, sharp points
+  ],
+  [RECIPE.KNOTS]: [
+    { knobs: [[0.3, 0.45], 0.19, 4, 0.15] },
+    { knobs: [[0.1, 0.15], 0.26, 3, 0.1], average: [0.09, 0.13, 0.21, 0.07, 0.17] }, // heavy rope, close woven
+    { knobs: [[0.65, 0.75], 0.14, 5, 0.2], average: [0.17, 0.21, 0.13, 0.04, 0.09] }, // loose and wandering
+  ],
+  [RECIPE.FROST]: [
+    { knobs: [[0.10, 0.12], 0.3, 0.9, 0.6] },
+    { knobs: [[0.07, 0.08], 0.1, 0.9, 0], average: [0.07, 0.3, 0.35, 0.15, 0] }, // fine and straight
+    { knobs: [[0.14, 0.16], 0.8, 0.8, 0.9], size: 0.8, average: [0.17, 0.33, 0.12, 0.11, 0.1] }, // open, with coloured hearts
+  ],
+  [RECIPE.BLOOMS]: [
+    { knobs: [[10, 13], [1.27, 1.33], 0.35, 0.5] },
+    { knobs: [8, [1.39, 1.45], 0.22, 0.382], size: 0.9, average: [0.06, 0.1, 0.17, 0.01, 0.17] }, // broad round petals
+    { knobs: [[15, 18], [1.18, 1.22], 0.3, 0.618], average: [0.11, 0.14, 0.12, 0, 0.12] }, // many small ones
+  ],
+  [RECIPE.CAUSTICS]: [
+    { knobs: [[2.6, 3.2], 8, 0.1, 0.8] },
+    { knobs: [[1.8, 2.2], 14, 0.22, 0], average: [0, 0.31, 0.34, 0.03, 0] }, // thin threads on a lit floor
+    { knobs: [[3.6, 4.2], 6, 0.05, 0.9], average: [0, 0.15, 0.17, 0.09, 0.32] }, // a close net
+  ],
+  [RECIPE.VEINS]: [
+    { knobs: [[0.4, 0.6], 0.028, 0, 0.3] },
+    { knobs: [[0.1, 0.3], 0.022, 1, 0.35], average: [0.09, 0.08, 0.3, 0.15, 0.07] }, // dark and straight, like leading
+    { knobs: [[0.8, 1.0], 0.034, 1, 0.5], average: [0.12, 0.1, 0.19, 0.15, 0.12] }, // dark and bent
+  ],
+  // the first two knobs are whole numbers, and have to go together: see the recipe
+  [RECIPE.WHIRLPOOLS]: [
+    { knobs: [4, 4, 0.10, 2] }, // ribbons
+    { knobs: [8, 4, 0.16, 0], average: [0.29, 0.08, 0.14, 0.21, 0.01] }, // a chequer, winding
+    { knobs: [6, 4, 0.20, 1], average: [0.17, 0.1, 0.1, 0.1, 0.15] }, // pearls
+    { knobs: [10, 0, 0.14, 0], average: [0.28, 0.1, 0.16, 0.19, 0.01] }, // a chequer, straight from eye to eye
+    { knobs: [9, 9, 0.16, 1], average: [0.14, 0.1, 0.1, 0.11, 0.18] }, // small pearls, winding
+    { knobs: [4, 8, 0.12, 2], size: 0.8, average: [0.04, 0.17, 0.17, 0.17, 0.21] }, // ribbons, winding tighter
+  ],
+  [RECIPE.SHELLS]: [
+    { knobs: [[24, 32], 2.0, 1.2, 0.45] },
+    { knobs: [[15, 20], 2.5, 0.6, 0.45], average: [0.06, 0.13, 0.13, 0.04, 0.07] }, // broad, wide open
+    { knobs: [[40, 48], 1.7, 2.0, 0.45], average: [0.03, 0.11, 0.25, 0.02, 0.05] }, // tight, finely ribbed
+  ],
+  [RECIPE.BEADS]: [
+    { knobs: [[10, 12], 0.9, [2.0, 2.6], 12] },
+    { knobs: [[8, 10], 1.2, 0.5, 9], average: [0.12, 0.1, 0.19, 0.11, 0.21] }, // large beads, calm shapes
+    { knobs: [[13, 15], 0.8, 4, 12], average: [0.16, 0.17, 0.16, 0.13, 0.11] }, // small ones, wild shapes
+  ],
 };
 
 /** The look of scene n's texture, with its knobs set. Nothing for a texture that has no looks listed. */

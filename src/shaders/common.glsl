@@ -14,9 +14,13 @@ precision highp float;
 #define PI 3.14159265359
 
 struct Layer {
-  float family;   // 0 wedge, 1 room, 2 hyperbolic disc, 3 log spiral, 4 fold-and-invert fractal, 5 ball of mirrors, 6 bubbles, 7 gasket, 8 band
+  float family;   // 0 wedge, 1 room, 2 hyperbolic disc, 3 log spiral, 4 fold-and-invert fractal, 5 ball of mirrors, 6 bubbles, 7 gasket, 8 band,
+                  // 9 twin eyes, 10 coil, 11 coast, 12 moons, 13 eye rows, 14 inside out, 15 origami, 16 portholes,
+                  // 17 interlock, 18 penrose, 19 twelvefold, 20 limit, 21 vortex, 22 quilt, 23 tracery, 24 lagoons,
+                  // 25 sunflower, 26 rosette, 27 snowflake, 28 blocks, 29 rose window, 30 swell
   float recipe;   // 0 ribbons, 1 crystals, 2 strata, 3 foliage, 4 polyps, 5 void, 6 silk, 7 labyrinth, 8 feathers, 9 filigree,
-                  // 10 chladni, 11 quasicrystal, 12 marble, 13 agate, 14 spots
+                  // 10 chladni, 11 quasicrystal, 12 marble, 13 agate, 14 spots, 15 girih, 16 knots, 17 frost, 18 blooms, 19 caustics,
+                  // 20 veins, 21 whirlpools, 22 shells, 23 beads
   vec4 p0;        // mirror settings, already advanced for how far the scene has arrived
   vec4 p1;
   vec4 cam;       // camera: pan x, pan y, rotation, zoom
@@ -42,16 +46,30 @@ bool isFractal(Layer L){ return abs(L.family-4.0)<0.5; }
 bool isBubbles(Layer L){ return abs(L.family-6.0)<0.5; }
 bool isGasket(Layer L){ return abs(L.family-7.0)<0.5; }
 bool isBand(Layer L){ return abs(L.family-8.0)<0.5; }
+bool isCoil(Layer L){ return abs(L.family-10.0)<0.5; }
+bool isPortholes(Layer L){ return abs(L.family-16.0)<0.5; }
+bool hasEyes(Layer L){ return isSpiral(L) || abs(L.family-9.0)<0.5 || abs(L.family-13.0)<0.5; }       // the spiral and its kin, whose tiles are squares in a logarithm
+bool isLimit(Layer L){ return abs(L.family-20.0)<0.5; }
+bool isQuilt(Layer L){ return abs(L.family-22.0)<0.5; }
+bool isLagoons(Layer L){ return abs(L.family-24.0)<0.5; }
+bool isFlower(Layer L){ return abs(L.family-25.5)<1.0; }            // sunflower and rosette
+bool isRose(Layer L){ return abs(L.family-29.0)<0.5; }
+// Layouts that set their tiles apart, see fields(): the tilings from interlock to vortex, those from the sunflower to the rose window, and some swelling cloths.
+bool isParquet(Layer L){ return abs(L.family-19.0)<2.5 || abs(L.family-27.0)<2.5 || L.family>29.5 && L.p1.z>0.5; }
 bool hairlines(Layer L){ return abs(L.recipe-7.0)<0.5 || abs(L.recipe-10.0)<0.5 || abs(L.recipe-12.5)<1.0; }
 // Layouts whose tiles shrink to nothing somewhere, which need several looks at a pixel there. Nothing hides that place: the
 // pattern is drawn down to the size of a pixel, and only what is left beyond that settles to its average colour.
-bool dwindles(Layer L){ return isDisc(L) || isSpiral(L) || isBubbles(L) || isGasket(L) || isBand(L); }
+bool dwindles(Layer L){
+  return isDisc(L) || isBubbles(L) || isGasket(L) || isBand(L) || hasEyes(L) || isCoil(L) || isPortholes(L) || abs(L.family-11.0)<0.5 || abs(L.family-14.0)<0.5
+    || isLimit(L) || isQuilt(L) || isLagoons(L) || isFlower(L);
+}
 // The size of what there is to see in such a layout: its real cell, about as far from the mirrors as it allows, which it keeps in
-// p1.w, or its texture's detail where that is finer. (The gasket and the bubbles are slow to draw, so there detail has to be finer
-// to count. On the spiral, labyrinths, sand, marble and agate start sooner: their thin lines dull early, which would leave a halo.)
+// p1.w, or its texture's detail where that is finer. (The gasket, the lagoons and the bubbles are slow to draw, so there detail has to be finer
+// to count. Round an eye, labyrinths, sand, marble and agate start sooner: their thin lines dull early, which would leave a halo.)
 float roomOf(Layer L){
-  float detail=isGasket(L) ? 1.3 : isBubbles(L) ? 0.8 : isSpiral(L) && hairlines(L) ? 0.25 : 0.5;
-  return min(isSpiral(L) ? 0.5 : L.p1.w, detail/L.mat.w);
+  float detail=isGasket(L) ? 1.3 : isLagoons(L) ? 1.0 : isBubbles(L) ? 0.8 : hasEyes(L) && hairlines(L) ? 0.25 : 0.5;
+  if(isLimit(L)) return 0.3;                     // its smallest tiles are plain ones, so only their own size counts
+  return min(hasEyes(L) || isFlower(L) ? 0.5 : L.p1.w, detail/L.mat.w);
 }
 bool isVoid(Layer L){ return abs(L.recipe-5.0)<0.5; }
 

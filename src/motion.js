@@ -38,7 +38,9 @@ export function wind(n, arrival, dt, clock, leaving = false) {
   st.matPan[0] += sc.matSpeed * Math.cos(st.matHeading) * dt;
   st.matPan[1] += sc.matSpeed * Math.sin(st.matHeading) * dt;
   st.matRot += sc.matRotRate * dt;
-  if (sc.fam === FAMILY.SPIRAL && !leaving) st.flow += sc.flowRate * smooth(0.45, 0.7, arrival) * dt;
-  if ((sc.fam === FAMILY.SPHERE || sc.fam === FAMILY.BAND) && !leaving) st.flow += sc.flowRate * smooth(0.65, 1, arrival) * dt;
-  if (sc.fam === FAMILY.DISC || sc.fam === FAMILY.GASKET) st.walkAngle += sc.walkRate * dt;
+  if ([FAMILY.SPIRAL, FAMILY.TWINS, FAMILY.EYEROWS, FAMILY.LIMIT, FAMILY.ROSETTE].includes(sc.fam) && !leaving) st.flow += sc.flowRate * smooth(0.45, 0.7, arrival) * dt;
+  if ([FAMILY.SPHERE, FAMILY.BAND, FAMILY.COIL, FAMILY.TRACERY, FAMILY.SUNFLOWER].includes(sc.fam) && !leaving) st.flow += sc.flowRate * smooth(0.65, 1, arrival) * dt;
+  if (sc.fam === FAMILY.QUILT) st.flow += sc.flowRate * smooth(0.65, 1, arrival) * dt;
+  if (sc.fam === FAMILY.ROSE) st.flow += sc.flowRate * dt;       // on its way out too: its rings have nowhere to get to
+  if ([FAMILY.DISC, FAMILY.GASKET, FAMILY.COAST].includes(sc.fam)) st.walkAngle += sc.walkRate * dt;
 }

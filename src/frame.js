@@ -6,6 +6,7 @@ import { scene, opensOut, FAMILY } from './scenes.js';
 import { stateOf, wind } from './motion.js';
 import { spin, after, wayHome } from './ball.js';
 import { slideOf } from './band.js';
+import { GOLDEN_TURN } from './seeds.js';
 import { styleFor } from './materials.js';
 import { paletteRamp } from './palette.js';
 
@@ -65,10 +66,22 @@ function layer(n, arrival, clock, leaving, reach) {
   const x = glide(a);
   const zoom = Math.exp(sc.zoomAmp * Math.sin(clock * sc.f[5] + sc.ph[5]));
 
-  if (sc.fam === FAMILY.WEDGE) {
-    // the point where the mirrors meet starts far off screen and travels to the centre
+  // a wedge: the point where its mirrors meet starts far off screen and travels to the centre
+  const wedge = () => {
     const far = reach / Math.sin(Math.PI / sc.count / 2), near = 0.45 * reach;
-    p0 = [sc.count, (near + far) * Math.pow(near / (near + far), x) - near, 0, 0];
+    return [sc.count, (near + far) * Math.pow(near / (near + far), x) - near, 0, 0];
+  };
+  // layouts that unroll the plane round an eye start with it so far away, or so large, that this much of their first tile holds the screen
+  const faraway = (tile) => reach / (1 - Math.exp(-tile)), near = 0.45;   // near: closer than this, they no longer shrink
+  // A spiral on its way out flows on to the end of its step, where its tiles line up with where they started, except that
+  // every other step leaves them the other way round.
+  const settled = (step = 1) => {
+    const goal = Math.ceil(st.flow / step) * step;
+    return [leaving ? st.flow + (goal - st.flow) * glide((1 - a) / 0.65) : st.flow, leaving && goal / step % 2 !== 0 ? 1 : 0];
+  };
+
+  if (sc.fam === FAMILY.WEDGE) {
+    p0 = wedge();
   } else if (room) {
     // the room starts huge and shrinks around the screen. 0.4714 is from the middle of the triangle to its walls, for
     // a room of size 1 (the square has a little more, a narrow room less)
@@ -82,12 +95,7 @@ function layer(n, arrival, clock, leaving, reach) {
     anim = [walk * Math.cos(st.walkAngle), walk * Math.sin(st.walkAngle), 0, 0];
   } else if (sc.fam === FAMILY.SPIRAL) {
     // the spiral's centre starts far away, where its map is the identity, and travels in
-    const far = reach / (1 - Math.exp(-0.5 / Math.hypot(sc.C[0], sc.C[1]))), near = 0.45;   // near: closer than this, the spiral no longer shrinks
-    // a spiral on its way out flows on to the end of its step, where its tiles line up with where they started,
-    // except that every other step leaves them the other way round
-    const goal = Math.ceil(st.flow);
-    const flow = leaving ? st.flow + (goal - st.flow) * glide((1 - a) / 0.65) : st.flow;
-    p0 = [shrink(far + near, near, x) - near, flow, leaving && goal % 2 !== 0 ? 1 : 0, 0];
+    p0 = [shrink(faraway(0.5 / Math.hypot(...sc.C)) + near, near, x) - near, ...settled(), 0];
     p1 = [sc.C[0], sc.C[1], sc.dir[0], sc.dir[1]];
   } else if (sc.fam === FAMILY.SPHERE) {
     // the ball starts so large that one triangle covers the screen, then shrinks around it and begins to turn
@@ -119,6 +127,117 @@ function layer(n, arrival, clock, leaving, reach) {
     p0 = [flipped ? -size : size, anchor[0] + slide, anchor[1] * (1 - smooth(0.65, 1, a)), al];
     p1 = [HR, HD, ext, inradius];
     anim = [anchor[0], step, tilt, 0];
+  } else if (sc.fam === FAMILY.TWINS) {
+    // the eyes start so far apart that one tile half-way between them covers the screen, then close in from both sides
+    p0 = [shrink(reach / Math.tanh(0.25 / Math.hypot(...sc.C)), sc.apart, x), ...settled(), 0];
+    p1 = [sc.C[0], sc.C[1], 0, 0];
+  } else if (sc.fam === FAMILY.EYEROWS) {
+    // the rows start so large that one tile covers the screen. Its sides are curved, so leave it some room
+    p0 = [shrink(reach * 4 * Math.hypot(...sc.C), sc.R1, x), ...settled(), 0];
+    p1 = [sc.C[0], sc.C[1], 0, 0];
+  } else if (sc.fam === FAMILY.COIL) {
+    // the point it winds round starts far away and travels in, as the spiral's does, while the strips slide as the band's do
+    const { al, HR, HD, ext, tilt, step, anchor, margin, inradius } = sc.band, wound = Math.hypot(...sc.K);
+    const far = faraway(margin / wound), D = shrink(far + near, near, x) - near;
+    const size = (d) => (d + 0.2 * reach) / wound;          // the strips are wider the farther out they are: what counts is how fast they slide out there
+    const { slide, flipped } = slideOf({ band: sc.band, flowRate: sc.flowRate, R1: size(0) }, st.flow, a, leaving, size(D), size(far));
+    p0 = [flipped ? -Math.max(D, 1e-6) : D, anchor[0] + slide, anchor[1], al];
+    p1 = [HR, HD, ext, inradius];
+    anim = [sc.K[0], tilt ? -step : step, anchor[0], sc.K[1]];
+  } else if (sc.fam === FAMILY.COAST) {
+    // the chain starts so large that the screen fits inside it, then closes in and begins to walk
+    const open = Math.min(1 - sc.chain[1], sc.chain[2] - sc.chain[3]), walk = sc.walkSize * smooth(0.65, 1, a);
+    p0 = [shrink(reach / open, sc.R1, x), sc.chain[0], sc.chain[1], 0];
+    p1 = [sc.chain[2], sc.chain[3], 0, open];
+    anim = [walk * Math.cos(st.walkAngle), walk * Math.sin(st.walkAngle), 0, 0];
+  } else if (sc.fam === FAMILY.MOONS) {
+    p0 = sc.count ? wedge() : [shrink(reach / 0.4714, sc.L1, x), sc.four ? 1 : 0, 0, 1];
+    p1 = [sc.count ? 0 : 1, sc.moon, sc.out, sc.turn];
+    anim = [sc.moonlet, sc.out2, 0, 0];
+  } else if (sc.fam === FAMILY.INSIDEOUT) {
+    // the point it is turned round starts so far away that one cell covers the screen, then travels in. The room keeps in step
+    // with it, so that all there is to see is the whole picture shrinking
+    const turn = 0.775, far = reach * (1 + 1.03 * turn / (0.4714 * sc.L1)), D = shrink(far + turn, turn, x) - turn;
+    p0 = [sc.L1 * Math.hypot(D, turn) / turn, sc.four ? 1 : 0, sc.across ? 1 : 0, 1];
+    p1 = [D, 0, 0, 0.25 * p0[0]];
+  } else if (sc.fam === FAMILY.ORIGAMI) {
+    p0 = wedge();
+    p1 = [sc.creases[0], sc.creases[1], sc.creases[2] + 0.06 * Math.sin(clock * 0.04 + sc.ph[1]), sc.creases[3]];      // the paper shifts a little
+  } else if (sc.fam === FAMILY.PORTHOLES) {
+    // the room starts so large that the screen fits in the open middle of a cell, and closes in with its portholes
+    const { four, rim, depth, heart, heartDepth } = sc, open = four ? Math.min(0.5, 0.7071 - rim) : Math.min(0.2886, 0.5773 - rim);
+    p0 = [shrink(reach / open, sc.R1, x), four ? 1 : 0, rim, depth];
+    p1 = [heart, heartDepth, open, 0.15];
+  } else if (sc.fam === FAMILY.INTERLOCK) {
+    // a room, whose walls only bend once they are on screen
+    p0 = [shrink(reach / 0.4714, sc.L1, x), sc.four ? 1 : 0, sc.across ? 1 : 0, 1];
+    p1 = [sc.bend * smooth(0.4, 1, a), sc.twist, sc.swap, sc.L1];
+  } else if (sc.fam === FAMILY.PENROSE) {
+    p0 = wedge();
+    p1 = [sc.tile * Math.pow(1.6180339887, 8), 0, sc.swap, sc.tile];       // the triangle to start from: each of the 8 cuts makes it smaller by the golden ratio
+  } else if (sc.fam === FAMILY.TWELVEFOLD) {
+    p0 = wedge();                                           // three times over, tiles are cut into smaller ones: the first cover far more than the screen
+    p1 = [sc.whole, 3, sc.swap, sc.tile];
+    anim = [sc.shift, 0, 0, 0];
+  } else if (sc.fam === FAMILY.LIMIT) {
+    // a room. Where its tiles shrink towards the middle they also come out of it for ever, each step twice the size of the one before
+    p0 = [shrink(reach / (0.4714 * sc.narrow), sc.L1, x), 1, 0, sc.narrow];
+    p1 = [sc.bend, sc.twist, sc.swap, 0.2];
+    anim = [sc.way, st.flow - Math.floor(st.flow), 0, 0];
+  } else if (sc.fam === FAMILY.VORTEX) {
+    p0 = [shrink(reach / 0.4714, sc.L1, x), 1, 0, 1];
+    p1 = [sc.bend, sc.twist, sc.swap, sc.tile];
+    anim = [sc.sides, sc.shift, ...sc.middle];
+  } else if (sc.fam === FAMILY.QUILT) {
+    // the patches start so large that one tile covers the screen, then close in. Where a square is 1 long, the disc in it is drawn 1.85 times smaller in the middle, and a triangle's 3.06 times
+    p0 = [shrink(reach * (sc.four ? 1.8542 : 3.0599) / (0.97 * sc.open), sc.R1, x), sc.four ? 1 : 0, sc.sides, st.flow];
+    p1 = [0, 0, 0, 0.35 * sc.open];
+  } else if (sc.fam === FAMILY.TRACERY) {
+    // the floor starts so large that one of the ball's triangles covers the screen, and turns as the ball does
+    const { near, around } = sc.ball, steep = sc.four ? 1.8542 : 3.0599, start = steep * reach / (0.97 * Math.tan(Math.asin(near) / 2));
+    const { pose, flipped } = poseOf(sc, st.flow, a, leaving), size = shrink(start, sc.R1, x);
+    p0 = [flipped ? -size : size, near, around[1], around[2]];
+    p1 = pose;
+    const c = Math.cos(st.rot), s = Math.sin(st.rot);        // the lamp stays put while the camera turns
+    anim = [sc.four ? 1 : 0, 0, c * LAMP[0] + s * LAMP[1], c * LAMP[1] - s * LAMP[0]];
+  } else if (sc.fam === FAMILY.LAGOONS) {
+    // the lobes start so large that the middle tile of the middle one covers the screen. 0.8: its sides are curved, so leave it some room
+    p0 = [shrink(reach * sc.steep / (0.8 * sc.open), sc.R1, x), sc.power, sc.near, sc.sea];
+    p1 = [...sc.c, sc.sides, 0.35 * sc.open];
+    anim = [...sc.fork, sc.seaOpen, st.rot];
+  } else if (sc.fam === FAMILY.SUNFLOWER) {
+    // the flower starts so large that one fold of one seed holds the screen, and shrinks. On its way out it grows on until every seed is where
+    // the one before it was, only a golden turn further round. Its middle never comes quite to the middle of the screen, or it would have to hurry
+    const { here, ray, side, margin, middle } = sc.home, [flow] = settled(), whole = Math.floor(flow), turn = leaving ? -Math.ceil(st.flow) * GOLDEN_TURN : 0;
+    const keep = 1 - 0.65 * smooth(0.65, 1, a), turned = ([px, py]) => [px * Math.cos(turn) - py * Math.sin(turn), px * Math.sin(turn) + py * Math.cos(turn)];
+    p0 = [shrink(reach / margin, sc.R1, x), ...turned(middle).map((v) => v * keep), flow - whole];
+    p1 = [-whole * GOLDEN_TURN % (2 * Math.PI), 10 * sc.by + (sc.by - whole % sc.by) % sc.by + sc.ease, sc.swap, 1];
+    anim = [...turned(here), (ray + turn) % (2 * Math.PI), side];
+  } else if (sc.fam === FAMILY.ROSETTE) {
+    // its middle starts far away, as the spiral's does, and its tiles only bend once they are on screen
+    const [flow, flipped] = settled(0.5);
+    p0 = [shrink(faraway(0.146 / Math.hypot(...sc.C)) + near, near, x) - near, flow, sc.puff * smooth(0.4, 1, a), flipped ? -sc.rows : sc.rows];
+    p1 = [...sc.C, sc.swap, 1];
+  } else if (sc.fam === FAMILY.SNOWFLAKE) {
+    const lean = (sc.lean + 4 * Math.sin(clock * 0.05 + sc.ph[1])) * Math.PI / 180;      // its points rise and sink a little
+    p0 = sc.count ? wedge() : [shrink(reach / 0.4714, sc.size, x), sc.four ? 1 : 0, 1, 1];
+    p1 = [sc.notch, lean, sc.swap, sc.tips * (sc.count ? 1 : sc.four ? 0.70710678 * p0[0] : 0.81649658 * p0[0])];
+    anim = [0, 0, sc.count ? 0 : 1, 0];
+  } else if (sc.fam === FAMILY.BLOCKS) {
+    // a room with three walls, with the stack inside it
+    p0 = [shrink(reach / 0.4714, sc.L1, x), sc.big, sc.stack[0], sc.stack[1]];
+    p1 = [sc.stack[2], 0, sc.swap, 0.6 * sc.side];
+    anim = [st.rot + 0.04 * Math.sin(clock * sc.f[1] + sc.ph[1]), 0, 0, 0];      // the camera's turn, which the stack does not take part in
+  } else if (sc.fam === FAMILY.ROSE) {
+    p0 = wedge();
+    p0[2] = sc.heart; p0[3] = st.flow;
+    p1 = [sc.rings[4], sc.rings[5], sc.swap, 0.65];
+    anim = sc.rings.slice(0, 4);
+  } else if (sc.fam === FAMILY.SWELL) {
+    p0 = [shrink(reach / 0.4714, sc.L1, x), sc.four ? 1 : 0, sc.swell * (0.92 + 0.08 * Math.sin(clock * 0.06 + sc.ph[1])), sc.dents];      // the cloth breathes a little
+    p1 = [sc.tiles, sc.rim, sc.swap, 0.5 * sc.L1 / sc.tiles];
+    const c = Math.cos(st.rot), s = Math.sin(st.rot);        // the lamp stays put while the camera turns
+    anim = [c * LAMP[0] + s * LAMP[1], c * LAMP[1] - s * LAMP[0], 0, 0];
   } else {
     p0 = [sc.ks, sc.kc[0] + 0.07 * Math.sin(clock * 0.05 + sc.kPhase), sc.kc[1] + 0.07 * Math.cos(clock * 0.037 + sc.kPhase), sc.levels];
   }

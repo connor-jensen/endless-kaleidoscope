@@ -15,7 +15,8 @@ import { SCENE_SECONDS } from '../src/config.js';
 
 export const LIMITS = { speed: 0.2, stretch: 3 };
 
-const W = 72, H = 48, VIEW_X = 1.78, VIEW_Y = 1.2, STEP = 2.5e-4, TICK = 0.1, CORNER = Math.hypot(VIEW_X, VIEW_Y);
+const W = 72, H = 48, VIEW_X = 1.78, VIEW_Y = 1.2, STEP = 2.5e-4, TICK = 0.025, CORNER = Math.hypot(VIEW_X, VIEW_Y);
+// (TICK is short because a point that passes from one pane of a rose window to the next lands elsewhere in the picture. Over a longer step more of them do, and it reads as speed.)
 const LAYOUTS = Object.keys(FAMILY).map((name) => name.toLowerCase());
 
 const MAIN = `
@@ -29,7 +30,7 @@ void main(){
   vec2 p=(gl_FragCoord.xy/uGrid*2.0-1.0)*uSpan+uShift;
   vec2 yb=camFwd(uLayer[1],p);
   Fold fb=fold(uLayer[1],yb);
-  float t=mix(-uBand,1.0+uBand,uMorph), order=clamp(0.86*fb.order+0.14*noise(fb.q*3.0+1.7),0.0,1.0);
+  float t=mix(-uBand,1.0+uBand,uMorph), order=clamp(0.86*fb.order+0.14*noise((isRose(uLayer[1]) ? fb.back : fb.q)*3.0+1.7),0.0,1.0);
   float w=uArrival<=0.0 ? 0.0 : smoothstep(order-uBand,order+uBand,t);
   if(uOver>0.5){ outColor=vec4(placed(uLayer[1],fb,yb), w, 1.0); return; }
   vec2 ya=camFwd(uLayer[0], uArrival<=0.0 ? p : camInv(uLayer[1],fb.back));

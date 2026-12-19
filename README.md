@@ -133,7 +133,36 @@ The rest follows the same rule:
   with where it started (`slideOf` in `band.js`).
 - **The gasket** is a ring of round mirrors that all touch. Its reflections are discs, each lit as a ball, and ever smaller
   ones fill every gap. It and the bubbles are the slowest layouts to draw, so they take fewer looks at a pixel than the disc
-  does (`finest` in `main.glsl`). It never comes next to the disc or the bubbles (`NOT_BY_GASKET` in `scenes.js`).
+  does (`finest` in `main.glsl`).
+- **Layouts that look alike** never come next to each other (`KIN` in `scenes.js`).
+- **The spiral has kin.** The twin eyes are a spiral with two centres, and the eye rows one with centres all over the plane. The coil
+  winds the band round a point in the same way, into rings, spirals or slices. All of them unroll the plane with a logarithm, fold it
+  there and roll it up again, so what starts as one tile round the screen comes back exactly as it was.
+- **The coast** is a closed chain of touching round mirrors with no wall round it. Its reflections crowd up to a crinkled line, with one
+  picture inside and another outside.
+- **The room has kin too.** Inside out turns it round a point. The portholes put a round mirror wherever its walls cross. One mirror
+  alone would squeeze the whole endless room into each, which is a blur by the middle, so there are two to each porthole, and it shows
+  ring within ring instead.
+- **Moons and origami** are a wedge or a room with more mirrors inside it, which act only on the layout's own texture. So only the wedge
+  or the room has to arrive.
+- **Interlock and Penrose** are the tilings whose tiles are not mirror images. What keeps any layout from tearing is not mirrors but that
+  neighbours show the same picture all along the edge they share, and there are other ways to have that. Interlock is a room whose
+  walls bend into S-shapes, once they are on screen, by waves that have the room's turns but not its mirrors. Penrose cuts a wedge into the
+  two shapes of a tiling that never repeats, and presses both into one triangle, so that like edges always match. Both stretch the
+  picture, so the numbers in `INTERLOCKS` are limits, not tastes.
+- **The tilings after them** work in the same ways. Twelvefold cuts squares and triangles so that every side is a true mirror. The limit, after
+  Escher, halves its tiles for ever towards the walls. The vortex cuts rings of triangles through the middle and slides one half along, which makes a
+  spiral whose arms keep one width. The blocks are a flat tiling shaded to look like cubes.
+- **Maps that only turn and resize** carry one layout into the shape of another. The quilt presses the disc into squares and triangles, the tracery unrolls the
+  ball over the whole plane, and the lagoons press discs into the lobes of a Julia set. Finding the way back through that last map step by step was most
+  of its cost, so it is a short power series instead (`unlobed` in `folds.glsl`).
+- **The flowers**: the sunflower sets seeds the golden angle apart, and each is a kaleidoscope with as many sides as it has neighbours (`seeds.js` finds the one a
+  scene starts in). The rosette is the spiral's floor with its tiles bent to overlap like petals. The snowflake folds the plane until its
+  whole crinkled edge is one straight line.
+- **The rose window is the one exception** to neighbours agreeing along their edges. Its panes do not, but there is lead between them, and every pane ends in the same colour
+  under it. `isRose` marks the places that have to know.
+- **How fast a layout has to be**: at 3456 x 2234 on an M4 Pro none takes much over 10 ms at its slowest with the heaviest texture, where the coil is, and
+  scenes as they come stay under 8. Those that crowd most take fewer looks at a pixel (`finest` in `main.glsl`).
 - **The morph spreads as a narrow wave** that enters along the arriving scene's mirror lines and closes in on the
   middle of each cell, so the last of the old pattern is a window in every cell. It waits until the new mirrors
   are on screen, because it has nothing to follow before then.
@@ -162,6 +191,7 @@ src/
   palette.js          OKLCH palettes, and the colours between two of them
   ball.js             the ball of mirrors: its triangles, and the turns that bring one dead ahead
   band.js             the band: its tiles, and how it slides
+  seeds.js            the sunflower: where its seeds are, and the piece of it a scene starts in
   motion.js           each live scene's drifting camera and material
   frame.js            turns a position in the journey into the shader's inputs
   renderer.js         WebGL: builds each moment's shader ahead of time, draws, adapts the drawing size to the frame rate
@@ -169,7 +199,7 @@ src/
   scroll.js           endless scrolling
   shaders/
     common.glsl       inputs, noise, helpers
-    folds.glsl        the nine mirror layouts
+    folds.glsl        the thirty-one layouts
     fields.glsl       the textures, as numbers
     shade.glsl        mixing two scenes' numbers, and the one colouring step
     main.glsl         puts a pixel through the steps above
@@ -185,7 +215,7 @@ src/
   scene picks one and varies it a little. This is the cheapest way to more variety, as it needs no new shader code. The
   textures without an entry there get their knobs from `knobsOf` in `scenes.js`.
 - **The layouts' variants** are in `scenes.js`: how many mirrors, which tilings (`DISCS`, `BANDS`, `BALLS`), which
-  arrangements of `BUBBLES`, and how narrow a room is.
+  arrangements of `BUBBLES`, the lists from `TWINS` to `SWELLS`, and how narrow a room is.
 - **A new texture** needs a recipe function in `fields.glsl` that fills in a `Fields`, a branch for it in
   `fields()`, a style in `materials.js`, its settings in `knobsOf` and a place in the tables in `scenes.js` that say which textures suit
   which brightness and layout. Keep its `tone` free of jumps (let neighbouring regions meet at a shared value,

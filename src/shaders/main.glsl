@@ -48,10 +48,11 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     float pa=px*fb.backSize*A.cam.w, pb=px*B.cam.w;
     float crowdedByB=dwindles(B) ? pb*fb.size/roomOf(B) : 0.0;
     crowding=crowdedByB;
+    if(first && crowding>FINEST*CROWDED) return vec3(0.0);       // so crowded that the rest could not change how many looks it takes
 
     // The order is how far the point is from B's mirrors, so the wave enters along the mirror lines of every
     // reflection alike, and the last of A is a window in the middle of each cell.
-    if(morphing) w=wave(0.86*fb.order+0.14*noise(fb.q*3.0+1.7));
+    if(morphing) w=wave(0.86*fb.order+0.14*noise((isRose(B) ? fb.back : fb.q)*3.0+1.7));      // (from one pane of a rose window to the next, q jumps)
 
     Fold fa=plainFold();
     if(w<0.999){
@@ -94,13 +95,15 @@ void main(){
   // each pixel follows them further down; only what is left beyond that, a thin line or a dot, settles to the texture's
   // average colour.
   float finest=clamp(round(7000.0/min(uRes.x,uRes.y)),FINEST_SHARP,FINEST);
-  // The bubbles' and the gasket's are crowded in so many places that more would be too slow.
-  if(FAMILY_A==6 || FAMILY_B==6 || FAMILY_A==7 || FAMILY_B==7) finest=3.0;
+  // The bubbles', the gasket's, the coast's, the quilt's and the lagoons' are crowded in so many places that more would be too slow.
+  if(FAMILY_A==6 || FAMILY_B==6 || FAMILY_A==7 || FAMILY_B==7 || FAMILY_A==11 || FAMILY_B==11 || FAMILY_A==22 || FAMILY_B==22 ) finest=3.0;
+  if(FAMILY_A==24 || FAMILY_B==24) finest=2.0;
   int n=int(clamp(ceil(crowding/CROWDED),1.0,finest));
   if(n>1){
     // The change from one look to many comes on gently, or it would show as a ring where the pattern turns brighter.
     float many=smoothstep(CROWDED, 5.0*CROWDED, crowding), size=soft*pow(0.25/float(n), many), eye=1.0+many;
     vec3 sum=vec3(0.0);
+    placeHeld=true;
     for(int i=0;i<int(FINEST*FINEST);i++){
       if(i>=n*n) break;
       vec2 at=(vec2(float(i%n),float(i/n))+0.5)/float(n)-0.5;

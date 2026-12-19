@@ -422,7 +422,7 @@ void filigree(Layer L, Fold f, vec2 s, float pq, float presence, inout Fields F)
     }
     else if(L.p0.z>0.5) filigreeTriangle(f.q, vec2(0.0), corner, tall*vec2(0.1666667,0.2886751), pq, wind, presence, F);
     else filigreeTriangle(f.q, corner, turned, vec2(turned.x,-turned.y), pq, wind, presence, F);
-  } else if(isDisc(L) || isBand(L)) filigreeDisc(f.q, L, pq, wind, presence, F);
+  } else if(isDisc(L) || isBand(L) || isCoil(L)) filigreeDisc(f.q, L, pq, wind, presence, F);
   else {
     float k=L.p1.x>1.5 ? 1.0 : 2.0;
     vec2 g=f.q*k;
@@ -760,6 +760,297 @@ void spots(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
   } else F.light=0.97+(0.14*smoothstep(0.0,0.35,voronoi(p*15.0).y)-0.09)*(1.0-smoothstep(0.009,0.027,pm));
 }
 
+// 15. Girih: the straight straps of Islamic tilework, woven over and under one another into stars.
+//     The plane is laid with regular tiles. From the middle of every edge a strap leaves to either side at the same slant, and in
+//     each tile they meet to make a star with as many points as the tile has sides.
+// knobs: which tiles (0: eights and fours, 1: twelves and threes, 2: twelves, sixes and fours), how steeply the straps leave an
+// edge, half their width, and the share of stars in the accent colour.
+
+// One tile. q: the point, from its middle. inner: from there to its edges. turn: the direction of one edge. id: its random number.
+void girihTile(vec2 q, float sides, float inner, float turn, float id, float lean, vec4 knobs, float pm, float presence, inout Fields F){
+  float W=knobs.z, seg=2.0*PI/sides, a=mod(atan(q.y,q.x)-turn+0.5*seg,seg)-0.5*seg, r=length(q), aa=1.2*pm;
+  vec2 m=vec2(r*cos(a)-inner, r*abs(sin(a)));              // from the middle of the nearest edge
+  float own=-sin(lean)*m.y-cos(lean)*m.x, crossing=-sin(lean)*m.y+cos(lean)*m.x;      // how far from the two straps that cross there
+  // Seen from inside a tile, the strap that leaves an edge to the left always lies on top. That alone makes every strap go over and under by turns.
+  float upper=abs(a>0.0 ? own : crossing), lower=abs(a>0.0 ? crossing : own);
+  float over1=smoothstep(W+aa,W-aa,upper), under1=smoothstep(W+aa,W-aa,lower);
+
+  float star=smoothstep(-aa,aa,own), waist=inner*cos(lean);
+  bool large=sides>7.5;
+  float ground=mix(0.10, large ? mix(0.62,0.36,smoothstep(0.0,1.5*waist,r)) : sides>5.5 ? 0.62 : 0.36, star);
+  float tint=star*step(id,knobs.w)*(large ? smoothstep(0.25*waist,1.1*waist,r) : 1.0);
+  if(large){                                               // a flower of kites in the heart of each large star
+    float kite=abs(sin(a))*r*2.4/waist+abs(cos(a)*r/waist-0.48)-0.30, petal=smoothstep(0.02,-0.02-aa/waist,abs(kite)-0.05);
+    ground=mix(ground,0.95,petal*star);
+    tint*=1.0-petal;
+  }
+
+  // Straps are a little rounded, and each casts a shadow on whatever it lies over.
+  float top=1.0-pow(min(upper/W,1.0),2.0), bottom=1.0-pow(min(lower/W,1.0),2.0);
+  F.tone=mix(mix(ground, 0.70+0.28*bottom, under1), 0.70+0.28*top, over1);
+  F.accent=tint*(1.0-max(over1,under1));
+  float light=mix(mix(0.72,1.0,smoothstep(0.0,2.4*W,min(upper,lower)-W)), 0.80+0.2*bottom, under1);
+  F.light=mix(light*mix(0.5,1.0,smoothstep(0.0,1.6*W,upper-W)), 0.84+0.2*top, over1);
+  float rims=over(line(abs(upper-W),0.010,1.3*pm,presence), line(abs(lower-W),0.010,1.3*pm,presence)*(1.0-over1));
+  float grooves=line(upper,0.006,1.3*pm,presence)*over1+line(lower,0.006,1.3*pm,presence)*under1*(1.0-over1);
+  F.dark=over(0.9*rims, 0.5*grooves);
+}
+
+void girih(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  float lean=knobs.y+0.05*sin(uTime*0.05);                 // stars open and close a little, very slowly
+  if(knobs.x<0.5){
+    vec2 i=floor(s+0.5), q=s-i;
+    if(abs(q.x)+abs(q.y)<0.70710678) girihTile(q,8.0,0.5,0.0,cell(i).z,lean,knobs,pm,presence,F);
+    else { vec2 c=floor(s)+0.5; girihTile(s-c,4.0,0.20710678,0.25*PI,cell(c+40.5).z,lean,knobs,pm,presence,F); }
+    return;
+  }
+  const vec2 H=vec2(1.0,1.7320508), NAME=vec2(2.0,3.4641016);       // NAME turns the middle of any tile into whole numbers
+  vec2 a=floor(s/H+0.5)*H, b=(floor(s/H)+0.5)*H, i=dot(s-a,s-a)<dot(s-b,s-b) ? a : b, q=s-i;
+  float way=atan(q.y,q.x), inner=knobs.x<1.5 ? 0.5 : 0.39433757;
+  if(length(q)*cos(mod(way+PI/12.0,PI/6.0)-PI/12.0)<inner){ girihTile(q,12.0,inner,0.0,cell(floor(i*NAME+0.5)).z,lean,knobs,pm,presence,F); return; }
+  float between=(floor(way/(PI/3.0))+0.5)*PI/3.0, towards=floor(way/(PI/3.0)+0.5)*PI/3.0;   // to the gap between three twelves, and to the next one
+  vec2 gap=0.57735027*vec2(cos(between),sin(between)), next=vec2(cos(towards),sin(towards));
+  if(knobs.x<1.5) girihTile(q-gap,3.0,0.07735027,between+PI,1.0,lean,knobs,pm,presence,F);
+  else if(abs(q.x*next.y-q.y*next.x)<0.10566243) girihTile(q-0.5*next,4.0,0.10566243,towards,1.0,lean,knobs,pm,presence,F);
+  else girihTile(q-gap,6.0,0.18301270,between,cell(floor((i+gap)*NAME+0.5)).z,lean,knobs,pm,presence,F);
+}
+
+// 16. Knots: ropes laid over and under one another without end. Each square of the sheet holds either two ropes that cross, or two
+//     that bend aside and miss each other.
+// knobs: how often they bend aside, half the width of a rope, how many times it is twisted in each square, and how far the sheet sways.
+
+// One rope. off: how far from its middle, t: how far along the square. Comes back as x: how much of the pixel it covers, y: tone, z: light
+vec3 rope(float off, float t, vec4 knobs, float aa){
+  float x=off/knobs.y, body=sqrt(max(1.0-x*x,0.0));
+  float strand=mix(0.6, sqrt(0.5+0.5*cos(2.0*PI*(knobs.z*t+0.55*x))), smoothstep(0.35,0.08,aa*knobs.z));
+  float tone=0.22+0.50*body*(0.45+0.55*strand)+0.30*body*smoothstep(0.5,0.0,abs(x))*strand;
+  return vec3(smoothstep(knobs.y+aa,knobs.y-aa,abs(off)), tone, 0.65+0.4*body);
+}
+
+void knots(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  vec2 p=rot(0.785398)*s;
+  p.y+=knobs.w*sin(0.9*p.x+1.0); p.x+=knobs.w*sin(0.8*p.y+2.0);     // slid along itself, as silk is
+  vec2 i=floor(p), f=p-i-0.5;
+  float W=knobs.y, aa=1.2*pm, pick=cell(i).z, off;
+  vec3 top, under=vec3(0.0,0.0,1.0);
+  if(pick<knobs.x){                                        // two bends, round opposite corners
+    float hand=fract(pick*97.0)<0.5 ? -1.0 : 1.0;
+    f.x*=hand;
+    vec2 v=f.x+f.y>0.0 ? 0.5-f : f+0.5;
+    off=0.5-length(v);
+    top=rope(hand*off, atan(v.y,v.x)/(0.5*PI), knobs, aa);
+  } else {                                                 // a crossing. Which rope lies on top goes by turns, like the squares of a chessboard
+    vec2 along=vec2(f.y,f.x+0.5), up=vec2(-f.x,f.y+0.5);
+    bool even=mod(i.x+i.y,2.0)<0.5;
+    vec2 a=even ? along : up, b=even ? up : along;
+    off=a.x;
+    top=rope(a.x,a.y,knobs,aa);
+    under=rope(b.x,b.y,knobs,aa);
+    under.z*=mix(0.35,1.0,smoothstep(0.0,0.16,abs(off)-W));       // in the shadow of the other
+  }
+  float away=abs(off)-W;
+  F.tone=mix(mix(0.14+0.16*smoothstep(0.0,0.4,away), under.y, under.x), top.y, top.x);
+  F.light=mix(mix(0.6+0.5*smoothstep(0.0,0.25,away), under.z, under.x), top.z, top.x);
+  F.accent=0.9*smoothstep(0.50,0.56,noise(s*0.6+3.0))*max(top.x,under.x)*smoothstep(0.85,0.6,F.tone);
+  F.dark=0.9*line(abs(away), 0.014, 1.3*pm, presence);
+}
+
+// The nearest of a scatter of points. xy: the way from it to here, z: how far the border with the next one is, w: its random number
+vec4 nearest(vec2 p){
+  vec2 i=floor(p), f=p-i, a=vec2(0.0), b=vec2(0.0);
+  float d1=9.0, d2=9.0, id=0.0;
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=vec2(float(x),float(y));
+    vec4 c=cell(i+g);
+    vec2 r=f-g-0.08-0.84*c.xy;
+    float d=dot(r,r);
+    if(d<d1){ d2=d1; b=a; d1=d; a=r; id=c.z; } else if(d<d2){ d2=d; b=r; }
+  }}
+  return vec4(a, (d2-d1)/(2.0*max(length(a-b),1e-3)), id);
+}
+
+// How much of a pixel a line of half-width w covers. Thinner than a pixel, it dims.
+float filament(float d, float w, float px){ return smoothstep(w+px,w-px,d)*min(1.0,w/(0.5*px)); }
+
+// 17. Frost: ice crystals on a window. Each has six arms, which branch, and branch again, until they meet the next crystal.
+// knobs: the space between branches, how bent the sheet is, how long the branches are, and how much colour the hearts have.
+void frost(vec2 s, float pm, vec4 knobs, inout Fields F){
+  const float T=0.57735027, S=0.8660254;                   // branches leave at 60 degrees: one over its tangent, and its sine
+  vec4 c=nearest(s+knobs.y*(vec2(noise(s*1.3),noise(s*1.3+9.0))-0.5));
+  float r=length(c.xy), a=mod(atan(c.y,c.x)+c.w*40.0+PI/6.0,PI/3.0)-PI/6.0;
+  float room=smoothstep(0.0,0.10,c.z-0.012), px=1.1*pm;    // everything thins towards the border, so crystals never touch
+  vec2 v=r*vec2(cos(a),abs(sin(a)));
+
+  // An arm, and the nearest branch on this side of it: how far along that branch this is, and how far off it
+  float ice=filament(v.y, 0.016*room*(1.0-0.5*smoothstep(0.0,0.8,v.x)), px);
+  float gap=knobs.x, root=v.x-v.y*T, k=max(floor(root/gap+0.5),1.0), along=v.y/S, off=abs(root-k*gap)*S;
+  float luck=corners(vec2(a>0.0 ? k : k+50.0,floor(c.w*900.0))).x;
+  float reach=k*gap*(0.45+0.55*luck)*knobs.z, left=reach-along, d=left>0.0 ? off : length(vec2(off,left));
+  ice=max(ice, 0.9*filament(d, 0.0095*room*smoothstep(-0.02,0.12,left), px));
+  // and the same again for the barbs on a branch
+  float fine=0.3*gap, root2=along-off*T, k2=max(floor(root2/fine+0.5),1.0), off2=abs(root2-k2*fine)*S;
+  float left2=min(0.5*gap,0.55*max(reach-k2*fine,0.0))-off/S, d2=left2>0.0 ? off2 : length(vec2(off2,left2));
+  ice=max(ice, mix(0.35*step(0.0,left2), 0.75*filament(d2,0.005*room,px), smoothstep(0.55,0.2,2.0*px/fine)));   // too fine to see, they are a haze
+
+  float haze=exp(-16.0*min(v.y,1.3*d))*room;
+  F.tone=0.06+0.42*haze+0.10*room+0.62*ice;
+  F.accent=knobs.w*smoothstep(0.45,0.05,r)*(1.0-ice);
+  F.light=0.75+0.35*room;
+  F.glow=0.35*pow(max(1.0-2.2*r,0.0),3.0);
+}
+
+// Round things lying in a heap, big and small: which of them is on top here? xy: the way from its middle, z: its random number,
+// w: its radius, 0 where there is none. clear: how far off the edge of anything lying higher is, which is where its shadow falls.
+vec4 heap(vec2 p, out float clear){
+  vec2 i=floor(p), f=p-i;
+  vec4 best=vec4(0.0,0.0,-1.0,0.0);
+  clear=1.0;
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=vec2(float(x),float(y));
+    vec4 c=cell(i+g);
+    vec2 r=f-g-0.15-0.7*c.xy;
+    float R=0.67+0.465*fract(c.z*13.7), off=length(r)-R;
+    if(off<0.0){ if(c.z>best.z) best=vec4(r,c.z,R); }
+  }}
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=vec2(float(x),float(y));
+    vec4 c=cell(i+g);
+    if(c.z>best.z) clear=min(clear, length(f-g-0.15-0.7*c.xy)-0.67-0.465*fract(c.z*13.7));
+  }}
+  return best;
+}
+
+// 18. Blooms: dahlias in a heap. A flower is ring upon ring of petals, each ring lying on the next larger one.
+// knobs: petals to a ring, how much wider each ring is than the last, how pointed petals are, and how far each ring is turned on the last.
+void blooms(vec2 s, float pm, vec4 knobs, inout Fields F){
+  float clear;
+  vec4 b=heap(s,clear);
+  F.tone=0.30*noise(s*9.0); F.light=0.75;                  // the dark under the flowers
+  if(b.w<=0.0) return;
+  float n=floor(knobs.x), wider=log(knobs.y), r=length(b.xy), a=n*(atan(b.y,b.x)/(2.0*PI)+b.z*7.0);
+  // Rings are numbered outwards, ending at 0. Start from the smallest that could reach this far and step out until a petal covers it.
+  float ring=ceil(log(max(r,1e-4)/b.w)/wider), x=0.0, tip=0.0, above=0.0;
+  bool found=false;
+  for(int k=-1;k<4;k++){
+    float j=ring+float(k);
+    if(j>0.5) break;
+    x=2.0*abs(fract(a+j*knobs.w)-0.5);                     // 0 along the middle of a petal, 1 between two
+    tip=b.w*exp(wider*j)*(1.0-knobs.z*pow(x,1.7));
+    if(r<tip && k>=0){ ring=j; found=true; break; }
+    above=max(above,tip);
+  }
+  if(!found) return;
+  float size=tip*(1.0-exp(-wider))+1e-4, down=clamp((tip-r)/size,0.0,2.0);      // 0 at the tip of the petal, 1 where the next ring covers it
+  float age=clamp(-ring*wider/2.2,0.0,1.0), edge=min(1.2*down, (1.0-x)*PI/n*r/size*1.4), crisp=smoothstep(0.0,max(0.10,1.6*pm/size),edge);
+  float tone=mix(0.30,0.86,smoothstep(1.2,0.0,down))-0.12*(1.0-x)*(1.0-x)+0.12*(age-0.4);
+  F.tone=mix(0.16,tone,crisp);                             // petals meet at a shared dark value
+  F.accent=0.9*(fract(b.z*5.3)<0.4 ? 1.0 : smoothstep(0.55,0.95,age))*crisp*smoothstep(1.25,0.55,F.tone+0.25*down);
+  F.light=(0.55+0.45*smoothstep(0.0,0.55,(r-above)/size))*(0.9+0.14*x)*mix(0.45,1.0,smoothstep(0.0,0.22,clear));
+  float heart=smoothstep(0.085*b.w+pm,0.085*b.w-pm,r);
+  F.tone=mix(F.tone,0.95,heart); F.accent*=1.0-heart;
+}
+
+// 19. Caustics: the net of light that sun makes on the floor of a pool.
+// knobs: how fine the net is, how thin its threads, how light the floor is, and how strong the accent's patches are.
+void caustics(vec2 s, vec4 knobs, inout Fields F){
+  vec2 p=s*knobs.x+0.9*vec2(noise(s*0.7),noise(s*0.7+5.0)), i=p;
+  float dim=1.0;
+  for(int n=1;n<=5;n++){                                   // each ripple bends the light a little further, on its own clock
+    float t=uTime*0.045*(1.0-3.5/float(n))+3.7*float(n);
+    i=p+vec2(cos(t-i.x)+sin(t+i.y), sin(t-i.y)+cos(t+i.x));
+    vec2 q=vec2(sin(i.x+t),cos(i.y+t));
+    dim+=0.8*abs(q.x*q.y)/max(length(q),1e-3);
+  }
+  float lit=clamp(1.17-pow(0.2*dim,1.4),0.0,1.1), net=min(pow(lit,knobs.y),1.0), soft=lit*lit*lit;
+  F.tone=knobs.z+0.50*soft+0.85*net;
+  F.accent=knobs.w*smoothstep(0.35,0.75,noise(s*0.8+4.0))*smoothstep(0.75,0.35,net);
+  F.light=0.8+0.25*soft;
+  F.glow=0.25*net*net;
+}
+
+// 20. Veins: the ribs of a leaf, or leading in a window. Heavy ones cut it into panes, finer ones cut each pane, and finer ones those.
+// knobs: how bent the ribs are, half the width of the heavy ones, 1 for dark ribs and 0 for pale, and the share of panes in the accent.
+void veins(vec2 s, float pm, vec4 knobs, inout Fields F){
+  vec2 p=s+knobs.x*(vec2(fbm(s*1.2),fbm(s*1.2+7.0))-0.5);
+  vec4 a=nearest(p), b=nearest(p*2.7+60.0*a.w), c=nearest(p*7.4+60.0*a.w+80.0*b.w);
+  float W=knobs.y, d1=a.z, d2=b.z/2.7, d3=c.z/7.4, px=1.2*pm, w1=W*(1.0+0.8*smoothstep(0.35,0.75,length(a.xy))), w2=0.42*W;
+  float ribs=max(filament(d1,w1,px), max(0.95*filament(d2,w2,px), 0.8*filament(d3,0.17*W,px)*smoothstep(0.05,0.02,2.0*pm)));
+  float pane=0.34+0.30*(a.w-0.5)+0.22*(b.w-0.5)+0.14*(c.w-0.5)+0.22*smoothstep(0.30,0.0,d1)+0.10*smoothstep(0.0,0.05,d2);
+  pane=mix(0.45,pane,smoothstep(0.0,max(0.02,px),min(d1,d2)));            // panes meet at a shared middle value
+  F.tone=knobs.z<0.5 ? mix(pane,0.98,ribs) : mix(pane+0.25,0.04,ribs);
+  F.accent=0.9*step(fract(a.w*7.7),knobs.w)*(1.0-ribs)*smoothstep(0.0,0.25,d1);
+  F.light=mix(0.78+0.25*smoothstep(0.0,0.04,min(d1-w1,d2-w2)), 1.0, ribs);
+}
+
+// 21. Whirlpools: arms that wind out of one eye and into the next. They follow a map that turns and resizes but never squashes (the
+//     logarithm of a function that is nothing in some places and endless in others, see folds.glsl), so every scale in it keeps its shape, from eye to eye.
+// knobs: how many arms, how far they wind, how large the eyes are, and what the arms are made of: 0 a chequer, 1 pearls, 2 ribbons.
+//        Arms and winding have to add up to an even number, and ribbons need their arms in fours, or they would not meet.
+void whirlpools(vec2 s, float pm, vec4 knobs, inout Fields F){
+  vec2 z=s*2.2, slope, f=eyed(z,slope);
+  z-=floor(z/PI+0.5)*PI;
+  vec2 w=cmul(knobs.xy, vec2(0.5*log(max(dot(f,f),1e-12)), atan(f.y,f.x))/PI);
+  w.x-=uTime*0.012;
+  float eye=min(length(z), length(abs(z)-0.5*PI)), px=2.2*pm*length(knobs.xy)/PI*(1.0/max(eye,0.02)+0.3);      // a pixel, in scales
+  vec2 i=floor(w), q=w-i-0.5;
+  float aa=max(0.04,1.3*px), odd=mod(i.x+i.y,2.0), tone, light, tint=0.0;
+  if(knobs.w<0.5){                                         // a chequer of pillows
+    float edge=0.5-max(abs(q.x),abs(q.y));
+    tone=mix(0.48, odd<0.5 ? 0.04 : 0.80+0.2*smoothstep(0.1,0.4,edge), smoothstep(0.0,aa,edge));
+    light=0.82+0.25*smoothstep(0.0,0.3,edge);
+  } else if(knobs.w<1.5){                                  // pearls, every other one in the accent
+    float r=length(q), k=smoothstep(0.46+0.5*aa,0.46-0.5*aa,r), shine=0.40+0.55*smoothstep(0.42,0.1,length(q-0.08));
+    tone=mix(0.06,shine,k); tint=k*odd*smoothstep(0.9,0.6,shine);
+    light=0.75+0.35*smoothstep(0.46,0.2,r);
+  } else {                                                 // ribbons, ribbed like a feather
+    float v=abs(q.y), k=smoothstep(0.0,aa,0.5-v), body=sqrt(max(1.0-4.0*v*v,0.0)), kind=mod(i.y,4.0);
+    float colour=kind<0.5 ? 0.95 : kind<1.5 ? 0.36 : kind<2.5 ? 0.64 : 0.36;
+    tone=mix(0.05, colour*(0.72+0.28*body)+0.10*cos(2.0*PI*(3.0*w.x+2.0*v))*smoothstep(0.3,0.1,px), k);
+    tint=kind>2.5 ? k : 0.0;
+    light=0.6+0.45*body;
+  }
+  // an eye where they all meet, dark in the middle
+  float iris=smoothstep(knobs.z+3.0*pm,knobs.z-3.0*pm,eye), pupil=smoothstep(0.55*knobs.z+3.0*pm,0.55*knobs.z-3.0*pm,eye);
+  F.tone=mix(mix(tone,0.6,iris),0.02,pupil); F.accent=mix(tint,1.0,iris)*(1.0-pupil); F.light=mix(light,1.0,iris);
+  F.wash=smoothstep(0.8,2.2,px)*(1.0-iris);
+}
+
+// 22. Shells: ammonites in a heap, coiled and ribbed.
+// knobs: ribs to a turn, how much wider each turn is than the last, how far ribs lean, and how many shells are striped in the accent.
+void shells(vec2 s, float pm, vec4 knobs, inout Fields F){
+  float clear;
+  vec4 b=heap(s,clear);
+  float shadow=mix(0.4,1.0,smoothstep(0.0,0.2,clear)), stone=0.16+0.16*noise(s*6.0);
+  F.tone=stone; F.light=0.8*shadow;
+  if(b.w<=0.0) return;
+  float hand=fract(b.z*17.0)<0.5 ? 1.0 : -1.0, r=length(b.xy), a=fract(hand*atan(b.y,b.x)/(2.0*PI)+b.z*9.0);
+  float coil=min(log(max(r,1e-4)/b.w)/log(knobs.y)+a, 0.999), turn=floor(coil), w=coil-turn;       // which turn this is, counted inwards from the mouth, and how far across it
+  if(turn>-0.5){ F.light*=mix(0.4,1.0,smoothstep(0.0,0.4,w)); return; }                            // past the last turn: stone, in its shadow
+  float px=pm/max(b.w*pow(knobs.y,turn-a)*(knobs.y-1.0),1e-4), tube=sqrt(max(1.0-pow(2.0*w-1.0,2.0),0.0)), ribs=floor(knobs.x+0.5);
+  float rib=mix(0.5, 0.5+0.5*cos(2.0*PI*(ribs*a-knobs.z*w*w)), smoothstep(0.35,0.12,0.35*px*ribs));
+  float lit=0.5+0.5*dot(normalize(b.xy),vec2(0.6,0.8))*(2.0*w-1.0), seam=smoothstep(0.0,max(0.08,1.5*px),min(w,1.0-w));
+  F.tone=mix(0.08, 0.12+0.40*tube+0.30*rib*tube+0.18*lit, seam);
+  F.accent=(fract(b.z*5.9)<knobs.w ? 0.85 : 0.0)*seam*(1.0-rib)*smoothstep(0.1,0.5,tube);
+  F.light=(0.62+0.30*tube+0.18*rib*tube)*shadow;
+  F.glow=0.35*pow(rib*tube,6.0)*smoothstep(0.55,0.75,w)*smoothstep(0.95,0.8,w);
+  F.wash=smoothstep(0.4,1.0,px);
+}
+
+// 23. Beads: a picture in glass beads, each of one colour throughout.
+// knobs: how many beads to a unit, how close together the shapes in the picture are, how turbulent it is, and how many bands it has.
+void beads(vec2 s, float pm, vec4 knobs, inout Fields F){
+  const vec2 H=vec2(1.0,1.7320508);
+  vec2 p=s*knobs.x, a=floor(p/H+0.5)*H, b=(floor(p/H)+0.5)*H, i=dot(p-a,p-a)<dot(p-b,p-b) ? a : b, q=(p-i)/0.49;    // packed as closely as they go
+  vec2 at=i/knobs.x*knobs.y;
+  float px=pm*knobs.x, kind=mod(floor(knobs.w*fbm(at+knobs.z*fbm(0.9*at))),5.0), shade=cell(floor(i*vec2(2.0,1.1547005)+0.5)).z-0.5;
+  float tone=kind<0.5 ? 0.14 : kind<1.5 ? 0.42 : kind<2.5 ? 0.95 : kind<3.5 ? 0.66 : 0.5;
+  float r=length(q), near=smoothstep(0.35,0.12,px), k=mix(0.9, smoothstep(1.0+2.0*px,1.0-2.0*px,r), near);      // from too far off, only its colour shows
+  F.tone=mix(0.04, tone+0.10*shade, k);
+  F.accent=kind>3.5 ? k : 0.0;
+  F.light=mix(0.9, 0.45+0.65*sqrt(max(1.0-r*r,0.0))+0.12*smoothstep(1.0,0.4,length(q+vec2(0.25,0.35))), near);
+  F.glow=near*(0.75*smoothstep(0.30,0.12,length(q-vec2(0.32,0.38)))+0.12*smoothstep(0.5,0.2,length(q+vec2(0.35,0.42))));   // a lamp, and light that has come through
+}
+
 // One scene's fields at a folded point: its material, then its mirror lines laid on top.
 // px is the size of a pixel where the point was before it was folded. Every edge is blended over at least that much.
 // presence is how much of this pixel belongs to this scene, 0 to 1.
@@ -789,8 +1080,32 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   else if(abs(L.recipe-12.0)<0.5) marble(s,pm,L.knobs,presence,F);
   else if(abs(L.recipe-13.0)<0.5) agate(s,pm,L.knobs,presence,F);
   else if(abs(L.recipe-14.0)<0.5) spots(s,pm,L.knobs,presence,F);
+  else if(abs(L.recipe-15.0)<0.5) girih(s,pm,L.knobs,presence,F);
+  else if(abs(L.recipe-16.0)<0.5) knots(s,pm,L.knobs,presence,F);
+  else if(abs(L.recipe-17.0)<0.5) frost(s,pm,L.knobs,F);
+  else if(abs(L.recipe-18.0)<0.5) blooms(s,pm,L.knobs,F);
+  else if(abs(L.recipe-19.0)<0.5) caustics(s,L.knobs,F);
+  else if(abs(L.recipe-20.0)<0.5) veins(s,pm,L.knobs,F);
+  else if(abs(L.recipe-21.0)<0.5) whirlpools(s,pm,L.knobs,F);
+  else if(abs(L.recipe-22.0)<0.5) shells(s,pm,L.knobs,F);
+  else if(abs(L.recipe-23.0)<0.5) beads(s,pm,L.knobs,F);
 
-  F.wash=max(F.wash, smoothstep(0.3,0.85,pm));
+  float fine=smoothstep(0.3,0.85,pm);             // 1 where the texture's detail is finer than a pixel
+  if(isLimit(L)){                                 // there its tiles go on as plain ones, each in the colour of its kind, down to the size of a pixel
+    F.tone=mix(F.tone, f.odd>1.5 ? 0.45 : 0.7, fine); F.accent*=1.0-fine; F.light=mix(F.light,0.95,fine); F.glow*=1.0-fine; F.wash=0.0;
+    fine=smoothstep(0.5,1.4,pq/L.p1.w);
+  }
+  if(isParquet(L)){
+    // p1.z: 1 to swap light and dark in half the tiles (and the limit has a third kind, in the accent colour). They meet at a shared middle value, under an outline, so tone has no jumps. p1.w: the size of a tile
+    if(f.odd>1.5) F.accent=0.75*smoothstep(0.2,0.6,F.tone);
+    else if(f.odd*L.p1.z>0.5){ F.tone=1.02-F.tone; F.accent=0.0; }
+    float own=smoothstep(0.0,max(0.02*L.p1.w,2.0*pq),f.edge);
+    F.tone=mix(0.5,F.tone,own); F.accent*=own;
+    if(isRose(L)){ F.light=mix(1.0,F.light,own); F.glow*=own; F.bright*=own; }     // its panes do not agree, so here nothing of them may reach the lead
+    F.dark=over(F.dark, 0.9*line(f.edge, 0.016*L.p1.w, 1.6*pq, presence));
+  }
+
+  F.wash=max(F.wash, fine);
   F.bright*=1.0-F.wash;                           // the material's own lines wash out with it
   F.dark*=1.0-F.wash;
 
