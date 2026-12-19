@@ -167,3 +167,7 @@ src/
 ## Requirements
 
 A browser with WebGL 2. Without it, or if the shader fails to build, the page shows a plain gradient.
+
+## License
+
+[MIT](LICENSE)
