@@ -30,7 +30,6 @@ Fields mixFields(Fields a, Style sa, Fields b, Style sb, float w){
   F.glow=mix(a.glow,b.glow,w);
   F.wash=mix(a.wash,b.wash,w);
   F.blend=mix(a.blend,b.blend,w);
-  F.sink=mix(a.sink,b.sink,w);
   F.bright=over(a.bright,b.bright);   // lines were already thinned by each scene's presence
   F.dark=over(a.dark,b.dark);
   F.rim=over(a.rim,b.rim);
@@ -51,7 +50,6 @@ vec3 shade(Fields F, Style st, vec3 P[5]){
   col=mix(col, mix(0.5*(P[1]+P[2]),average,F.blend), F.wash);
   col=mix(col, P[3], F.bright);
   col=mix(col, P[0]*0.8, F.dark);
-  col=mix(col, P[0], F.sink);
   return mix(col, P[3], F.rim);
 }
 

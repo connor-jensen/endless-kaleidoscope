@@ -14,22 +14,22 @@ struct Fields {
   float light;    // shading: multiplies the colour, 1 is neutral
   float glow;     // highlights: adds the bright colour
   float wash;     // 1 where detail is finer than a pixel and should settle to one colour
-  float blend;    // which colour: 0 a plain mix of deep and mid, 1 the texture's true average, which hides the disc's edge
-  float sink;     // 1 where the picture should sink to the base colour
+  float blend;    // which colour: 0 a plain mix of deep and mid, 1 the texture's true average, for where tiles shrink to nothing
   float bright;   // bright lines: frost on cell borders, bright mirror lines
   float dark;     // dark lines: seams between bands, veins along mirrors
   float rim;      // rings of light round bubbles, which lie over everything
 };
 
-Fields emptyFields(){ return Fields(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
+Fields emptyFields(){ return Fields(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
 
 // Lays one line layer over another.
 float over(float a, float b){ return 1.0-(1.0-a)*(1.0-b); }
 
 // 0. Ribbons: curtains of light over a dark ground, with stars in the gaps.
+// knobs: how narrow the curtains are, how fine their rays, 1 for stars, and how far they sway.
 void ribbons(vec2 s, float rad, vec4 knobs, inout Fields F){
   float w=fbm(s*1.1+vec2(0.0,uTime*0.035));
-  float v=fbm(vec2(s.x*knobs.x+w*1.8, s.y*0.85-uTime*0.025));
+  float v=fbm(vec2(s.x*knobs.x+w*knobs.w, s.y*0.85-uTime*0.025));
   float curtain=smoothstep(0.26,0.6,v);
   float rays=0.62+0.38*sin(s.x*knobs.y+w*10.0+s.y*4.0);
   float hue=fbm(s*0.75+9.3)+0.16*(rad-0.9);
@@ -42,30 +42,46 @@ void ribbons(vec2 s, float rad, vec4 knobs, inout Fields F){
 }
 
 // 1. Crystals: facets, each its own shade, with frost along the borders.
-void crystals(vec2 s, float pm, float presence, inout Fields F){
-  s=rot(0.4)*s;
-  vec3 vo=voronoi(s+0.4*vec2(fbm(s*1.3), fbm(s*1.3+4.1)));
+// knobs: how melted they are (0 is cut dead straight), how drawn out, how far each is cut into smaller ones, and how wide the frost is.
+void crystals(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  s=rot(0.4)*s*vec2(knobs.y,1.0/knobs.y);
+  pm*=knobs.y;
+  vec3 vo=voronoi(s+knobs.x*vec2(fbm(s*1.3), fbm(s*1.3+4.1)));
+  if(knobs.z>0.0){                                // the small facets meet at a middle value too, and level out towards the large one's border
+    vec3 cut=voronoi(s*2.3+9.0+vo.z*7.0);
+    vo.z=mix(vo.z, mix(0.5,cut.z,smoothstep(0.0,max(0.06,5.8*pm),cut.y)), knobs.z*smoothstep(0.0,max(0.12,2.5*pm),vo.y));
+  }
   float depth=fbm(s*0.8+2.0+uTime*0.01);
   float id=mix(0.5, vo.z, smoothstep(0.0, max(0.06,2.5*pm), vo.y));   // facets meet at a shared middle value, so tone has no jumps
   F.tone=id*0.55+depth*0.65;
   F.accent=id;
   F.light=0.7+0.3*smoothstep(0.0, max(0.09,3.0*pm), vo.y);
   F.glow=pow(max(1.0-vo.x,0.0),7.0)*0.2;
-  F.bright=line(vo.y, 0.03, 2.0*pm, presence)*0.6;
+  F.bright=line(vo.y, knobs.w, 2.0*pm, presence)*0.6;
 }
 
-// 2. Strata: bands of flat colour, cut by dark seams. The bands cycle deep, mid, bright, accent, base, half accent.
+// 2. Strata: bands of flat colour, cut by dark seams. There are six kinds: deep, mid, bright, accent, base, half accent.
+// knobs: how many bands, how turbulent they are, how drawn out, and the order their colours come in.
 float bandTone(float h){ return h<0.5 ? 0.33 : h<1.5 ? 0.66 : h<2.5 ? 1.0 : h<3.5 ? 0.66 : h<4.5 ? 0.0 : 0.66; }
 float bandAccent(float h){ return h<2.5 ? 0.0 : h<3.5 ? 1.0 : h<4.5 ? 0.0 : 0.5; }
+// Which kind the h-th band is: each in turn, light against dark, up the ramp and down again, or the accent on either side of the light.
+float bandKind(float h, float order){
+  if(order<0.5) return h;
+  if(order<1.5) return h<0.5 ? 4.0 : h<1.5 ? 2.0 : h<2.5 ? 0.0 : h<3.5 ? 2.0 : h<4.5 ? 4.0 : 3.0;
+  if(order<2.5) return h<0.5 ? 4.0 : h<1.5 ? 0.0 : h<2.5 ? 1.0 : h<3.5 ? 2.0 : h<4.5 ? 1.0 : 0.0;
+  return h<0.5 ? 4.0 : h<1.5 ? 3.0 : h<2.5 ? 2.0 : h<3.5 ? 3.0 : h<4.5 ? 4.0 : 0.0;
+}
 void strata(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
-  vec3 w=fbmSlope(s*0.9), v=fbmSlope(vec2(s.x*0.7,s.y*2.1)+w.x*2.3);
+  vec2 drawn=1.21243557*vec2(1.0/knobs.z,knobs.z);
+  vec3 w=fbmSlope(s*0.9), v=fbmSlope(s*drawn+w.x*knobs.y);
   float bands=v.x*knobs.x;
-  vec2 slope=knobs.x*(v.yz*vec2(0.7,2.1)+(v.y+v.z)*2.3*0.9*w.yz);
+  vec2 slope=knobs.x*(v.yz*drawn+(v.y+v.z)*knobs.y*0.9*w.yz);
   float bw=min(1.18*pm*length(slope),4.0);       // one pixel, measured in bands
   float fb=fract(bands);
   float h=mod(floor(bands),6.0);
   float d=min(fb,1.0-fb);                        // distance to the nearest seam
   float hn=mod(h+(fb<0.5 ? 5.0 : 1.0),6.0);      // the band on the other side of that seam
+  h=bandKind(h,knobs.w); hn=bandKind(hn,knobs.w);
   float own=0.5+0.5*smoothstep(0.0, max(0.03,bw), d);   // neighbours meet half-way at the seam, so tone has no jumps
   F.tone=mix(bandTone(hn), bandTone(h), own);
   F.accent=mix(bandAccent(hn), bandAccent(h), own);
@@ -75,20 +91,26 @@ void strata(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
 }
 
 // 3. Foliage: soft masses climbing the whole ramp, with blossoms of the accent colour.
-void foliage(vec2 s, inout Fields F){
+// knobs: how much it swirls, how drawn out it is, how far the masses sharpen into bright ridges, and how freely it blossoms.
+void foliage(vec2 s, vec4 knobs, inout Fields F){
+  s*=vec2(knobs.y,1.0/knobs.y);
   float w=fbm(s*1.1);
-  F.tone=fbm(s*1.5+w*1.9+vec2(uTime*0.012,0.0));
-  F.accent=fbm(s*2.1+7.7);
+  float mass=fbm(s*1.5+w*knobs.x+vec2(uTime*0.012,0.0)), off=mass-0.5;
+  F.tone=mix(mass, 1.02-2.6*sqrt(off*off+0.0004), knobs.z);   // a ridge runs wherever the mass passes its middle height
+  F.accent=fbm(s*2.1+7.7)+knobs.w;
 }
 
 // 4. Polyps: discs of colour on dark water, each with a pale heart, under moving caustics.
-void polyps(vec2 s, float pm, inout Fields F){
+// knobs: how misshapen they are, how far they grow to fill the space between them, how many rings each has, and the size of its heart.
+void polyps(vec2 s, float pm, vec4 knobs, inout Fields F){
   vec2 wv=vec2(fbm(s*1.2+uTime*0.03), fbm(s*1.2+5.2));
-  vec3 vo=voronoi(s*1.5+wv*0.7);
+  vec3 vo=voronoi(s*1.5+wv*knobs.x);
   float id=vo.z;
   float gap=smoothstep(0.0, max(0.05,3.7*pm), vo.y);          // a sliver of water between neighbours
-  float disc=smoothstep(0.5,0.3,vo.x)*gap;
-  float heart=smoothstep(0.1,0.05,vo.x)*0.7;
+  float disc=mix(smoothstep(0.5,0.3,vo.x)*gap, smoothstep(0.04,max(0.16,3.7*pm),vo.y), knobs.y);
+  float outward=mix(vo.x, 0.42*(1.0-smoothstep(0.0,0.75,vo.y)), knobs.y);   // how far out from its heart this is, following its outline
+  if(knobs.z>0.0) disc*=mix(1.0, smoothstep(-0.25,0.25,cos(6.2831853*knobs.z*outward/0.45)), smoothstep(0.5,0.1,3.0*pm*knobs.z));
+  float heart=smoothstep(knobs.w,knobs.w-0.05,outward)*0.7;
   float discTone = id<0.5 ? 0.6 : id<0.72 ? 1.0 : 0.6;        // mid, mid, bright, mid
   float discAccent = id<0.25 ? 1.0 : id<0.72 ? 0.0 : 0.5;     // accent, none, none, half
   F.tone=mix(mix(0.227, discTone, disc), 1.0, heart);
@@ -102,7 +124,8 @@ void polyps(vec2 s, float pm, inout Fields F){
 // `lamp` points from here to a spot over the corner where the cell's own mirrors meet. The mirrors that cross there pass
 // through the lamp, so their reflections agree on where the light comes from, and the relief reads the same way on both
 // sides of them.
-void silk(vec2 s, vec2 lamp, float pm, inout Fields F){
+// knobs: how far the cloth is bent, how close its pleats are, how high the crossing set is, and how deep the creases are.
+void silk(vec2 s, vec2 lamp, float pm, vec4 knobs, inout Fields F){
   // Bend the cloth by sliding it along itself, in one direction after another. Sliding never squashes it.
   vec2 p=s;
   mat2 bend=mat2(1.0);                            // how p changes with s, to carry slopes back
@@ -110,20 +133,20 @@ void silk(vec2 s, vec2 lamp, float pm, inout Fields F){
   for(int i=0;i<4;i++){
     vec2 d=vec2(cos(turn),sin(turn)), along=vec2(-d.y,d.x);
     float a=f*dot(d,p)+uTime*0.02*float(i+1)+2.4*float(i);
-    bend+=outerProduct(along*0.62*cos(a), d*bend);
-    p+=along*0.62/f*sin(a);
+    bend+=outerProduct(along*knobs.x*cos(a), d*bend);
+    p+=along*knobs.x/f*sin(a);
     turn+=1.9; f*=1.45;
   }
   // Pleats: round backs with narrow valleys between them, and a finer, shallower set crossing at a slant.
-  vec2 n1=vec2(0.0,2.6), n2=vec2(1.9,3.6);
+  vec2 n1=vec2(0.0,2.6)*knobs.y, n2=vec2(1.9,3.6)*knobs.y;
   float a1=dot(p,n1), a2=dot(p,n2)+0.8*sin(a1);
   float r1=sqrt(pow(cos(a1),2.0)+0.03), r2=sqrt(pow(cos(a2),2.0)+0.06);
   float swell=0.5+0.5*sin(0.9*p.x+0.5*p.y);       // where the fine set is raised, and where the cloth lies smooth
-  float h=r1+0.34*swell*r2;
+  float h=r1+knobs.z*swell*r2;
   vec2 slope=-sin(a1)*cos(a1)/r1*n1
-    -0.34*swell*sin(a2)*cos(a2)/r2*(n2+0.8*cos(a1)*n1)
-    +0.34*r2*0.5*cos(0.9*p.x+0.5*p.y)*vec2(0.9,0.5);
-  float a3=3.0*a1+2.2*sin(0.7*p.x), slack=0.09*(1.0-0.7*swell);   // creases that run along the pleats
+    -knobs.z*swell*sin(a2)*cos(a2)/r2*(n2+0.8*cos(a1)*n1)
+    +knobs.z*r2*0.5*cos(0.9*p.x+0.5*p.y)*vec2(0.9,0.5);
+  float a3=3.0*a1+2.2*sin(0.7*p.x), slack=knobs.w*(1.0-0.7*swell);   // creases that run along the pleats
   h+=slack*sin(a3);
   slope+=slack*cos(a3)*(3.0*n1+vec2(1.54*cos(0.7*p.x),0.0));
   slope=slope*bend;                               // the chain rule: slopes in p, carried back to s
@@ -153,8 +176,17 @@ float maze(vec2 s, float pm){
 }
 
 // 7. Labyrinth: winding channels of even width, like brain coral.
-void labyrinth(vec2 s, float pm, inout Fields F){
-  float h=maze(s,pm);
+// knobs: how narrow its walls are (1 is as wide as the channels), how far it is swirled, how many contour lines climb each wall
+// (0 for none), and how drawn out it is.
+void labyrinth(vec2 s, float pm, vec4 knobs, inout Fields F){
+  s*=vec2(knobs.w,1.0/knobs.w);
+  if(knobs.y>0.0){                                // slid along itself, as silk is
+    s+=vec2(-0.6,0.8)*1.6*knobs.y*sin(dot(vec2(0.8,0.6),s)/1.6);
+    s+=vec2(-0.89,-0.45)*1.6*knobs.y*sin(dot(vec2(-0.45,0.89),s)/1.6+2.0);
+  }
+  pm*=knobs.w*(1.0+knobs.y);
+  float h=pow(maze(s,pm),knobs.x);
+  if(knobs.z>0.0) h=mix(0.5-0.5*cos(6.2831853*knobs.z*h), h, smoothstep(0.05,0.14,pm*knobs.z));
   // Mostly the plain height, so that a morph can slide its edges along it, but a little steeper where the style changes
   // colour, so those edges are crisp at any size. They are never steeper than a pixel can show.
   vec3 k=vec3(0.24,0.50,0.91);
@@ -165,16 +197,18 @@ void labyrinth(vec2 s, float pm, inout Fields F){
 }
 
 // 8. Feathers: overlapping rows of plumes, each with a spine, barbs and an eye. Measured in feathers: one is 1 wide.
-const float PLUME=1.15;                          // how long the rounded tip is; above it a feather runs straight to its root
+// knobs: how fine the barbs are, the size of the eyes, how far each row stands above the last, and how long the rounded tip is:
+// above it a feather runs straight to its root. Short tips in close rows are scales.
 // How far inside a feather a point is (negative outside). t.y runs up from its tip.
-float plumeDepth(vec2 t){
-  if(t.y>PLUME) return 0.5-abs(t.x);
-  vec2 e=vec2(t.x/0.5, (t.y-PLUME)/PLUME);
+float plumeDepth(vec2 t, float tip){
+  if(t.y>tip) return 0.5-abs(t.x);
+  vec2 e=vec2(t.x/0.5, (t.y-tip)/tip);
   float k=length(e);
-  return (1.0-k)*k/max(length(e/vec2(0.5,PLUME)),1e-3);
+  return (1.0-k)*k/max(length(e/vec2(0.5,tip)),1e-3);
 }
 void feathers(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
-  const float SIZE=1.6, ROW=0.82;                // feathers to a unit, and how far each row stands above the last
+  const float SIZE=1.6;                          // feathers to a unit
+  float ROW=knobs.z, tip=knobs.w, eyeAt=0.435*tip;   // the last is where the middle of the eye is
   vec2 p=s*SIZE;
   float px=pm*SIZE;
   p+=vec2(0.36*sin(p.y*0.51+1.3)+0.10*sin(p.y*1.17+p.x*0.5), 0.40*sin(p.x*0.47+0.4)+0.12*sin(p.x*1.03-p.y*0.4));   // rows bend, as if grown
@@ -186,7 +220,7 @@ void feathers(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
   for(int k=0;k<4;k++){
     float r=row-float(k), x=p.x+0.5*mod(r,2.0);
     t=vec2(fract(x)-0.5, p.y-r*ROW);
-    depth=plumeDepth(t);
+    depth=plumeDepth(t,tip);
     id=vec2(floor(x),r);
     if(depth>0.0) break;
     cover=min(cover,-depth);                     // how far this point is from the edge lying over it
@@ -209,7 +243,7 @@ void feathers(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
   // The eye, a drop hanging in the tip: a pale rim, the accent colour, and a dark heart. Its size drifts over the
   // plumage, and the barbs run on into its edges.
   float size=knobs.y*mix(0.5,1.15,smoothstep(0.25,0.75,drift*0.7+luck*0.3));
-  vec2 e=(t-vec2(0.0,0.50))/size;
+  vec2 e=(t-vec2(0.0,eyeAt))/size;
   e.x*=1.0+0.9*smoothstep(-0.1,0.5,e.y*size);    // narrows towards the spine
   e.y*=0.78;
   float re=length(e)+0.05*barb, aa=max(0.035,1.4*px/size);
@@ -225,7 +259,7 @@ void feathers(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
   F.tone=mix(0.16,tone,own);
   F.accent*=own;
   F.light=(0.78+0.30*smoothstep(0.0,0.3,depth)+0.16*barb-0.16*iris*smoothstep(0.85,0.3,re))*mix(0.42,1.0,smoothstep(0.0,0.36,cover));   // each casts a shadow on the one below
-  F.bright=line(abs(t.x), 0.016, 1.5*px, presence)*0.5*smoothstep(0.50+size,0.50+size*1.5,t.y)*own*(1.0-smoothstep(0.02,0.05,px));
+  F.bright=line(abs(t.x), 0.016, 1.5*px, presence)*0.5*smoothstep(eyeAt+size,eyeAt+size*1.5,t.y)*own*(1.0-smoothstep(0.02,0.05,px));
   F.dark=line(nearest, 0.02, 1.5*px, presence)*0.6;
 }
 
@@ -446,7 +480,8 @@ void chladni(vec2 s, float pm, vec4 knobs, inout Fields F){
 }
 
 // 11. Quasicrystal: waves crossing at even angles, which make stars, rosettes and rings in perfect order that never repeats.
-// knobs: how many waves (4 to 7), and how close together their crests are.
+// knobs: how many waves (4 to 7), how close together their crests are, how much the small set adds, and how far the whole is
+// raised, which leaves more or less of the dark ground.
 void quasicrystal(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
   float waves=knobs.x, close=knobs.y, px=pm*close;       // px: a pixel, measured in radians of a wave
   int n=int(waves+0.5);
@@ -483,12 +518,12 @@ void quasicrystal(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
 
   // The small set only shows where the large one stands high. The low ground between rosettes stays quiet.
   float show=1.0/(1.0+exp(-2.0*large.x));
-  float h=0.8*(large.x+show*small.x);
-  vec2 slope=0.8*(large.yz*(1.0+2.0*show*(1.0-show)*small.x)+show*small.yz);
+  float fine=knobs.z, h=0.8*(large.x+fine*show*small.x);
+  vec2 slope=0.8*(large.yz*(1.0+2.0*fine*show*(1.0-show)*small.x)+fine*show*small.yz);
   float steep=length(slope);
 
   // Squeezed into 0 to 1, then made steeper at three heights, where the style changes colour, so those edges are crisp at any size.
-  float r=sqrt(1.0+h*h), tone=0.5+0.5*h/r, climb=0.5*steep/(r*r*r);
+  float lifted=h+knobs.w, r=sqrt(1.0+lifted*lifted), tone=0.5+0.5*lifted/r, climb=0.5*steep/(r*r*r);
   float w=max(0.012,1.2*px*climb);
   vec3 k=vec3(0.28,0.54,0.82);
   F.tone=0.5*tone+0.5*dot(smoothstep(k-w,k+w,vec3(tone)),vec3(0.25,0.28,0.25));
@@ -600,7 +635,7 @@ vec2 druse(vec2 p, float px){
 }
 
 void agate(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
-  vec2 p=s+0.45*vec2(noise(s*1.25), noise(s*1.25+31.7))+0.10*vec2(noise(s*3.3+7.1), noise(s*3.3+53.9));
+  vec2 p=s+knobs.w*vec2(noise(s*1.25), noise(s*1.25+31.7))+0.10*vec2(noise(s*3.3+7.1), noise(s*3.3+53.9));
   // How deep inside its nodule a point is: how much nearer its own middle is than all the others, taken together. Taken
   // together they round off the rings' corners, and leave pockets of plain rock where three nodules meet.
   const float ROUND=9.0;
@@ -741,12 +776,12 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   float pm=pq*L.mat.w;
   vec2 s=rot(L.mat.z)*(f.q*L.mat.w)+L.mat.xy;     // the material's own pan, zoom and rotation, inside the mirrors
   if(L.recipe<0.5) ribbons(s,rad,L.knobs,F);
-  else if(L.recipe<1.5) crystals(s,pm,presence,F);
+  else if(L.recipe<1.5) crystals(s,pm,L.knobs,presence,F);
   else if(L.recipe<2.5) strata(s,pm,L.knobs,presence,F);
-  else if(L.recipe<3.5) foliage(s,F);
-  else if(L.recipe<4.5) polyps(s,pm,F);
-  else if(L.recipe<6.5) silk(s,-(rot(L.mat.z)*(f.q*L.mat.w)),pm,F);
-  else if(L.recipe<7.5) labyrinth(s,pm,F);
+  else if(L.recipe<3.5) foliage(s,L.knobs,F);
+  else if(L.recipe<4.5) polyps(s,pm,L.knobs,F);
+  else if(L.recipe<6.5) silk(s,-(rot(L.mat.z)*(f.q*L.mat.w)),pm,L.knobs,F);
+  else if(L.recipe<7.5) labyrinth(s,pm,L.knobs,F);
   else if(abs(L.recipe-8.0)<0.5) feathers(s,pm,L.knobs,presence,F);
   else if(abs(L.recipe-9.0)<0.5) filigree(L,f,s,pq,presence,F);
   else if(abs(L.recipe-10.0)<0.5) chladni(s,pm,L.knobs,F);
@@ -763,15 +798,10 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   float vein=smoothstep(0.0, max(2.0*L.lines.z,2.0*pq), f.edge);
   if((L.recipe>5.5 && L.recipe<7.5) || L.recipe>9.5) vein=1.0;   // silk, labyrinths and the textures after filigree run on across a mirror, so no line is drawn there
   float lined=1.0;
-  if(dwindles(L)){ F.blend=1.0; lined=1.0-F.wash; }  // where the disc's tiles are too small to see, so are its lines
+  if(dwindles(L)){ F.blend=1.0; lined=1.0-F.wash; }  // where tiles are too small to see, so are their lines
   F.light*=mix(0.91, f.tint, vein);
   F.bright=over(F.bright, line(f.edge-0.5*pq, L.lines.z, 1.5*pq, presence)*L.lines.x*lined);
   F.dark=over(F.dark, line(f.edge, 2.0*L.lines.z, 2.0*pq, presence)*L.lines.y*lined);
-  if(f.rimDist<999.0) F.rim=line(f.rimDist, 0.16, 1.5*RIM*pq/max(f.fade*f.fade,1e-3), presence)*0.9*L.lines.w*min(1.0,2.0*presence);   // (it is wide, so where little of its scene is left it dims too, or it would leave slivers)
-
-  if(isBubbles(L)) F.wash=max(F.wash,1.0-f.fade);   // its tiles are everywhere: were they to sink, the picture would be full of dark specks
-  else F.sink=1.0-f.fade;
-  F.bright*=f.fade;
-  F.dark*=f.fade;
+  if(f.rimDist<999.0) F.rim=line(f.rimDist, RIM, 1.5*pq, presence)*0.9*L.lines.w*lined*min(1.0,2.0*presence);   // (it is wide, so where little of its scene is left it dims too, or it would leave slivers)
   return F;
 }

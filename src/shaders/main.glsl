@@ -10,13 +10,13 @@ float wave(float order){
   return smoothstep(order-uBand, order+uBand, mix(-uBand, 1.0+uBand, uMorph));
 }
 
-// The most samples across a pixel, where the disc's tiles are too small for one to show them: first on an ordinary
+// The most samples across a pixel, where tiles are too small for one to show them: first on an ordinary
 // screen, then on one with pixels so small that fewer look the same.
 const float FINEST=6.0, FINEST_SHARP=4.0;
 const float CROWDED=0.12;                        // how crowded a pixel may be before it needs more of them
 
 // The colour at a point on screen, for a pixel of size px. `crowding` is how large that pixel is against a tile of the
-// disc: past 1, the tiles no longer fit. It is 0 where there is no disc. `settled` is 1 where no detail is left at all.
+// layout: past 1, the tiles no longer fit. It is 0 where no tiles shrink away. `settled` is 1 where no detail is left at all.
 // The `first` look at a pixel stops short, with no colour, where the pixel turns out to need more than one.
 vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled){
   float rad=length(p);
@@ -38,7 +38,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     // resting: one scene
     Fold f=fold(A,camFwd(A,p));
     px*=A.cam.w;
-    if(dwindles(A)) crowding=px*f.size/A.p1.w;
+    if(dwindles(A)) crowding=px*f.size/roomOf(A);
     if(first && crowding>CROWDED) return vec3(0.0);
     F=fields(A,uStyle[0],f,px,rad,1.0);
     light=f.traps;
@@ -46,7 +46,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     // changing: B's mirrors fold the screen first, and A is whatever lies behind them
     Fold fb=fold(B,camFwd(B,p));
     float pa=px*fb.backSize*A.cam.w, pb=px*B.cam.w;
-    float crowdedByB=dwindles(B) ? pb*fb.size/B.p1.w : 0.0;
+    float crowdedByB=dwindles(B) ? pb*fb.size/roomOf(B) : 0.0;
     crowding=crowdedByB;
 
     // The order is how far the point is from B's mirrors, so the wave enters along the mirror lines of every
@@ -56,7 +56,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     Fold fa=plainFold();
     if(w<0.999){
       fa=fold(A,camFwd(A,camInv(B,fb.back)));
-      if(dwindles(A)) crowding=max(crowding, pa*fa.size/A.p1.w);
+      if(dwindles(A)) crowding=max(crowding, pa*fa.size/roomOf(A));
     }
     if(first && crowding>CROWDED) return vec3(0.0);
 
@@ -64,11 +64,9 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     if(w>0.001) FB=fields(B,uStyle[1],fb,pb,rad,w);
     if(w<0.999){
       FA=fields(A,uStyle[0],fa,pa,rad,1.0-w);
-      if(dwindles(B)) FA.blend=max(FA.blend, smoothstep(0.1,0.5,crowdedByB));   // whatever the disc reflects shrinks away with it
-      // detail lost in the tiniest reflections settles: a texture to its average, the fractal's lights to the dark around them
-      if(!isVoid(A)) FA.wash=max(FA.wash,fb.calm);
-      if(isBand(A)) FA.sink*=1.0-smoothstep(3.0,10.0,fb.backSize);   // and there the band's dark horizons would be a scribble
-      light=fa.traps*(1.0-w)*(1.0-fb.calm);                      // covered by the wave, like any material
+      // Whatever dwindling tiles reflect shrinks away with them, and settles in the same way: a texture to its average.
+      FA.blend=max(FA.blend, smoothstep(0.1,0.5,crowdedByB));
+      light=fa.traps*(1.0-w);                      // covered by the wave, like any material
     }
     F=FA;
     if(w>0.001){
@@ -92,23 +90,27 @@ void main(){
   float crowding, settled;
   vec3 col=picture(p,soft,true,crowding,settled);
 
-  // Towards the disc's edge its tiles shrink to nothing. Looking at several points in each pixel follows them further
-  // down; only what is left beyond that, a thin line, settles to the texture's average colour.
+  // At the disc's edge, the spiral's centre and deep inside the bubbles, tiles shrink to nothing. Looking at several points in
+  // each pixel follows them further down; only what is left beyond that, a thin line or a dot, settles to the texture's
+  // average colour.
   float finest=clamp(round(7000.0/min(uRes.x,uRes.y)),FINEST_SHARP,FINEST);
-  if(FAMILY_A==7 || FAMILY_B==7) finest=3.0;       // the gasket's are crowded in so many places that more would be too slow
+  // The bubbles' and the gasket's are crowded in so many places that more would be too slow.
+  if(FAMILY_A==6 || FAMILY_B==6 || FAMILY_A==7 || FAMILY_B==7) finest=3.0;
   int n=int(clamp(ceil(crowding/CROWDED),1.0,finest));
   if(n>1){
+    // The change from one look to many comes on gently, or it would show as a ring where the pattern turns brighter.
+    float many=smoothstep(CROWDED, 5.0*CROWDED, crowding), size=soft*pow(0.25/float(n), many), eye=1.0+many;
     vec3 sum=vec3(0.0);
     for(int i=0;i<int(FINEST*FINEST);i++){
       if(i>=n*n) break;
       vec2 at=(vec2(float(i%n),float(i/n))+0.5)/float(n)-0.5;
-      // A quarter of the size each of them covers: it keeps detail longer, and averaging so many smooths what that lets through.
-      vec3 one=picture(p+at*px, 0.25*soft/float(n), false, crowding, settled);
-      one*=one;                                    // light adds up in squares (nearly), which is how an eye blurs fine detail
+      // In the end, a quarter of the size each of them covers: it keeps detail longer, and averaging so many smooths what that lets
+      // through. And light adds up in squares (nearly), which is how an eye blurs fine detail.
+      vec3 one=pow(picture(p+at*px, size, false, crowding, settled), vec3(eye));
       if(settled>0.999){ sum=one*float(n*n); break; }          // and so are all the others in this pixel
       sum+=one;
     }
-    col=sqrt(sum/float(n*n));
+    col=pow(sum/float(n*n), vec3(1.0/eye));
   }
 
   col*=1.0-0.28*smoothstep(0.9,2.3,length(p));

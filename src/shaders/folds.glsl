@@ -10,13 +10,11 @@ struct Fold {
   float size;     // how large a small step on this side of the mirrors becomes in q. Mirrors never squash, so one number will do
   float backSize; // and in back
   float rimDist;  // distance to a ring of light, the edge of a bubble; large for layouts that have none
-  float fade;     // 0 where the layout's tiles shrink to nothing and the picture should sink to the base colour (or, in bubbles, settle to its average)
   float tint;     // brightness of this reflection, for layouts that shade alternate tiles
   vec4 traps;     // light caught by the fractal's folds, one channel per colour it glows in
-  float calm;     // 1 where the scene underneath is reflected down to nothing and should settle to its average colour
 };
 
-Fold plainFold(){ return Fold(vec2(0.0), vec2(0.0), 1.0, 0.0, 1.0, 1.0, 1e3, 1.0, 1.0, vec4(0.0), 0.0); }
+Fold plainFold(){ return Fold(vec2(0.0), vec2(0.0), 1.0, 0.0, 1.0, 1.0, 1e3, 1.0, vec4(0.0)); }
 
 vec2 camFwd(Layer L, vec2 p){ return rot(L.cam.z)*(p*L.cam.w)+L.cam.xy; }
 vec2 camInv(Layer L, vec2 y){ return (rot(-L.cam.z)*(y-L.cam.xy))/L.cam.w; }
@@ -39,20 +37,26 @@ Fold foldWedge(Layer L, vec2 y){
 // 1. Room: walls all round, three or four of them, repeating for ever. It starts huge with the screen in the middle of
 //    one cell, so the walls close in together. Some rooms also have mirrors across the middle of each cell. Those act
 //    only on the room's own material, never on the scene underneath, so they have no need to arrive.
+//    Four walls can also stand closer one way than the other. Then only two mirrors cross each cell, not its diagonals.
 Fold foldRoom(Layer L, vec2 y){
   float size=L.p0.x;
   bool four=L.p0.y>0.5, across=L.p0.z>0.5;
   Fold f=plainFold();
   if(four){
-    vec2 v=1.0-abs(fract(y/size*0.5+0.25)*2.0-1.0);      // 0 to 1 between opposite walls
-    vec2 u=v-0.5, a=0.5-abs(u);
+    float narrow=L.p0.w;                         // how near two of the walls are, as a share of the other two: 1 is a square
+    vec2 shape=vec2(1.0,narrow);
+    vec2 v=1.0-abs(fract(y/(size*shape)*0.5+0.25)*2.0-1.0);      // 0 to 1 between opposite walls
+    vec2 u=(v-0.5)*shape, a=0.5*shape-abs(u);
     f.back=u*size;
-    f.order=2.0*min(a.x,a.y);
+    f.order=2.0*min(a.x,a.y)/narrow;
     f.edge=min(a.x,a.y)*size;
     if(across){
       u=abs(u);
-      f.edge=min(f.edge, min(min(u.x,u.y), abs(u.x-u.y)*0.7071)*size);
-      if(u.x<u.y) u=u.yx;
+      f.edge=min(f.edge, min(u.x,u.y)*size);
+      if(narrow>0.999){
+        f.edge=min(f.edge, abs(u.x-u.y)*0.7071*size);
+        if(u.x<u.y) u=u.yx;
+      }
     }
     f.q=u*size;
     return f;
@@ -134,7 +138,6 @@ Fold foldSpiral(Layer L, vec2 y){
   f.size=length(C)/max(length(off),1e-4); f.backSize=length(ref)*exp(e.x)/max(length(off),1e-4);
   f.edge=min(min(q.x,q.y),min(1.0-q.x,1.0-q.y));
   f.order=1.0-2.0*max(abs(q.x-0.5),abs(q.y-0.5));
-  f.fade=smoothstep(0.05,0.42,length(off));
   return f;
 }
 
@@ -195,7 +198,7 @@ Fold foldBall(Layer L, vec2 y){
   return f;
 }
 
-const float RIM=14.0;                             // how much thinner than the bubbles their rings of light are
+const float RIM=0.0114;                           // how wide the ring of light round a bubble is, in the real cell
 
 // 6. Bubbles: round mirrors inside one round wall, each reflecting all the others, so there are bubbles in every bubble.
 //    They only touch or stand apart, never cross, so the picture never tears. It starts huge, with the screen in the
@@ -227,17 +230,16 @@ Fold foldBubbles(Layer L, vec2 y){
       if(k2<small.y*small.y){ float k=small.y*small.y/max(k2,1e-9); z=c2+d2*k; grown*=k; par+=1.0; continue; }
       break;
     }
-    if(pass==0){ f.back=z*R; f.backSize=grown*R; f.order=clamp(edge/L.p1.w,0.0,1.0); f.calm=smoothstep(9.0,32.0,grown); }
+    if(pass==0){ f.back=z*R; f.backSize=grown*R; f.order=clamp(edge/L.p1.w,0.0,1.0); }
   }
   // straight mirrors through the middle, also only for its own material
   float r=length(z), a=r>0.0 ? atan(z.y,z.x) : 0.0;
   a=abs(mod(a+0.5*turn,turn)-0.5*turn);
   f.q=r*vec2(cos(a),sin(a)); f.size=grown;
   f.edge=max(edge,0.0);
-  f.fade=1.0-smoothstep(9.0,32.0,grown);
   // every other reflection is brighter, so bubbles stand out from what they float in, and each has a ring of light
-  f.tint=mix(0.9, 0.68+0.4*mod(par,2.0), f.fade);
-  f.rimDist=f.fade>0.0 ? f.edge*RIM/max(f.fade*f.fade,1e-3) : 1e3;
+  f.tint=0.68+0.4*mod(par,2.0);
+  f.rimDist=f.edge;
   return f;
 }
 
@@ -349,10 +351,7 @@ Fold foldBand(Layer L, vec2 y){
   if(L.p0.x<0.0) f.back.x=-f.back.x;
   f.size=0.25*PI*(1.0-uu)/max(across*R,1e-6); f.backSize=cos(0.5*PI*b.y)/max(across,1e-6);
   f.tint=0.82+0.18*mod(par,2.0);
-  // Each edge is a dark horizon, and it counts as a mirror line, so a new material enters along it too
-  float open=smoothstep(0.0,0.10,across);
-  f.fade=0.25+0.75*open;
-  f.order*=open;
+  f.order*=smoothstep(0.0,0.10,across);          // each edge counts as a mirror line, so a new material enters along it too
   return f;
 }
 

@@ -5,6 +5,7 @@ import { paletteLch } from './palette.js';
 import { RECIPE } from './materials.js';
 import { ballOf } from './ball.js';
 import { bandOf } from './band.js';
+import { lookOf } from './looks.js';
 
 /** The mirror layouts. The numbers match the switch in shaders/folds.glsl. */
 export const FAMILY = { WEDGE: 0, ROOM: 1, DISC: 2, SPIRAL: 3, FRACTAL: 4, SPHERE: 5, BUBBLES: 6, GASKET: 7, BAND: 8 };
@@ -115,20 +116,24 @@ const DENSITY = [2.0, 3.1, 4.4, 3.0, 2.0, 0, 3.2, 4.6, 2.2, 1,
   3.4,   // spots
 ];
 /** Hyperbolic tilings: p-sided tiles meeting q to a corner. */
-const DISCS = [[7, 3], [8, 3], [5, 4], [6, 4], [4, 5], [5, 5], [4, 6], [6, 6]];
+const DISCS = [[7, 3], [8, 3], [5, 4], [6, 4], [4, 5], [5, 5], [4, 6], [6, 6], [3, 7], [3, 8], [10, 3], [12, 3], [8, 4], [5, 6], [4, 8], [4, 12]];
 /** The same for the band, and whether its middle line runs slantwise, from corner to corner, instead of along a tile's side. */
 const BANDS = [[8, 3, false], [10, 3, false], [12, 3, false], [4, 5, false], [4, 6, false], [6, 4, false], [6, 6, false], [8, 4, false],
                [6, 4, true], [4, 8, true], [6, 6, true]];
 
 /**
  * Balls of mirrors: how many mirrors cross at each kind of corner, and how big the ball can be. The first has the mirrors
- * of a twenty-sided die, the second a cube's. The others are globes: meridians meeting at two poles, and an equator.
+ * of a twenty-sided die, the second a cube's, the last a pyramid's. The others are globes: meridians meeting at two poles,
+ * and an equator.
  */
 const BALLS = [
   { orders: [2, 3, 5], size: [0.85, 1.35] },
   { orders: [2, 3, 4], size: [0.75, 1.1] },
   { orders: [2, 2, 6], size: [0.8, 1.1] },
   { orders: [2, 2, 8], size: [0.85, 1.2] },
+  { orders: [2, 2, 5], size: [0.8, 1.1] },
+  { orders: [2, 2, 10], size: [0.9, 1.25] },
+  { orders: [2, 3, 3], size: [0.75, 1.05] },
 ];
 
 /** How large each texture is drawn on a ball, against the size of its triangles. Bands need far more room than the rest. */
@@ -152,6 +157,10 @@ const BUBBLES = [
   { count: 4, big: [0.56, 0.36], small: [0.8, 0.15], heart: 0 },
   { count: 3, big: [0.58, 0.34], small: [0.69, 0.24], heart: 0.17 },
   { count: 12, big: [0.785, 0.165], small: [0.925, 0.045], heart: 0.52 },
+  { count: 7, big: [0.68, 0.26], small: [0.875, 0.085], heart: 0.32 },
+  { count: 10, big: [0.75, 0.2], small: [0.91, 0.06], heart: 0.46 },
+  { count: 6, big: [0.74, 0.17], small: [0.74, 0.17], heart: 0.4 },
+  { count: 4, big: [0.63, 0.27], small: [0.63, 0.17], heart: 0.28 },
 ];
 
 /** How many folds a fractal has. Each one adds a finer crop of lights, so this is how many dots there are: few to a great many. */
@@ -182,33 +191,33 @@ const CLOSER = { [FAMILY.WEDGE]: 1.5, [FAMILY.BUBBLES]: 1.3, [FAMILY.SPIRAL]: 0.
  */
 const MARBLING = [[0.8, 0, 0, 1.8], [0, 0.45, 0, 1.8], [0.3, 0, 2.6, 1.4], [0, 0, 2, 1.1]];
 
-/** The texture's own settings in scene n: four numbers, whose meaning is up to its recipe. */
-function knobsOf(n, texture, fam, key) {
+/**
+ * The texture's own settings in scene n: four numbers, whose meaning is up to its recipe.
+ * @param {object} look the way this texture comes out here, for those that have several: see looks.js
+ */
+function knobsOf(n, texture, fam, key, look) {
   const small = [FAMILY.DISC, FAMILY.GASKET, FAMILY.BAND].includes(fam);      // layouts with many small tiles
   switch (texture) {
-    case RECIPE.RIBBONS: return [between(2.0, 2.8, rnd(n, 7)), between(22, 32, rnd(n, 8)), rnd(n, 9) < 0.6 ? 1 : 0, 0];
-    // how fine the barbs are, and the size of the eyes
-    case RECIPE.FEATHERS: return [between(20, 30, rnd(n, 7)), between(0.17, 0.26, rnd(n, 8)), 0, 0];
     // a wedge's middle rosette, which motif comes first, and how large they are
     case RECIPE.FILIGREE: return [between(0.28, 0.4, rnd(n, 7)), Math.floor(rnd(n, 8) * 3), between(0.32, 0.48, rnd(n, 9)), 0];
     case RECIPE.CHLADNI: return pick(CHORDS, rnd(n, 7));
-    // how many waves, and how close together
-    case RECIPE.QUASICRYSTAL: return [pick(WAVES, rnd(n, 7)), between(10, 14, rnd(n, 8)) * (CLOSER[fam] ?? 1), 0, 0];
+    // how many waves, and how close together; the rest is up to its look
+    case RECIPE.QUASICRYSTAL: return [pick(WAVES, rnd(n, 7)), between(10, 14, rnd(n, 8)) * (CLOSER[fam] ?? 1), look.knobs[2], look.knobs[3]];
     case RECIPE.MARBLE: {
       const pull = between(0.85, 1.2, rnd(n, 8)), [comb, zigzag, curl, drawn] = pick(MARBLING.slice(small ? 2 : fam === FAMILY.SPIRAL ? 1 : 0), rnd(n, 7));
       return [comb * pull, zigzag * pull, curl * pull, drawn];
     }
-    // how many bands, how many of the hearts are hollow, and how small their crystals are
+    // how many bands, how many of the hearts are hollow, how small their crystals are, and how lobed the nodules are
     case RECIPE.AGATE: {
       const room = fam === FAMILY.WEDGE || fam === FAMILY.BUBBLES ? 1 : fam === FAMILY.ROOM ? 0.8 : 0.62;
-      return [between(5.5, 8, rnd(n, 7)) * room, between(0.3, 0.8, rnd(n, 8)), between(9, 13, rnd(n, 9)), 0];
+      return [between(5.5, 8, rnd(n, 7)) * room, between(0.3, 0.8, rnd(n, 8)), between(9, 13, rnd(n, 9)), between(0.15, 0.75, rnd(n, 17))];
     }
     // how large solid spots are, how readily they open into rosettes or run into bars, and the skin: 0 fur, 1 scales, 2 dark scales
     case RECIPE.SPOTS: {
       const skin = rnd(n, 18) < [0.65, 0.25, 0][key] ? 2 : rnd(n, 19) < 0.5 ? 1 : 0;
       return [between(0.22, 0.32, rnd(n, 7)), between(-0.05, 0.35, rnd(n, 8)), between(-0.2, 0.2, rnd(n, 9)), skin];
     }
-    default: return [between(10, 15, rnd(n, 7)), 0, 0, 0];
+    default: return look?.knobs ?? [0, 0, 0, 0];
   }
 }
 
@@ -230,17 +239,21 @@ export function scene(n) {
   const texture = textureOf(n);
   sc.recipe = texture;
   sc.lch = paletteLch(c.hue, sc.key, pick([180, 150, 210, 120, -120], rnd(n, 6)));
-  sc.knobs = knobsOf(n, texture, fam, sc.key);
+  const look = lookOf(n, texture);
+  sc.knobs = knobsOf(n, texture, fam, sc.key, look);
+  sc.average = look?.average;
 
   let cell = 1;                                             // rough size of one mirror cell, in screen units
   if (fam === FAMILY.WEDGE) {
-    sc.count = pick([3, 4, 5, 6, 6, 8, 10, 12], rnd(n, 10));
+    sc.count = pick([3, 4, 5, 6, 6, 7, 8, 9, 10, 12, 14], rnd(n, 10));
     cell = 1.6;
   } else if (fam === FAMILY.ROOM) {
     const piece = between(0.3, 0.55, rnd(n, 10));           // rough size of the smallest piece between mirrors
     sc.four = rnd(n, 12) < 0.5;                             // four walls, or three
     sc.across = rnd(n, 11) < 0.65;                          // mirrors across each cell too, for rounder patterns
-    sc.L1 = piece * (sc.across ? 2 : 1.25);                 // those cut a cell into small pieces, so it has to be bigger
+    // Half of those with four are narrower one way. Filigree's circles need a square.
+    sc.narrow = sc.four && texture !== RECIPE.FILIGREE && rnd(n, 14) < 0.5 ? between(0.42, 0.8, rnd(n, 16)) : 1;
+    sc.L1 = piece * (sc.across ? 2 : 1.25) / Math.sqrt(sc.narrow);   // those cut a cell into small pieces, so it has to be bigger
     cell = 2 * piece;
   } else if (fam === FAMILY.DISC) {
     const pq = pick(DISCS, rnd(n, 10)), al = Math.PI / pq[0];
@@ -250,18 +263,18 @@ export function scene(n) {
     sc.HD = Math.sqrt(1 + sc.HR * sc.HR);
     const dc = sc.HD * Math.cos(al);
     sc.ext = dc - Math.sqrt(dc * dc - 1);
-    const cr = 0.62 * (sc.HD - sc.HR);
+    const cr = Math.min(0.62 * (sc.HD - sc.HR), 0.28);      // no farther out than that, or it would have to hurry to centre itself
     sc.anchor = [cr * Math.cos(al / 2), cr * Math.sin(al / 2)];
     const margin = Math.min(sc.anchor[1], Math.sin(al) * sc.anchor[0] - Math.cos(al) * sc.anchor[1],
                             Math.hypot(sc.anchor[0] - sc.HD, sc.anchor[1]) - sc.HR);
     sc.margin = margin;
     sc.inradius = margin * 1.1;                             // about as far from the mirrors as a tile allows
     sc.R1 = between(0.92, 1.2, rnd(n, 11));
-    sc.walkSize = between(0.3, 0.5, rnd(n, 12));
+    sc.walkSize = between(0.28, 0.42, rnd(n, 12));
     sc.walkRate = between(0.02, 0.04, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 0.35;
   } else if (fam === FAMILY.SPIRAL) {
-    const arms = pick([6, 8, 10, 12, 12, 14, 16], rnd(n, 10)), twist = pick([-4, -2, 2, 2, 4], rnd(n, 11));
+    const arms = pick([6, 8, 10, 12, 12, 14, 16, 18, 20], rnd(n, 10)), twist = pick([-6, -4, -2, 2, 2, 4, 6], rnd(n, 11));
     sc.C = [arms / 6.2831853, -twist / 6.2831853];
     const ang = rnd(n, 12) * 6.283;
     sc.dir = [Math.cos(ang), Math.sin(ang)];
@@ -302,7 +315,7 @@ export function scene(n) {
     sc.kPhase = rnd(n, 13) * 6.283;
     sc.levels = pick(FRACTAL_LEVELS, rnd(n, 14));
   }
-  sc.scale = DENSITY[texture] / cell * between(0.85, 1.25, rnd(n, 15));
+  sc.scale = DENSITY[texture] / cell * between(0.85, 1.25, rnd(n, 15)) * (look?.size ?? 1);
   // Spots would only be speckle in many small tiles, and blots in a wide open wedge.
   if (texture === RECIPE.SPOTS) sc.scale *= [FAMILY.DISC, FAMILY.GASKET, FAMILY.BAND].includes(fam) ? 0.7 : fam === FAMILY.WEDGE ? 1.5 : 1;
 

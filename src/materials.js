@@ -50,6 +50,7 @@ const LIT_SPOTS = { ...STYLES[RECIPE.SPOTS], average: [0.64, 0.07, 0.23, 0.01, 0
  */
 export function styleFor(scene, neighbour) {
   if (scene.recipe === RECIPE.SPOTS && scene.knobs[3] > 1.5) return LIT_SPOTS;
+  if (scene.average) return { ...STYLES[scene.recipe], average: scene.average };
   if (scene.recipe !== RECIPE.VOID) return STYLES[scene.recipe];
   return { ...STYLES[neighbour.recipe], spread: 0 };
 }

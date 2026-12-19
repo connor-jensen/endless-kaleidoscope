@@ -71,8 +71,8 @@ function layer(n, arrival, clock, leaving, reach) {
     p0 = [sc.count, (near + far) * Math.pow(near / (near + far), x) - near, 0, 0];
   } else if (room) {
     // the room starts huge and shrinks around the screen. 0.4714 is from the middle of the triangle to its walls, for
-    // a room of size 1 (the square has a little more)
-    p0 = [shrink(reach / 0.4714, sc.L1, x), sc.four ? 1 : 0, sc.across ? 1 : 0, 0];
+    // a room of size 1 (the square has a little more, a narrow room less)
+    p0 = [shrink(reach / (0.4714 * sc.narrow), sc.L1, x), sc.four ? 1 : 0, sc.across ? 1 : 0, sc.narrow];
   } else if (sc.fam === FAMILY.DISC) {
     // the disc starts so large that one tile covers the screen, then shrinks onto it and begins to walk
     const keep = 1 - smooth(0.65, 1, a);                    // it centres itself late, when that is only a short way to go
@@ -108,8 +108,7 @@ function layer(n, arrival, clock, leaving, reach) {
     // the gasket starts so large that the screen fits in the open middle of its ring, then closes in and begins to walk
     const open = 1 - 2 * sc.ring, walk = sc.walkSize * smooth(0.65, 1, a);
     p0 = [shrink(reach / open, sc.R1, x), sc.count, sc.ring, 0];
-    // a fine texture needs several looks at a pixel sooner than its mirrors do
-    p1 = [0, 0, 0, Math.min(0.45, 1.3 / sc.scale)];
+    p1 = [0, 0, 0, 0.45];
     const c = Math.cos(st.rot), s = Math.sin(st.rot);        // the lamp stays put while the camera turns
     anim = [walk * Math.cos(st.walkAngle), walk * Math.sin(st.walkAngle), c * LAMP[0] + s * LAMP[1], c * LAMP[1] - s * LAMP[0]];
   } else if (sc.fam === FAMILY.BAND) {

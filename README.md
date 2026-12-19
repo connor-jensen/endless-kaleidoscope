@@ -121,15 +121,16 @@ The rest follows the same rule:
   so they cannot travel in from outside. Instead the change into it is a change out of it run backwards: the fractal
   waits underneath, whole and still, while the scene before it draws back to its own mirror lines and those travel
   away. How many folds it has, and so how many dots, is fixed for each appearance (`FRACTAL_LEVELS` in `scenes.js`).
-- **The disc's edge** is drawn as far as pixels allow. Its tiles shrink to nothing there, so near it each pixel looks at
-  up to 36 points instead of one (`FINEST` in `main.glsl`). The thin line that is left takes the texture's own average
-  colour (`average` in `materials.js`), so it hardly shows. A new texture needs that colour measured.
+- **Nothing hides fine detail.** At the disc's edge, the spiral's centre, the band's edges and deep inside the bubbles and the
+  gasket, tiles shrink to nothing. They are drawn as far as pixels allow: there each pixel looks at up to 36 points instead of
+  one (`FINEST` in `main.glsl`, `roomOf` in `common.glsl`). The thin line or dot that is left takes the texture's own average
+  colour (`average` in `materials.js` and `looks.js`), so it hardly shows. A new texture or look needs that colour measured.
 - **The band** is the disc's kind of tiling unrolled into an endless strip. Its middle line is one of its own mirrors, which
   others cross at even steps, so it can slide for ever. On its way out it glides on to the next place where a tile lines up
   with where it started (`slideOf` in `band.js`).
 - **The gasket** is a ring of round mirrors that all touch. Its reflections are discs, each lit as a ball, and ever smaller
-  ones fill every gap. It is the slowest layout to draw, so it takes fewer looks at a pixel than the disc does (`finest` in
-  `main.glsl`) and never comes next to the disc or the bubbles (`NOT_BY_GASKET` in `scenes.js`).
+  ones fill every gap. It and the bubbles are the slowest layouts to draw, so they take fewer looks at a pixel than the disc
+  does (`finest` in `main.glsl`). It never comes next to the disc or the bubbles (`NOT_BY_GASKET` in `scenes.js`).
 - **The morph spreads as a narrow wave** that enters along the arriving scene's mirror lines and closes in on the
   middle of each cell, so the last of the old pattern is a window in every cell. It waits until the new mirrors
   are on screen, because it has nothing to follow before then.
@@ -154,6 +155,7 @@ src/
   config.js           pacing: scene length, scroll speed, when and how widely the morph runs
   scenes.js           builds any scene from its number: layout, texture, colours, rates of motion
   materials.js        the textures' styles: how each one's numbers become colour
+  looks.js            the ways each texture can come out: the ranges its four knobs are turned within
   palette.js          OKLCH palettes, and the colours between two of them
   ball.js             the ball of mirrors: its triangles, and the turns that bring one dead ahead
   band.js             the band: its tiles, and how it slides
@@ -176,6 +178,11 @@ src/
   with most of the picture clearly one pattern or the other, large ones leave most of it mid-morph.
 - **A texture's look** is split in two. Its shapes are its recipe in `src/shaders/fields.glsl`; its colouring is
   its style in `src/materials.js`.
+- **A texture's looks** are in `src/looks.js`: for each one, a few hand-picked settings of the four knobs its recipe takes. A
+  scene picks one and varies it a little. This is the cheapest way to more variety, as it needs no new shader code. The
+  textures without an entry there get their knobs from `knobsOf` in `scenes.js`.
+- **The layouts' variants** are in `scenes.js`: how many mirrors, which tilings (`DISCS`, `BANDS`, `BALLS`), which
+  arrangements of `BUBBLES`, and how narrow a room is.
 - **A new texture** needs a recipe function in `fields.glsl` that fills in a `Fields`, a branch for it in
   `fields()`, a style in `materials.js`, its settings in `knobsOf` and a place in the tables in `scenes.js` that say which textures suit
   which brightness and layout. Keep its `tone` free of jumps (let neighbouring regions meet at a shared value,

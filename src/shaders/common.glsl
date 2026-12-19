@@ -37,13 +37,22 @@ struct Style {    // how fields become colour; see materials.js
 };
 
 bool isDisc(Layer L){ return abs(L.family-2.0)<0.5; }
+bool isSpiral(Layer L){ return abs(L.family-3.0)<0.5; }
 bool isFractal(Layer L){ return abs(L.family-4.0)<0.5; }
 bool isBubbles(Layer L){ return abs(L.family-6.0)<0.5; }
 bool isGasket(Layer L){ return abs(L.family-7.0)<0.5; }
 bool isBand(Layer L){ return abs(L.family-8.0)<0.5; }
-// Layouts whose tiles shrink to nothing somewhere, which need several looks at a pixel there. Each keeps the size of its real
-// cell, about as far from the mirrors as it allows, in p1.w.
-bool dwindles(Layer L){ return isDisc(L) || isGasket(L) || isBand(L); }
+bool hairlines(Layer L){ return abs(L.recipe-7.0)<0.5 || abs(L.recipe-10.0)<0.5 || abs(L.recipe-12.5)<1.0; }
+// Layouts whose tiles shrink to nothing somewhere, which need several looks at a pixel there. Nothing hides that place: the
+// pattern is drawn down to the size of a pixel, and only what is left beyond that settles to its average colour.
+bool dwindles(Layer L){ return isDisc(L) || isSpiral(L) || isBubbles(L) || isGasket(L) || isBand(L); }
+// The size of what there is to see in such a layout: its real cell, about as far from the mirrors as it allows, which it keeps in
+// p1.w, or its texture's detail where that is finer. (The gasket and the bubbles are slow to draw, so there detail has to be finer
+// to count. On the spiral, labyrinths, sand, marble and agate start sooner: their thin lines dull early, which would leave a halo.)
+float roomOf(Layer L){
+  float detail=isGasket(L) ? 1.3 : isBubbles(L) ? 0.8 : isSpiral(L) && hairlines(L) ? 0.25 : 0.5;
+  return min(isSpiral(L) ? 0.5 : L.p1.w, detail/L.mat.w);
+}
 bool isVoid(Layer L){ return abs(L.recipe-5.0)<0.5; }
 
 uniform vec2 uRes;
