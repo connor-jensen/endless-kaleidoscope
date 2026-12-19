@@ -20,7 +20,12 @@ const params = new URLSearchParams(location.search);
 const named = (table, name) => (name === null ? undefined : table[name.toUpperCase()]);
 pin({ layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')) });
 
-let journey = Number(params.get('journey')) || 0;
+// Every visit opens at a random scene, from as many as the screensaver chooses between. Scenes are chained from scene 0,
+// so walk there instead of recursing all the way back.
+const OPENINGS = 400;
+let journey = params.has('journey') ? Number(params.get('journey')) || 0 : 1 + Math.floor(Math.random() * OPENINGS);
+for (let n = 0; n < journey; n++) scene(n);
+
 let motionTime = 0;
 
 const renderer = await createRenderer(canvas, buildFor(describeFrame(journey, motionTime, 2)));

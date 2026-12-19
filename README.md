@@ -20,9 +20,10 @@ Then open <http://127.0.0.1:8173/>.
 To see one layout or texture in many settings, add `?layout=disc`, `?texture=strata` or both: every odd-numbered
 scene then has it.
 
-To look at one moment, add `?journey=4.6` to open at a position and `?paused` to hold it still. From the
-console, `kaleidoscope.seek(4.6)` jumps to a position and `kaleidoscope.scene(5)` shows what a scene is made of.
-The whole part of a position is the scene on screen; the fraction is how far the next one has come.
+Every visit opens at a random scene. To look at one moment, add `?journey=4.6` to open at a position and
+`?paused` to hold it still. From the console, `kaleidoscope.seek(4.6)` jumps to a position and
+`kaleidoscope.scene(5)` shows what a scene is made of. The whole part of a position is the scene on screen; the
+fraction is how far the next one has come.
 
 ## Install it as a Mac screensaver
 
