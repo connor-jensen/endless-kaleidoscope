@@ -124,6 +124,12 @@ The rest follows the same rule:
 - **The disc's edge** is drawn as far as pixels allow. Its tiles shrink to nothing there, so near it each pixel looks at
   up to 36 points instead of one (`FINEST` in `main.glsl`). The thin line that is left takes the texture's own average
   colour (`average` in `materials.js`), so it hardly shows. A new texture needs that colour measured.
+- **The band** is the disc's kind of tiling unrolled into an endless strip. Its middle line is one of its own mirrors, which
+  others cross at even steps, so it can slide for ever. On its way out it glides on to the next place where a tile lines up
+  with where it started (`slideOf` in `band.js`).
+- **The gasket** is a ring of round mirrors that all touch. Its reflections are discs, each lit as a ball, and ever smaller
+  ones fill every gap. It is the slowest layout to draw, so it takes fewer looks at a pixel than the disc does (`finest` in
+  `main.glsl`) and never comes next to the disc or the bubbles (`NOT_BY_GASKET` in `scenes.js`).
 - **The morph spreads as a narrow wave** that enters along the arriving scene's mirror lines and closes in on the
   middle of each cell, so the last of the old pattern is a window in every cell. It waits until the new mirrors
   are on screen, because it has nothing to follow before then.
@@ -150,6 +156,7 @@ src/
   materials.js        the textures' styles: how each one's numbers become colour
   palette.js          OKLCH palettes, and the colours between two of them
   ball.js             the ball of mirrors: its triangles, and the turns that bring one dead ahead
+  band.js             the band: its tiles, and how it slides
   motion.js           each live scene's drifting camera and material
   frame.js            turns a position in the journey into the shader's inputs
   renderer.js         WebGL: builds each moment's shader ahead of time, draws, adapts the drawing size to the frame rate
@@ -157,7 +164,7 @@ src/
   scroll.js           endless scrolling
   shaders/
     common.glsl       inputs, noise, helpers
-    folds.glsl        the seven mirror layouts
+    folds.glsl        the nine mirror layouts
     fields.glsl       the textures, as numbers
     shade.glsl        mixing two scenes' numbers, and the one colouring step
     main.glsl         puts a pixel through the steps above
@@ -170,7 +177,7 @@ src/
 - **A texture's look** is split in two. Its shapes are its recipe in `src/shaders/fields.glsl`; its colouring is
   its style in `src/materials.js`.
 - **A new texture** needs a recipe function in `fields.glsl` that fills in a `Fields`, a branch for it in
-  `fields()`, a style in `materials.js`, and a place in the tables in `scenes.js` that say which textures suit
+  `fields()`, a style in `materials.js`, its settings in `knobsOf` and a place in the tables in `scenes.js` that say which textures suit
   which brightness and layout. Keep its `tone` free of jumps (let neighbouring regions meet at a shared value,
   as crystals and strata do) so it morphs by moving edges.
 

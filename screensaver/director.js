@@ -7,7 +7,7 @@ import { scene } from '../src/scenes.js';
 import { RECIPE } from '../src/materials.js';
 
 /** The textures whose recipes in fields.glsl never read uTime. Keep this in step with them. */
-const TIMELESS = [RECIPE.STRATA, RECIPE.VOID, RECIPE.LABYRINTH, RECIPE.FEATHERS];
+const TIMELESS = [RECIPE.STRATA, RECIPE.VOID, RECIPE.LABYRINTH, RECIPE.FEATHERS, RECIPE.CHLADNI, RECIPE.MARBLE, RECIPE.AGATE, RECIPE.SPOTS];
 
 /** How long the shader's clock runs, in seconds, before it looks for a chance to start again. */
 const CLOCK_LIMIT = 7200;

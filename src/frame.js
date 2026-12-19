@@ -5,6 +5,7 @@ import { clamp01, smooth, glide, shrink } from './math.js';
 import { scene, opensOut, FAMILY } from './scenes.js';
 import { stateOf, wind } from './motion.js';
 import { spin, after, wayHome } from './ball.js';
+import { slideOf } from './band.js';
 import { styleFor } from './materials.js';
 import { paletteRamp } from './palette.js';
 
@@ -59,7 +60,7 @@ function layer(n, arrival, clock, leaving, reach) {
   // The camera wanders gently around the middle of the layout, and only once the scene has arrived. It never goes far:
   // mirrors opening out from a point well off centre would sweep across the screen.
   const room = sc.fam === FAMILY.ROOM;
-  const roam = room ? 0.4 * smooth(0.4, 1, a) : (sc.fam === FAMILY.BUBBLES ? 0.1 : 0.22) * smooth(0, 0.35, a);
+  const roam = room ? 0.4 * smooth(0.4, 1, a) : (sc.fam === FAMILY.BUBBLES || sc.fam === FAMILY.GASKET ? 0.1 : 0.22) * smooth(0, 0.35, a);
   const pan = [roam * Math.sin(clock * sc.f[3] + sc.ph[3]), roam * Math.cos(clock * sc.f[4] + sc.ph[4])];
   const x = glide(a);
   const zoom = Math.exp(sc.zoomAmp * Math.sin(clock * sc.f[5] + sc.ph[5]));
@@ -103,6 +104,22 @@ function layer(n, arrival, clock, leaving, reach) {
     const open = sc.big[0] - sc.big[1];
     p0 = [shrink(0.87 * reach / open, sc.R1, x), sc.count, sc.big[0], sc.big[1]];
     p1 = [sc.small[0], sc.small[1], sc.heart, open];
+  } else if (sc.fam === FAMILY.GASKET) {
+    // the gasket starts so large that the screen fits in the open middle of its ring, then closes in and begins to walk
+    const open = 1 - 2 * sc.ring, walk = sc.walkSize * smooth(0.65, 1, a);
+    p0 = [shrink(reach / open, sc.R1, x), sc.count, sc.ring, 0];
+    // a fine texture needs several looks at a pixel sooner than its mirrors do
+    p1 = [0, 0, 0, Math.min(0.45, 1.3 / sc.scale)];
+    const c = Math.cos(st.rot), s = Math.sin(st.rot);        // the lamp stays put while the camera turns
+    anim = [walk * Math.cos(st.walkAngle), walk * Math.sin(st.walkAngle), c * LAMP[0] + s * LAMP[1], c * LAMP[1] - s * LAMP[0]];
+  } else if (sc.fam === FAMILY.BAND) {
+    // the strip starts so large that one tile covers the screen, then shrinks onto it and begins to slide. Like the disc it
+    // centres itself late, but only across: along the strip one place is as good as another
+    const { al, HR, HD, ext, tilt, step, anchor, margin, inradius } = sc.band;
+    const start = reach / margin, size = shrink(start, sc.R1, x), { slide, flipped } = slideOf(sc, st.flow, a, leaving, size, start);
+    p0 = [flipped ? -size : size, anchor[0] + slide, anchor[1] * (1 - smooth(0.65, 1, a)), al];
+    p1 = [HR, HD, ext, inradius];
+    anim = [anchor[0], step, tilt, 0];
   } else {
     p0 = [sc.ks, sc.kc[0] + 0.07 * Math.sin(clock * 0.05 + sc.kPhase), sc.kc[1] + 0.07 * Math.cos(clock * 0.037 + sc.kPhase), sc.levels];
   }

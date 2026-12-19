@@ -14,8 +14,9 @@ precision highp float;
 #define PI 3.14159265359
 
 struct Layer {
-  float family;   // 0 wedge, 1 room, 2 hyperbolic disc, 3 log spiral, 4 fold-and-invert fractal, 5 ball of mirrors, 6 bubbles
-  float recipe;   // 0 ribbons, 1 crystals, 2 strata, 3 foliage, 4 polyps, 5 void, 6 silk, 7 labyrinth, 8 feathers, 9 filigree
+  float family;   // 0 wedge, 1 room, 2 hyperbolic disc, 3 log spiral, 4 fold-and-invert fractal, 5 ball of mirrors, 6 bubbles, 7 gasket, 8 band
+  float recipe;   // 0 ribbons, 1 crystals, 2 strata, 3 foliage, 4 polyps, 5 void, 6 silk, 7 labyrinth, 8 feathers, 9 filigree,
+                  // 10 chladni, 11 quasicrystal, 12 marble, 13 agate, 14 spots
   vec4 p0;        // mirror settings, already advanced for how far the scene has arrived
   vec4 p1;
   vec4 cam;       // camera: pan x, pan y, rotation, zoom
@@ -38,6 +39,11 @@ struct Style {    // how fields become colour; see materials.js
 bool isDisc(Layer L){ return abs(L.family-2.0)<0.5; }
 bool isFractal(Layer L){ return abs(L.family-4.0)<0.5; }
 bool isBubbles(Layer L){ return abs(L.family-6.0)<0.5; }
+bool isGasket(Layer L){ return abs(L.family-7.0)<0.5; }
+bool isBand(Layer L){ return abs(L.family-8.0)<0.5; }
+// Layouts whose tiles shrink to nothing somewhere, which need several looks at a pixel there. Each keeps the size of its real
+// cell, about as far from the mirrors as it allows, in p1.w.
+bool dwindles(Layer L){ return isDisc(L) || isGasket(L) || isBand(L); }
 bool isVoid(Layer L){ return abs(L.recipe-5.0)<0.5; }
 
 uniform vec2 uRes;

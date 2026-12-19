@@ -9,6 +9,7 @@
 
 export const RECIPE = {
   RIBBONS: 0, CRYSTALS: 1, STRATA: 2, FOLIAGE: 3, POLYPS: 4, VOID: 5, SILK: 6, LABYRINTH: 7, FEATHERS: 8, FILIGREE: 9,
+  CHLADNI: 10, QUASICRYSTAL: 11, MARBLE: 12, AGATE: 13, SPOTS: 14,
 };
 
 /**
@@ -32,7 +33,15 @@ const STYLES = {
   [RECIPE.LABYRINTH]: { stops: [0.209, 0.495, 0.871], soft: [0.065, 0.065, 0.065], accent: [0.48, 0.52, 1.00, 1], pivot: 0.50, spread: 1, average: [0.14, 0.15, 0.15, 0.14, 0.15] },
   [RECIPE.FEATHERS]: { stops: [0.22, 0.48, 0.85],  soft: [0.16, 0.14, 0.12],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.45, spread: 1, average: [0.06, 0.11, 0.27, 0.01, 0.05] },
   [RECIPE.FILIGREE]: { stops: [0.30, 0.70, 1.00],  soft: [0.25, 0.20, 0.15],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.25, spread: 1, average: [0.65, 0.15, 0, 0.1, 0] },
+  [RECIPE.CHLADNI]:  { stops: [0.22, 0.48, 0.80], soft: [0.14, 0.12, 0.10],   accent: [0.25, 0.75, 1.00, 0], pivot: 0.45, spread: 1, average: [0.81, 0, 0.23, 0.17, 0.15] },
+  [RECIPE.QUASICRYSTAL]: { stops: [0.20, 0.465, 0.74], soft: [0.06, 0.06, 0.06], accent: [0.10, 0.90, 1.00, 0], pivot: 0.50, spread: 1, average: [0.29, 0.18, 0.16, 0.08, 0.03] },
+  [RECIPE.MARBLE]:   { stops: [0.165, 0.50, 0.83], soft: [0.12, 0.12, 0.12],   accent: [0.30, 0.70, 1.00, 0], pivot: 0.50, spread: 1, average: [0.23, 0.20, 0.15, 0.15, 0.09] },
+  [RECIPE.AGATE]: { stops: [0.25, 0.50, 0.80], soft: [0.13, 0.14, 0.16], accent: [0.10, 0.90, 1.00, 0], pivot: 0.50, spread: 1, average: [0.00, 0.08, 0.22, 0.09, 0.17] },
+  [RECIPE.SPOTS]: { stops: [0.20, 0.45, 0.80], soft: [0.10, 0.08, 0.14], accent: [0.30, 0.70, 1.00, 0], pivot: 0.50, spread: 1, average: [0.27, 0.01, 0.27, 0.17, 0.02] },
 };
+
+/** What lit spots on a dark skin come to, when too small to make out. The style above has it for dark ones on a lit skin. */
+const LIT_SPOTS = { ...STYLES[RECIPE.SPOTS], average: [0.64, 0.07, 0.23, 0.01, 0.20] };
 
 /**
  * The style a scene is coloured with. The fractal scene has no texture of its own (it paints with trapped light
@@ -40,6 +49,7 @@ const STYLES = {
  * without its thresholds moving.
  */
 export function styleFor(scene, neighbour) {
+  if (scene.recipe === RECIPE.SPOTS && scene.knobs[3] > 1.5) return LIT_SPOTS;
   if (scene.recipe !== RECIPE.VOID) return STYLES[scene.recipe];
   return { ...STYLES[neighbour.recipe], spread: 0 };
 }

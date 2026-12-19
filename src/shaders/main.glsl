@@ -38,7 +38,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     // resting: one scene
     Fold f=fold(A,camFwd(A,p));
     px*=A.cam.w;
-    if(isDisc(A)) crowding=px*f.size/A.p1.w;
+    if(dwindles(A)) crowding=px*f.size/A.p1.w;
     if(first && crowding>CROWDED) return vec3(0.0);
     F=fields(A,uStyle[0],f,px,rad,1.0);
     light=f.traps;
@@ -46,7 +46,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     // changing: B's mirrors fold the screen first, and A is whatever lies behind them
     Fold fb=fold(B,camFwd(B,p));
     float pa=px*fb.backSize*A.cam.w, pb=px*B.cam.w;
-    float crowdedByB=isDisc(B) ? pb*fb.size/B.p1.w : 0.0;
+    float crowdedByB=dwindles(B) ? pb*fb.size/B.p1.w : 0.0;
     crowding=crowdedByB;
 
     // The order is how far the point is from B's mirrors, so the wave enters along the mirror lines of every
@@ -56,7 +56,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     Fold fa=plainFold();
     if(w<0.999){
       fa=fold(A,camFwd(A,camInv(B,fb.back)));
-      if(isDisc(A)) crowding=max(crowding, pa*fa.size/A.p1.w);
+      if(dwindles(A)) crowding=max(crowding, pa*fa.size/A.p1.w);
     }
     if(first && crowding>CROWDED) return vec3(0.0);
 
@@ -64,9 +64,10 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     if(w>0.001) FB=fields(B,uStyle[1],fb,pb,rad,w);
     if(w<0.999){
       FA=fields(A,uStyle[0],fa,pa,rad,1.0-w);
-      if(isDisc(B)) FA.blend=max(FA.blend, smoothstep(0.1,0.5,crowdedByB));   // whatever the disc reflects shrinks away with it
+      if(dwindles(B)) FA.blend=max(FA.blend, smoothstep(0.1,0.5,crowdedByB));   // whatever the disc reflects shrinks away with it
       // detail lost in the tiniest reflections settles: a texture to its average, the fractal's lights to the dark around them
       if(!isVoid(A)) FA.wash=max(FA.wash,fb.calm);
+      if(isBand(A)) FA.sink*=1.0-smoothstep(3.0,10.0,fb.backSize);   // and there the band's dark horizons would be a scribble
       light=fa.traps*(1.0-w)*(1.0-fb.calm);                      // covered by the wave, like any material
     }
     F=FA;
@@ -94,6 +95,7 @@ void main(){
   // Towards the disc's edge its tiles shrink to nothing. Looking at several points in each pixel follows them further
   // down; only what is left beyond that, a thin line, settles to the texture's average colour.
   float finest=clamp(round(7000.0/min(uRes.x,uRes.y)),FINEST_SHARP,FINEST);
+  if(FAMILY_A==7 || FAMILY_B==7) finest=3.0;       // the gasket's are crowded in so many places that more would be too slow
   int n=int(clamp(ceil(crowding/CROWDED),1.0,finest));
   if(n>1){
     vec3 sum=vec3(0.0);

@@ -350,7 +350,7 @@ void filigreeTriangle(vec2 q, vec2 A, vec2 B, vec2 C, float px, float wind, floa
   }
 }
 
-// Motifs in a tile of the hyperbolic disc, which has two straight sides and a curved one.
+// Motifs in a tile of the hyperbolic disc, or of the band, which has two straight sides and a curved one.
 void filigreeDisc(vec2 q, Layer L, float px, float wind, float presence, inout Fields F){
   float al=L.p0.w, HR=L.p1.x, HD=L.p1.y, sb=sin(0.5*al), cb=cos(0.5*al);
   float m=HD*cb+HR*sb, t=(m-sqrt(m*m-cb*cb))/(cb*cb);        // how far out the middle of the circle is
@@ -388,13 +388,341 @@ void filigree(Layer L, Fold f, vec2 s, float pq, float presence, inout Fields F)
     }
     else if(L.p0.z>0.5) filigreeTriangle(f.q, vec2(0.0), corner, tall*vec2(0.1666667,0.2886751), pq, wind, presence, F);
     else filigreeTriangle(f.q, corner, turned, vec2(turned.x,-turned.y), pq, wind, presence, F);
-  } else if(L.family<2.5) filigreeDisc(f.q, L, pq, wind, presence, F);
+  } else if(isDisc(L) || isBand(L)) filigreeDisc(f.q, L, pq, wind, presence, F);
   else {
     float k=L.p1.x>1.5 ? 1.0 : 2.0;
     vec2 g=f.q*k;
     filigreeGrid(g, k<1.5 ? min(kind,1.0) : mod(floor(g.x)+floor(g.y)+mixed,3.0), pq*k, wind, presence, false, F);
   }
   F.bright*=0.78+0.22*smoothstep(0.25,0.65,noise(s*1.4));    // light falls unevenly on the metal, and drifts with it
+}
+
+// 10. Chladni: the figures sand makes on a singing plate. It shakes off wherever the plate swings, and comes to rest along the
+//     lines that stay still. One unit of s holds about two ridges of sand.
+// One note: waves of m and n to a plate, crossed both ways round. x: the plate's height, yz: its slope.
+vec3 note(vec2 x, float m, float n, float way){
+  vec2 a=m*x, b=n*x, ca=cos(a), sa=sin(a), cb=cos(b), sb=sin(b);
+  return vec3(cb.x*ca.y+way*ca.x*cb.y, -n*sb.x*ca.y-way*m*sa.x*cb.y, -m*cb.x*sa.y-way*n*ca.x*sb.y);
+}
+void chladni(vec2 s, float pm, vec4 knobs, inout Fields F){
+  float m=abs(knobs.x), n=knobs.y, m2=knobs.z, n2=knobs.w, way=sign(knobs.x);
+  float k2=0.5*(m*m+n*n+m2*m2+n2*n2);             // how fine the waves are, squared. High notes are drawn larger, so all ridges are alike
+  vec2 x=s*5.6/sqrt(k2);
+  mat2 bend=mat2(1.0);                            // how x changes as the sheet is gently bent, to carry slopes back
+  for(int i=0;i<2;i++){
+    vec2 d=i==0 ? vec2(0.8,0.6) : vec2(-0.45,0.89), along=vec2(-d.y,d.x);
+    float a=0.2*dot(d,x)+2.0*float(i);
+    bend+=outerProduct(along*0.1*cos(a), d*bend);
+    x+=along*0.5*sin(a);
+  }
+  // Two notes at once. The second comes and goes from plate to plate, so no two figures are the same. Its strength is level
+  // at the middle of each plate, which keeps the figure there symmetrical.
+  vec3 A=note(x,m,n,way), B=note(x,m2,n2,way), q=noiseSlope(x/6.2831853);
+  q=3.8*vec3(q.x-0.5, q.yz/6.2831853);
+  float h=A.x+q.x*B.x;
+  vec2 slope=(A.yz+q.x*B.yz+B.x*q.yz)*bend;
+  // Height over slope is the distance to the nearest still line, so ridges are evenly wide. Where lines cross, the plate is
+  // calm all round, and the sand lies in broader heaps.
+  float d=abs(h)/sqrt(dot(slope,slope)/k2+h*h+0.003);   // 0 on the still lines, 1 where the plate swings most
+  float swing=smoothstep(0.1,1.7,abs(h)/sqrt(1.0+q.x*q.x));
+  float plate=smoothstep(0.3,0.85,d)*(0.45+0.55*swing);
+
+  // Sand has a grain, and a few grains have strayed from the ridges. Seen from too far off for that, it is smooth.
+  float fine=1.0-smoothstep(0.003,0.009,pm);
+  vec2 at=rot(0.6)*s*38.0;
+  vec4 c=cell(floor(at));
+  float grain=(0.6*noise(at*1.3)+0.4*noise(at*2.9)-0.5)*fine, stray=smoothstep(0.85,0.3,d);
+  float aa=5.6*pm, crest=smoothstep(0.38,0.0,d);
+  float sand=smoothstep(0.42+aa,0.32-aa,d+0.1*grain);
+
+  // The plate is one colour where it swings up and the accent where it swings down. Both darken to the same shade beside the
+  // sand, and the sand hides the line between them, so tone has no jumps.
+  float down=h<0.0 ? 1.0 : 0.0;
+  F.tone=mix(mix(0.12,mix(0.72,0.4,down),plate), 0.74+0.3*crest, sand);
+  F.accent=down*plate*(1.0-sand);
+  F.light=mix(0.8+0.3*plate, 0.82+0.2*crest+0.3*grain, sand);
+  F.glow=0.6*fine*step(c.z,0.75*stray*stray)*smoothstep(0.26,0.12,length(fract(at)-0.3-0.4*c.xy))*(1.0-sand);
+  F.wash=smoothstep(0.14,0.32,pm);
+}
+
+// 11. Quasicrystal: waves crossing at even angles, which make stars, rosettes and rings in perfect order that never repeats.
+// knobs: how many waves (4 to 7), and how close together their crests are.
+void quasicrystal(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  float waves=knobs.x, close=knobs.y, px=pm*close;       // px: a pixel, measured in radians of a wave
+  int n=int(waves+0.5);
+  bool odd=mod(waves,2.0)>0.5;
+  float turn=(odd ? 2.0 : 1.0)*PI/waves, wrap=odd ? 1.0 : -1.0;   // an odd number goes all the way round, an even one half-way
+
+  // A second, larger set lays out where the rosettes go. Each of its waves is a sum of three from the first set, so the two
+  // always keep in step, and a large star has a small one at its heart.
+  int apart=n==7 ? 2 : 1;
+  vec3 sum=n==4 ? vec3(-1.0,1.0,1.0) : n==5 ? vec3(1.0,-1.0,-1.0) : n==6 ? vec3(1.0,-1.0,0.0) : vec3(0.0,1.0,1.0);   // of itself, and the waves ahead of it and behind
+
+  // Waves can slide past one another in just one way that keeps every star perfect. They do, very slowly, so stars dissolve
+  // here and form there.
+  vec2 along=vec2(1.0,0.0), next=vec2(cos(turn),sin(turn));         // the way a wave runs, and the turn from one to the next
+  float slide=turn*(n==4 ? 3.0 : n==6 ? 5.0 : 2.0);
+  float phase[7];
+  for(int j=0;j<n;j++){
+    phase[j]=close*dot(s,along)+uTime*0.03*cos(slide*float(j)+0.7);
+    along=cmul(along,next);
+  }
+
+  vec3 large=vec3(0.0), small=vec3(0.0);                 // x: how high each set stands here, yz: its slope
+  along=vec2(1.0,0.0);
+  for(int j=0;j<n;j++){
+    float ahead=j+apart<n ? phase[j+apart] : wrap*phase[j+apart-n], behind=j>=apart ? phase[j-apart] : wrap*phase[j-apart+n];
+    float c=dot(sum,vec3(phase[j],ahead,behind));
+    large+=vec3(cos(c), -sin(c)*along);
+    small+=vec3(cos(phase[j]), -sin(phase[j])*along);
+    along=cmul(along,next);
+  }
+  float b=turn*float(apart);                             // a sum of waves runs a little aside from the wave itself, and is longer
+  large.yz=cmul(large.yz, vec2(sum.x+(sum.y+sum.z)*cos(b), (sum.y-sum.z)*sin(b)));
+  large/=sqrt(0.5*waves); small/=sqrt(0.5*waves);        // both are now about 1 high, as a rule
+
+  // The small set only shows where the large one stands high. The low ground between rosettes stays quiet.
+  float show=1.0/(1.0+exp(-2.0*large.x));
+  float h=0.8*(large.x+show*small.x);
+  vec2 slope=0.8*(large.yz*(1.0+2.0*show*(1.0-show)*small.x)+show*small.yz);
+  float steep=length(slope);
+
+  // Squeezed into 0 to 1, then made steeper at three heights, where the style changes colour, so those edges are crisp at any size.
+  float r=sqrt(1.0+h*h), tone=0.5+0.5*h/r, climb=0.5*steep/(r*r*r);
+  float w=max(0.012,1.2*px*climb);
+  vec3 k=vec3(0.28,0.54,0.82);
+  F.tone=0.5*tone+0.5*dot(smoothstep(k-w,k+w,vec3(tone)),vec3(0.25,0.28,0.25));
+
+  // Each colour lies on the one below like cut paper, and casts a soft shadow on it. Where the ground is all but level there is
+  // no edge to speak of, and no shadow.
+  vec3 drop=max(k-tone,0.0), away=2.0*drop/(climb+sqrt(climb*climb+0.35*drop)+1e-4);   // how far below each edge, and about how far from it
+  vec3 lit=smoothstep(0.0,1.1,away)+step(drop,vec3(0.0));
+  F.light=1.0-0.42*climb*climb/(climb*climb+0.01)*(1.0-min(lit.x,min(lit.y,lit.z)));
+
+  // In the hearts of the largest rosettes, blossoms of the accent colour. The slope points at a blossom's middle and grows
+  // away from it, which is all it takes to shape petals.
+  float best=large.x/sqrt(2.0*waves), up=h-1.07-8.0*max(0.70-best,0.0);
+  float petals=n==4 ? 8.0 : waves, between=1.0-abs(sin(0.5*petals*atan(slope.y,slope.x+1e-6)));
+  F.accent=clamp(0.5+0.5*(up-0.38*steep*steep*pow(between,1.5))/max(0.07,1.2*px*steep), 0.0, 1.0);
+  F.light*=1.0+0.25*F.accent*(smoothstep(0.0,1.6,steep)-0.6);
+
+  F.wash=smoothstep(1.7,3.4,px);
+}
+
+// 12. Marble: marbled paper, as in old books. Drops of ink lie on water, one inside another, and are drawn through with combs
+// and a stylus. Every stroke slides the sheet along itself, which squashes nothing and can be undone exactly: so each point
+// is taken back, stroke by stroke, to the drop it came from.
+// One stroke, undone: moves p along `along` by `by`, which grows by `rate` for each unit across it. bend is how p changes with
+// s, to carry slopes back.
+void stroked(inout vec2 p, inout mat2 bend, vec2 along, float by, float rate){
+  bend+=outerProduct(along*rate, vec2(along.y,-along.x)*bend);
+  p+=along*by;
+}
+void marble(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  const float COMB=0.7, CURL=2.1;                // from one tooth to the next, and from one curl to the next
+  const vec2 ACROSS=vec2(1.0,0.0), UP=vec2(0.0,1.0);
+  vec2 p=s;
+  mat2 bend=mat2(1.0);
+  // The whole sheet sways, so no row is ruled straight.
+  stroked(p,bend,UP, 0.30*sin(0.83*p.x+0.7), 0.249*cos(0.83*p.x+0.7));
+  stroked(p,bend,ACROSS, 0.22*sin(0.97*p.y+2.1), -0.213*cos(0.97*p.y+2.1));
+
+  // Curls: round patches, each turned most in the middle and not at all at its rim, one way or the other.
+  if(knobs.z>0.0){
+    vec2 i=floor(p/CURL);
+    vec4 c=cell(i);
+    vec2 v=p/CURL-i-0.5-0.12*(c.xy-0.5);
+    float inside=1.0-dot(v,v)/0.19, turn=c.z<0.5 ? -knobs.z : knobs.z;
+    if(inside>0.0){
+      mat2 twist=rot(turn*inside*inside);
+      vec2 w=twist*v;
+      bend=(twist+outerProduct(vec2(w.y,-w.x), -4.0*turn*inside/0.19*v))*bend;
+      p+=(w-v)*CURL;
+    }
+  }
+  // Combs. Teeth all drawn one way leave arches with a point at every tooth; teeth drawn up and down by turns leave chevrons.
+  float a=PI*p.x/COMB, arch=sqrt(sin(a)*sin(a)+0.02), zig=0.97*sin(0.5*a);
+  stroked(p,bend,UP, knobs.x*arch+knobs.y*asin(zig),
+    PI/COMB*(knobs.x*sin(a)*cos(a)/arch+knobs.y*0.485*cos(0.5*a)/sqrt(1.0-zig*zig)));
+
+  // The drops, as they first lay. depth is how far inside one a point is, and slope how fast that grows along s. They are
+  // round where they have room, flatten where they press on one another, and leave water showing in the gaps.
+  vec2 stretch=1.2*vec2(1.0/knobs.w,knobs.w), b=p*stretch, i=floor(b), n=vec2(0.0), pull=vec2(0.0);
+  float d1=8.0, id=0.0, others=0.0;
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=i+vec2(float(x),float(y));
+    vec4 c=cell(g);
+    vec2 r=b-g-0.1-0.8*c.xy;
+    float d=length(r), near=exp(-12.0*d);
+    r/=max(d,1e-3);
+    others+=near; pull+=near*r;
+    if(d<d1){ d1=d; n=r; id=c.z; }
+  }}
+  float own=exp(-12.0*d1);
+  pull-=own*n;
+  others=max(others-own,0.0)+exp(-12.0*mix(0.62,0.78,fract(id*7.0)));   // the last term is the drop's own shore, some way out
+  float depth=-log(others)/12.0-d1;
+  vec2 slope=(pull/others-n)*stretch*bend;
+  depth-=0.7*(1.0-presence);                     // drops well up out of the water as their scene arrives, and sink as it leaves
+
+  // Each holds three inks: a thin rim, a body and a heart, always in one of four sets. They meet in soft steps a pixel or two
+  // wide, none of which begins before the drop does: at its edge there is only water, so tone has no jumps.
+  float px=pm*length(slope), w=max(0.010,2.0*px);
+  vec3 from=vec3(0.04,0.14,0.36), ink=smoothstep(max(from-w,0.0), from+w, vec3(depth));
+  vec3 tones=id<0.25 ? vec3(1.0,0.0,0.66) : id<0.5 ? vec3(0.0,0.66,1.0) : id<0.75 ? vec3(0.66,1.0,0.33) : vec3(1.0,0.66,0.0);
+  F.tone=mix(mix(mix(0.33,tones.x,ink.x),tones.y,ink.y),tones.z,ink.z);
+  F.accent=id<0.25 ? ink.z : id<0.75 ? 0.0 : ink.y*(1.0-ink.z);
+  F.light=0.9+0.2*noise(b*vec2(2.0,7.0));        // ink lies unevenly, in streaks that the combs drew out with it
+  F.wash=smoothstep(0.25,0.8,px);
+}
+
+// 13. Agate: cut and polished nodules, packed together, each ringed with bands that follow its own outline, round a heart
+//     that is either clear stone or a hollow lined with crystals.
+
+// The crystals in a hollow, seen from above: each a small pyramid that leans its own way.
+// x: how much light its face catches, about 0. y: its own random number, the same middle value for all along their borders.
+vec2 druse(vec2 p, float px){
+  vec2 i=floor(p), f=p-i, own=vec2(0.0);
+  float d1=8.0, d2=8.0, id=0.0;
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=vec2(float(x),float(y));
+    vec4 c=cell(i+g+91.0);
+    vec2 r=g+c.xy-f;
+    float d=length(r);
+    if(d<d1){ d2=d1; d1=d; id=c.z; own=r; } else if(d<d2) d2=d;
+  }}
+  vec2 q=rot(id*40.0)*own;
+  float a=dot(q,vec2(1.0,0.0)), b=dot(q,vec2(-0.5,0.866)), c=dot(q,vec2(-0.5,-0.866));      // three faces, meeting in ridges
+  float top=max(a,max(b,c)), w=0.03+1.5*px;
+  vec3 face=smoothstep(-w,w,vec3(a,b,c)-vec3(max(b,c),max(a,c),max(a,b)));
+  float rest=smoothstep(0.0,0.06+2.5*px,d2-d1);
+  return vec2((dot(face,vec3(0.9,-0.1,-0.8))+0.3*(0.35-d1))*rest, mix(0.5,id,rest));
+}
+
+void agate(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  vec2 p=s+0.45*vec2(noise(s*1.25), noise(s*1.25+31.7))+0.10*vec2(noise(s*3.3+7.1), noise(s*3.3+53.9));
+  // How deep inside its nodule a point is: how much nearer its own middle is than all the others, taken together. Taken
+  // together they round off the rings' corners, and leave pockets of plain rock where three nodules meet.
+  const float ROUND=9.0;
+  vec2 i=floor(p), f=p-i, own=vec2(0.0), pull=vec2(0.0), at=vec2(0.0);
+  float near=8.0, all=exp(-ROUND*0.74), mine=0.0, id=0.0;
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=vec2(float(x),float(y));
+    vec4 c=cell(i+g);
+    vec2 r=g+0.1+0.8*c.xy-f;
+    float l=sqrt(dot(r,r)+0.03), d=l-0.28*c.z;               // (a little rounded, or every heart would have a peak)
+    float w=exp(-ROUND*d)*smoothstep(1.1,0.97,max(abs(r.x),abs(r.y)));
+    all+=w; pull+=w*r/l;
+    if(d<near){ near=d; id=c.z; mine=w; own=r/l; at=i+g; }
+  }}
+  float others=max(all-mine,1e-6);
+  float depth=-log(others)/ROUND-near;                    // (the 0.74 above is as far as any nodule reaches: wider gaps are rock)
+  float steep=length(own-(pull-mine*own)/others)*1.25;
+  vec4 luck=corners(at+vec2(211.0,57.0));
+
+  // Bands: thin at the rind, broader inwards. Each has a tone of its own, and passes to the next one crisply or softly.
+  float D=max(depth,0.0);
+  D+=0.07*(noise(p*2.1+5.0)-0.5)*smoothstep(0.0,0.4,D);      // they pinch and swell a little along their way
+  float u=knobs.x*(log(1.0+7.0*D)+0.9*D), bw=pm*steep*knobs.x*(7.0/(1.0+7.0*D)+0.9);
+  u+=0.3*sin(2.1*u+id*40.0)*smoothstep(0.0,1.0,u);
+  float row=floor(id*911.0), b=floor(u), x=u-b;
+  vec4 v=corners(vec2(b,row)), v2=corners(vec2(b+300.0,row));
+  float soft=max(mix(0.06,0.5,v.w*v.w), 1.3*bw);
+  float k=smoothstep(0.5-soft,0.5+soft,x), clear=1.0-smoothstep(0.6,1.5,bw);
+  float band=(mix(v.x,v.y,k)-0.44)*clear;
+  float tint=mix(smoothstep(0.72,0.8,v2.x),smoothstep(0.72,0.8,v2.y),k)*clear;
+  float hair=cos(6.2831853*5.0*u)*(1.0-smoothstep(0.12,0.3,bw*5.0))*smoothstep(0.2,0.7,mix(v2.z,v2.w,k));   // the finest growth lines
+  float middle=smoothstep(0.0,0.5,abs(x-0.5))*clear;          // 0 where two bands meet, 1 in the middle of one, where most light comes through
+
+  float H=mix(0.28,0.56,luck.x), heart=smoothstep(0.0,max(0.04,1.5*pm*steep),D-H), far=max(D-H,0.0)/0.35;
+  float tone=mix(0.42,mix(0.45,0.65,luck.z),smoothstep(0.0,H,D));
+  float light=0.86+0.09*smoothstep(0.0,0.4,D)+0.12*middle+0.05*hair;
+  float glow=0.0;
+  if(luck.y<knobs.y){
+    tone+=band*1.05+0.06*hair;
+    if(heart>0.0){                                            // a hollow: clear crystals round its edge, coloured ones further in, then shade
+      float fine=knobs.z, small=(1.0-smoothstep(0.25,0.7,pm*fine))*smoothstep(0.0,0.14,far);
+      vec2 gem=druse(p*fine, pm*fine)-vec2(0.0,0.5);
+      gem*=small;
+      float fall=far+0.5*gem.y;
+      tone=mix(tone, mix(0.95,0.30,smoothstep(0.05,0.8,fall))+0.06*gem.x, heart);
+      tint=mix(tint, smoothstep(0.1,0.3,fall)*smoothstep(1.1,0.6,fall), heart);
+      light=mix(light, 0.92-0.2*smoothstep(0.2,1.0,far)+0.36*gem.x, heart);
+      glow=heart*0.4*max(gem.x-0.6,0.0);
+    }
+  } else {                                                    // clear stone: the bands go on into it, but only just show
+    float faint=1.0-0.45*heart;
+    tone=mix(tone, mix(0.38,0.68,luck.w)+0.2*(noise(p*1.9+17.0)-0.5), heart)+band*1.05*faint+0.06*hair*(1.0-0.6*heart);
+    tint*=1.0-heart;
+    light+=heart*0.08*smoothstep(0.0,1.0,far);
+  }
+  float rock=smoothstep(0.0,max(0.02,1.5*pm),depth);
+  F.tone=mix(0.15,tone,rock);
+  F.accent=tint*rock;
+  F.light=mix(0.8,light,rock);
+  F.glow=glow;
+}
+
+// 14. Spots: markings grown on a skin, like a jaguar's rosettes or a poison frog's blotches.
+// How far a point is outside the markings (negative inside). They sit one to a place in staggered rows, each nudged out of
+// line by up to half of `loose`, and drawn out into a bar by `along`. They come in two kinds: two of the same kind melt
+// together where they come close, two of different kinds always keep `gap` between them, so each has one colour throughout.
+// x: that distance, y: how much nearer the second kind is than the first
+vec2 markings(vec2 p, float loose, float size, vec2 along, float gap){
+  const float ROW=0.8660254;
+  float row=floor(p.y/ROW);
+  vec2 sum=vec2(1e-6);
+  for(int y=-1;y<=1;y++){
+    float r=row+float(y), lean=0.5*mod(r,2.0), col=floor(p.x-lean);
+    for(int x=-1;x<=1;x++){
+      vec2 i=vec2(col+float(x),r);
+      vec4 c=cell(i);
+      vec2 d=p-vec2(i.x+lean+0.5, (r+0.5)*ROW)-(c.xy-0.5)*loose;
+      d-=along*clamp(dot(d,along)/max(dot(along,along),1e-4),-1.0,1.0);
+      float e=exp(-13.0*(sqrt(dot(d,d)+0.012)-0.02-size*(0.72+0.5*c.z)));   // (no point at its middle, so a heart opens as a blob, never a pinprick)
+      if(fract(c.z*7.31)<0.42) sum.y+=e; else sum.x+=e;
+    }
+  }
+  vec2 d=-log(sum)/13.0;
+  float second=d.x-d.y;
+  return vec2(log(exp(26.0*min(d.x,d.y))+exp(26.0*(gap-0.5*abs(second))))/26.0, second);
+}
+
+void spots(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  // What kind of marking grows drifts over the sheet: spots, bars that run the same way, or rosettes, which are open rings.
+  float way=3.0*noise(s*0.17+5.1)+knobs.z*20.0, drift=fbm(s*0.4+8.2);
+  float bar=smoothstep(0.5,0.85,noise(s*0.33+1.7)+knobs.z);
+  float open=smoothstep(0.3,0.5,noise(s*0.31+21.3)+knobs.y)*(1.0-0.5*bar);
+  vec2 p=s+0.16*vec2(noise(s*1.9),noise(s*1.9+9.4));           // outlines are a little uneven, as if grown
+  vec2 m=markings(p, 0.5, mix(knobs.x,0.42,open)-0.07*bar, vec2(cos(way),sin(way))*0.3*bar, 0.05);
+  // A ring is uneven in width, and broken where that comes to nothing. One too wide to leave a heart is a solid spot.
+  float thick=mix(0.5,0.21*smoothstep(0.1,0.75,noise(s*2.4+4.0)),open);
+  float ring=m.x+0.5*thick, mark=abs(ring)-0.5*thick;
+  float space=max(smoothstep(0.10,0.24,m.x), smoothstep(0.04,0.12,-m.x-thick)*open);   // small dots fill wide gaps and wide hearts
+  float dots=markings(p*2.7+3.3, 0.6, 0.47*space-0.2, vec2(0.0), -1.0).x/2.7;
+
+  float w=max(0.018,1.3*pm), wd=max(0.009,1.3*pm);
+  float inside=smoothstep(w,-w,mark), ink=max(inside,smoothstep(wd,-wd,dots));
+  float heart=smoothstep(w,-w,ring), colour=heart*(1.0-ink), second=smoothstep(-0.04,0.04,m.y);
+  float pale=smoothstep(0.38,0.62,drift);                      // skin pales in broad patches, like a belly
+  // Tone and accent go on past the ends of the ramp towards the middle of a marking. At rest that does not show, but in a
+  // morph it makes markings swell from their middles and shrink back to them, where flat ones would fade in all at once.
+  float deep=max(clamp(-mark/0.16,0.0,1.0), clamp(-dots/0.08,0.0,1.0));
+  colour*=0.72+0.8*clamp((-m.x-thick)/0.15,0.0,1.0);
+  if(knobs.w<1.5){                                             // dark markings on a lit skin, paler round each of them
+    float skin=0.48+0.12*smoothstep(0.2,0.45,drift)+0.34*pale+0.10*smoothstep(0.13,0.03,m.x);
+    F.tone=mix(mix(skin,0.46,heart), 0.10-0.35*deep, ink);
+    F.accent=second*colour;
+  } else {                                                     // lit markings on a dark skin
+    float skin=0.08+0.24*pale-0.3*(1.0-pale)*smoothstep(0.0,0.3,m.x);
+    F.tone=mix(mix(skin,0.14,heart), 0.56+0.10*deep+0.39*pale, ink);
+    F.accent=mix(colour, inside*(0.72+0.8*deep), second);
+  }
+  // Up close, skin has a grain: short fur, or fine scales.
+  if(knobs.w<0.5){
+    vec2 hair=rot(0.7)*p;
+    F.light=0.96+(0.22*noise(vec2(hair.x*70.0,hair.y*9.0+3.0*noise(s*3.0)))-0.11)*(1.0-smoothstep(0.005,0.015,pm));
+  } else F.light=0.97+(0.14*smoothstep(0.0,0.35,voronoi(p*15.0).y)-0.09)*(1.0-smoothstep(0.009,0.027,pm));
 }
 
 // One scene's fields at a folded point: its material, then its mirror lines laid on top.
@@ -421,6 +749,11 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   else if(L.recipe<7.5) labyrinth(s,pm,F);
   else if(abs(L.recipe-8.0)<0.5) feathers(s,pm,L.knobs,presence,F);
   else if(abs(L.recipe-9.0)<0.5) filigree(L,f,s,pq,presence,F);
+  else if(abs(L.recipe-10.0)<0.5) chladni(s,pm,L.knobs,F);
+  else if(abs(L.recipe-11.0)<0.5) quasicrystal(s,pm,L.knobs,presence,F);
+  else if(abs(L.recipe-12.0)<0.5) marble(s,pm,L.knobs,presence,F);
+  else if(abs(L.recipe-13.0)<0.5) agate(s,pm,L.knobs,presence,F);
+  else if(abs(L.recipe-14.0)<0.5) spots(s,pm,L.knobs,presence,F);
 
   F.wash=max(F.wash, smoothstep(0.3,0.85,pm));
   F.bright*=1.0-F.wash;                           // the material's own lines wash out with it
@@ -428,9 +761,9 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
 
   // mirror lines, drawn over the material
   float vein=smoothstep(0.0, max(2.0*L.lines.z,2.0*pq), f.edge);
-  if(L.recipe>5.5 && L.recipe<7.5) vein=1.0;       // silk and labyrinths run on across a mirror, so no line is drawn there
+  if((L.recipe>5.5 && L.recipe<7.5) || L.recipe>9.5) vein=1.0;   // silk, labyrinths and the textures after filigree run on across a mirror, so no line is drawn there
   float lined=1.0;
-  if(isDisc(L)){ F.blend=1.0; lined=1.0-F.wash; }  // where the disc's tiles are too small to see, so are its lines
+  if(dwindles(L)){ F.blend=1.0; lined=1.0-F.wash; }  // where the disc's tiles are too small to see, so are its lines
   F.light*=mix(0.91, f.tint, vein);
   F.bright=over(F.bright, line(f.edge-0.5*pq, L.lines.z, 1.5*pq, presence)*L.lines.x*lined);
   F.dark=over(F.dark, line(f.edge, 2.0*L.lines.z, 2.0*pq, presence)*L.lines.y*lined);

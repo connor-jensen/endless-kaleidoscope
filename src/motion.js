@@ -39,6 +39,6 @@ export function wind(n, arrival, dt, clock, leaving = false) {
   st.matPan[1] += sc.matSpeed * Math.sin(st.matHeading) * dt;
   st.matRot += sc.matRotRate * dt;
   if (sc.fam === FAMILY.SPIRAL && !leaving) st.flow += sc.flowRate * smooth(0.45, 0.7, arrival) * dt;
-  if (sc.fam === FAMILY.SPHERE && !leaving) st.flow += sc.flowRate * smooth(0.65, 1, arrival) * dt;
-  if (sc.fam === FAMILY.DISC) st.walkAngle += sc.walkRate * dt;
+  if ((sc.fam === FAMILY.SPHERE || sc.fam === FAMILY.BAND) && !leaving) st.flow += sc.flowRate * smooth(0.65, 1, arrival) * dt;
+  if (sc.fam === FAMILY.DISC || sc.fam === FAMILY.GASKET) st.walkAngle += sc.walkRate * dt;
 }

@@ -241,6 +241,121 @@ Fold foldBubbles(Layer L, vec2 y){
   return f;
 }
 
+// 7. Gasket: a ring of round mirrors inside one round wall, every one of them touching its neighbours and the wall. What
+//    shows is discs too: one in the middle, one in each gap round the ring, and in every reflection more of them, all
+//    touching, down to nothing. Each is tiled like the hyperbolic disc above, with a piece whose corners lie on its edge.
+//    It starts huge, with the screen in the open middle of the ring, and closes in from all round.
+Fold foldGasket(Layer L, vec2 y){
+  float R=L.p0.x, gap=PI/L.p0.y, r=L.p0.z, far=1.0-r;     // the ring: half the angle from one mirror to the next, their radius, how far out they are
+  float c=cos(gap), t=tan(gap);
+  vec2 walk=L.anim.xy;
+  // The walk is a pan in hyperbolic space, as in the disc. The wall stays, the mirrors on one side shrink and the others grow.
+  vec2 z=y/R, den=vec2(1.0,0.0)-cmul(vec2(walk.x,-walk.y),z), turn=cdiv(vec2(1.0-dot(walk,walk),0.0), cmul(den,den))/R;
+  z=cdiv(z-walk,den);
+  mat2 J=mat2(turn,vec2(-turn.y,turn.x));                  // what a small step on screen becomes here: a turn, a size, maybe a flip
+  vec2 G=2.0*cdiv(walk,vec2(den.x,-den.y))/R;              // the slope, on screen, of the logarithm of that size
+  vec2 next=vec2(cos(2.0*gap),sin(2.0*gap));               // from one mirror of the ring to the next
+  for(int i=0;i<32;i++){
+    vec2 at=vec2(0.0);
+    float k=1.0, r2=dot(z,z);
+    if(r2<=1.0){                                           // inside the wall: the nearest mirror of the ring
+      vec2 up=vec2(z.x,abs(z.y)), e=vec2(1.0,0.0), to=e;   // half of them will do, as the other half mirrors it
+      for(int j=0;j<3;j++){ e=cmul(e,next); if(dot(up,e)>dot(up,to)) to=e; }
+      at=far*vec2(to.x, z.y<0.0 ? -to.y : to.y); k=r*r;
+    }
+    vec2 d=z-at;
+    float d2=max(dot(d,d),1e-12);
+    if(r2<=1.0 && d2>=k) break;
+    vec2 n=d/sqrt(d2), row=n*J;
+    G-=2.0/sqrt(d2)*row;
+    J=(J-2.0*mat2(n*row.x,n*row.y))*(k/d2);
+    z=at+d*k/d2;
+  }
+  Fold f=plainFold();
+  f.back=z*R; f.backSize=length(J[0])*R;
+
+  // There are two kinds of real piece, one in the middle of the ring and one in each gap outside it. Move either to the middle
+  // of a disc of radius 1, where all its sides are alike.
+  float corners=L.p0.y, mid=far*c;
+  vec2 u;
+  if(dot(z,z)<mid*mid){ u=z/mid; J=J*(1.0/mid); }
+  else {
+    float a=(floor(atan(z.y,z.x)/(2.0*gap))+0.5)*2.0*gap;
+    vec2 e=vec2(cos(a),-sin(a));
+    u=(cmul(z,e)-vec2(1.0/c,0.0))/t;
+    float b=0.57735027/tan(0.25*PI+0.5*gap); b=(b-1.0)/(b+1.0);      // how far to pan so that its three sides come out alike
+    vec2 q=vec2(1.0,0.0)-b*u, D=cmul(cdiv(vec2(1.0-b*b,0.0),cmul(q,q)),e)/t;
+    G+=2.0*b*cdiv(vec2(1.0,0.0),vec2(q.x,-q.y))*mat2(e,vec2(-e.y,e.x))/t*J;
+    J=mat2(D,vec2(-D.y,D.x))*J;
+    u=cdiv(u-vec2(b,0.0),q);
+    corners=3.0;
+  }
+  f.size=length(J[0]);
+  float room=max(1.0-dot(u,u),1e-6);
+  // Where this is in its disc, as seen on screen: 0 in the middle, 1 at the edge. (More in the one that holds everything far away.)
+  vec2 lean=(2.0*u/room*J+G)*(0.5*room/f.size);
+  lean/=max(1.0,dot(lean,lean));
+  // straight mirrors through the middle of the piece, only for its own material
+  float h=PI/corners, l=length(u), a=l>0.0 ? atan(u.y,u.x) : 0.0;
+  a=abs(mod(a+h,2.0*h)-h);
+  f.q=l*vec2(cos(a),sin(a));
+  f.edge=max(length(f.q-vec2(1.0/cos(h),0.0))-tan(h),0.0);
+  f.order=clamp(f.edge*cos(h)/(1.0-sin(h)),0.0,1.0);
+  f.tint=0.56+0.62*max(dot(facing(lean),facing(L.anim.zw)),0.0);     // each disc is lit as a ball, so they stand apart down to the smallest
+  return f;
+}
+
+// 8. Band: the disc's kind of tiling, unrolled into an endless strip that slides along itself. Its tiles are largest along the
+//    middle and shrink to nothing at both edges, and beyond each edge lies the same strip again, mirrored. It starts so
+//    large that one tile covers the screen.
+Fold foldBand(Layer L, vec2 y){
+  float R=abs(L.p0.x), al=L.p0.w, HR=L.p1.x, HD=L.p1.y, inStep=L.anim.y;
+  vec2 tilt=vec2(cos(L.anim.z),sin(L.anim.z)), nrm=vec2(-sin(al),cos(al));
+  vec2 w=y/R+L.p0.yz;
+  float par=0.0;
+  // strips lie side by side, each the mirror image of the next
+  float strip=floor(0.5*(w.y+1.0));
+  w.y-=2.0*strip;
+  if(mod(strip,2.0)>0.5){ w.y=-w.y; par+=1.0; }
+  float across=sin(0.5*PI*clamp(1.0-abs(w.y),0.0,1.0));      // tiles shrink in step with this, down to nothing on a strip's edges
+  // mirrors that cross the strip squarely, at even steps: these take any point, however far along, back to the first step
+  float along=floor(w.x/inStep);
+  w.x-=inStep*along;
+  if(mod(along,2.0)>0.5){ w.x=inStep-w.x; par+=1.0; }
+  // roll the strip up into the disc, and fold on there
+  vec2 a=0.5*PI*w;
+  float grow=exp(a.x), shrunk=1.0/grow;
+  vec2 z=vec2(0.5*(grow-shrunk),sin(a.y))/(0.5*(grow+shrunk)+cos(a.y));
+  z=cmul(z,tilt);
+  vec2 cc=vec2(HD,0.0);
+  for(int i=0;i<32;i++){
+    float moved=0.0;
+    if(z.y<0.0){ z.y=-z.y; par+=1.0; moved=1.0; }
+    float dn=dot(z,nrm);
+    if(dn>0.0){ z-=2.0*dn*nrm; par+=1.0; moved=1.0; }
+    vec2 dz=z-cc; float kk=dot(dz,dz);
+    if(kk<HR*HR){ z=cc+dz*HR*HR/kk; par+=1.0; moved=1.0; }
+    if(moved<0.5) break;
+  }
+  Fold f=plainFold();
+  f.q=z;
+  f.edge=min(min(z.y,-dot(z,nrm)), length(z-cc)-HR);
+  f.order=clamp(f.edge/L.p1.w,0.0,1.0);
+  // and unroll what is left
+  vec2 u=cmul(z,vec2(tilt.x,-tilt.y));
+  float uu=dot(u,u);
+  vec2 b=vec2(0.5*log((1.0+uu+2.0*u.x)/(1.0+uu-2.0*u.x)), atan(2.0*u.y,1.0-uu))/(0.5*PI);
+  f.back=(b-vec2(L.anim.x,L.p0.z))*R;
+  if(L.p0.x<0.0) f.back.x=-f.back.x;
+  f.size=0.25*PI*(1.0-uu)/max(across*R,1e-6); f.backSize=cos(0.5*PI*b.y)/max(across,1e-6);
+  f.tint=0.82+0.18*mod(par,2.0);
+  // Each edge is a dark horizon, and it counts as a mirror line, so a new material enters along it too
+  float open=smoothstep(0.0,0.10,across);
+  f.fade=0.25+0.75*open;
+  f.order*=open;
+  return f;
+}
+
 Fold fold(Layer L, vec2 y){
   if(L.family<0.5) return foldWedge(L,y);
   if(L.family<1.5) return foldRoom(L,y);
@@ -249,5 +364,7 @@ Fold fold(Layer L, vec2 y){
   if(L.family<4.5) return foldFractal(L,y);
   if(L.family<5.5) return foldBall(L,y);
   if(L.family<6.5) return foldBubbles(L,y);
+  if(L.family<7.5) return foldGasket(L,y);
+  if(L.family<8.5) return foldBand(L,y);
   return plainFold();
 }
