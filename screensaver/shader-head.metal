@@ -5,17 +5,17 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Which layouts and textures a build of the shader is for: A is the scene underneath, B the one over it. Fixing them
-// when the shader is built lets the compiler drop every other layout and texture. -1 leaves a choice open.
-constant int FAMILY_A [[function_constant(0)]];
-constant int RECIPE_A [[function_constant(1)]];
-constant int FAMILY_B [[function_constant(2)]];
-constant int RECIPE_B [[function_constant(3)]];
-constant bool RESTING [[function_constant(4)]];      // only scene A is on screen
+// Which moments a build of the shader is for. See main.glsl.
+constant int STAGE [[function_constant(0)]];
+constant int FAMILY_A [[function_constant(1)]];
+constant int RECIPE_A [[function_constant(2)]];
+constant int FAMILY_B [[function_constant(3)]];
+constant int RECIPE_B [[function_constant(4)]];
 
 constexpr sampler mazeSampler(filter::linear, mip_filter::linear, address::repeat);
 
 #define textureLod(t, uv, lod) t.sample(mazeSampler, uv, level(lod))
+#define texelFetch(t, at, lod) t.read(uint2(at), lod)
 
 static float mod(float x, float y){ return x-y*floor(x/y); }
 static float2 mod(float2 x, float y){ return x-y*floor(x/y); }

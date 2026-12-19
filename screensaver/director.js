@@ -2,7 +2,7 @@
 // motion and the pacing are the web version's own modules, and this only winds them on and packs the result for the GPU.
 
 import { SCENE_SECONDS } from '../src/config.js';
-import { describeFrame, drift, locate } from '../src/frame.js';
+import { describeFrame, drift, locate, buildFor, buildsOf } from '../src/frame.js';
 import { scene } from '../src/scenes.js';
 import { RECIPE } from '../src/materials.js';
 
@@ -37,7 +37,10 @@ function advance(dt) {
   journey += dt / SCENE_SECONDS;
 }
 
-/** Packs one frame into `out`, four floats to a slot. Uniforms in shader-head.metal reads it back in the same order. */
+/**
+ * Packs one frame into `out`, four floats to a slot. Uniforms in shader-head.metal reads it back in the same order.
+ * The five numbers after them say which build of the shader draws it.
+ */
 function write(out, width, height) {
   const corner = Math.hypot(width, height) / Math.max(1, Math.min(width, height));
   const f = describeFrame(journey, motionTime, corner);
@@ -51,19 +54,13 @@ function write(out, width, height) {
   }
   for (const s of f.styles) { slot(s.stops); slot(s.soft); slot(s.accent); slot([s.pivot, s.spread, s.average[4]]); slot(s.average); }
   for (let i = 0; i < f.palette.length; i += 3) slot([f.palette[i], f.palette[i + 1], f.palette[i + 2]]);
+  for (const number of buildFor(f)) out[at++] = number;
 }
 
-/**
- * The pieces each coming shader needs, so it can be built before it is wanted: from a moment ago to `scenes` ahead.
- * Each is [layout under, texture under, layout over, texture over], the order describeFrame puts them in.
- */
+/** The builds coming up, five numbers each, so they can be ready before they are wanted: this scene's and the next ones'. */
 function upcoming(scenes) {
-  const keys = [], { n } = locate(journey);
-  for (let i = n; i < n + scenes; i++) {
-    const { layers: [a, b] } = describeFrame(i + 0.5, motionTime, 2);
-    keys.push(a.family, a.recipe, b.family, b.recipe);
-  }
-  return keys;
+  const { n } = locate(journey);
+  return Array.from({ length: scenes }, (_, i) => buildsOf(n + i, motionTime)).flat(2);
 }
 
 globalThis.director = { start, advance, write, upcoming, journey: () => journey, setClock: (t) => { motionTime = t; } };

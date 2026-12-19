@@ -133,14 +133,14 @@ function rampBetween(from, to) {
 
 /**
  * Everything the shader needs to draw the journey at one position. Slot 0 is the scene underneath, slot 1 the one
- * whose mirrors are travelling over it: the next scene closing in, or this one opening out.
+ * whose mirrors are travelling over it: the next scene closing in, or this one opening out. At rest only slot 0 shows.
  * @param {number} corner how far the screen's corner is from its middle, in halves of its shorter side
  */
 export function describeFrame(journey, clock, corner) {
   const { n, arrival } = locate(journey);
-  const [hereIn, nextIn] = mirrorsIn(n, arrival);
-  const leaving = opensOut(n);
-  const under = leaving ? n + 1 : n, over = leaving ? n : n + 1, overIn = leaving ? hereIn : nextIn;
+  // a scene that is going to open out would cover the next one completely until it starts, so till then it is drawn alone
+  const leaving = arrival > 0 && opensOut(n);
+  const under = leaving ? n + 1 : n, over = leaving ? n : n + 1, overIn = leaving ? 1 - arrival : arrival;
   return {
     time: clock,
     arrival: overIn,
@@ -150,4 +150,23 @@ export function describeFrame(journey, clock, corner) {
     styles: [styleFor(scene(under), scene(over)), styleFor(scene(over), scene(under))],
     palette: rampBetween(under, over),
   };
+}
+
+/** What a frame shows: one scene at rest, two with only the mirrors on the move, or two with their textures morphing. */
+export const STAGE = { REST: 0, MIRRORS: 1, MORPH: 2 };
+
+/**
+ * Which build of the shader draws a frame: its stage, and the layouts and textures it needs, under and over. -1 stands for
+ * one that does not show. A build that leaves everything else out is much faster than one that can draw anything.
+ */
+export function buildFor({ arrival, morph, layers: [a, b] }) {
+  const stage = arrival <= 0 ? STAGE.REST : morph <= 0 ? STAGE.MIRRORS : STAGE.MORPH;
+  return [stage, a.family, a.recipe, stage === STAGE.REST ? -1 : b.family, stage === STAGE.MORPH ? b.recipe : -1];
+}
+
+/** The builds scene n needs, from its rest until the next scene has taken over. */
+export function buildsOf(n, clock) {
+  const rest = buildFor(describeFrame(n, clock, 2));
+  const { layers: [a, b] } = describeFrame(n + 0.5, clock, 2);
+  return [rest, [STAGE.MIRRORS, a.family, a.recipe, b.family, -1], [STAGE.MORPH, a.family, a.recipe, b.family, b.recipe]];
 }

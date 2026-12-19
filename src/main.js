@@ -7,7 +7,7 @@
 import { SCENE_SECONDS, SCREENS_PER_SCENE, MOTION_PER_SCREEN } from './config.js';
 import { clamp01 } from './math.js';
 import { createRenderer } from './renderer.js';
-import { describeFrame, drift } from './frame.js';
+import { describeFrame, drift, locate, buildFor, buildsOf } from './frame.js';
 import { scene, pin, FAMILY } from './scenes.js';
 import { RECIPE } from './materials.js';
 import { startScroll, scrolledScreens, scrolledWithin } from './scroll.js';
@@ -20,7 +20,10 @@ const params = new URLSearchParams(location.search);
 const named = (table, name) => (name === null ? undefined : table[name.toUpperCase()]);
 pin({ layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')) });
 
-const renderer = await createRenderer(canvas);
+let journey = Number(params.get('journey')) || 0;
+let motionTime = 0;
+
+const renderer = await createRenderer(canvas, buildFor(describeFrame(journey, motionTime, 2)));
 if (!renderer) document.documentElement.classList.add('no-gl');
 
 // ---------- pause ----------
@@ -35,9 +38,6 @@ pauseButton.addEventListener('click', () => { paused = !paused; showPaused(); })
 showPaused();
 
 // ---------- clock ----------
-let journey = Number(params.get('journey')) || 0;
-let motionTime = 0;
-
 /** Moves on by dt seconds of real time and `screens` screens of scrolling. */
 function advance(dt, screens) {
   const auto = paused ? 0 : 1;
@@ -47,14 +47,28 @@ function advance(dt, screens) {
   journey += dt * auto / SCENE_SECONDS + screens / SCREENS_PER_SCENE;
 }
 
+let preparedFor = null;
+let owed = true;                 // a picture is due even if nothing moves: the last one could not be drawn yet, or was wiped
+addEventListener('resize', () => { owed = true; });
+
+/** Gets the shaders for this scene and its neighbours on either side under way, each time the scene changes. */
+function prepare() {
+  const { n } = locate(journey);
+  if (n === preparedFor) return;
+  preparedFor = n;
+  renderer.prepare([n, n + 1, n - 1].flatMap((scene) => buildsOf(scene, motionTime)));
+}
+
 function draw() {
   if (!renderer) return;
+  prepare();
   const corner = Math.hypot(canvas.clientWidth, canvas.clientHeight) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
-  renderer.draw(describeFrame(journey, motionTime, corner), clamp01(parseFloat(document.body.dataset.calm) || 0));
+  const picture = describeFrame(journey, motionTime, corner);
+  owed = !renderer.draw(picture, buildFor(picture), clamp01(parseFloat(document.body.dataset.calm) || 0));
 }
 
 // ---------- loop ----------
-let pendingScreens = 0, last = 0, lastDrawn = -1e9, drewLastFrame = false;
+let pendingScreens = 0, last = 0, drewLastFrame = false;
 
 function frame(now) {
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0.016;
@@ -66,13 +80,11 @@ function frame(now) {
   pendingScreens -= release;
   advance(dt, release);
 
-  // Battery: a still picture is not redrawn at all, slow drift is drawn 30 times a second,
-  // and only active scrolling gets every frame.
+  // Drawn as often as the screen refreshes. A still picture is not redrawn at all.
   const scrolling = scrolledWithin(300, now) || Math.abs(pendingScreens) > 0.002;
   drewLastFrame = false;
-  if (scrolling || (!paused && now - lastDrawn >= 32)) {
+  if (scrolling || owed || !paused) {
     draw();
-    lastDrawn = now;
     drewLastFrame = true;
   }
   requestAnimationFrame(frame);

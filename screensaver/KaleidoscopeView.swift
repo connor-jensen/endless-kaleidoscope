@@ -1,6 +1,5 @@
 // The screensaver itself: the clock, the frame rate, the drawing size, and knowing when to stop.
 
-import IOKit.ps
 import Metal
 import QuartzCore
 import ScreenSaver
@@ -8,8 +7,8 @@ import os
 
 private let log = Logger(subsystem: "local.endless-kaleidoscope.saver", category: "saver")
 
-/// Frames a second, plugged in and otherwise. Nothing in the picture moves fast, so more would cost power and show little.
-private let PLUGGED_IN: Float = 60, SAVING_POWER: Float = 30
+/// Frames a second in the small preview, in Low Power Mode and when the Mac is hot. Otherwise it is as many as the screen shows.
+private let SAVING_POWER: Float = 30
 
 /// Drawing sizes, as a share of the screen's own pixels, tried from sharpest to cheapest.
 private let SCALES: [CGFloat] = [1, 0.85, 0.7, 0.55]
@@ -113,10 +112,10 @@ public final class KaleidoscopeView: ScreenSaverView {
         upkeep?.invalidate()
     }
 
-    /// Every couple of seconds: get coming shaders ready, and match the frame rate to the power there is.
+    /// Every couple of seconds: get coming shaders ready, and match the frame rate to the screen, or hold back to save power.
     private func maintain() {
         if let director { Self.renderer?.prepare(director.upcoming(scenes: 2)) }
-        let rate = isPreview || savingPower() ? SAVING_POWER : PLUGGED_IN
+        let rate = isPreview || savingPower() ? SAVING_POWER : Float(window?.screen?.maximumFramesPerSecond ?? 60)
         if link?.preferredFrameRateRange.preferred != rate {
             link?.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
         }
@@ -124,10 +123,7 @@ public final class KaleidoscopeView: ScreenSaverView {
 
     private func savingPower() -> Bool {
         let process = ProcessInfo.processInfo
-        if process.isLowPowerModeEnabled || process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return true }
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let source = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return false }
-        return source as String == kIOPMBatteryPowerKey
+        return process.isLowPowerModeEnabled || process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     }
 
     // ---------- drawing size ----------

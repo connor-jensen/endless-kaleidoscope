@@ -66,7 +66,7 @@ func speed() throws {
         for part in [0.05, 0.4, 0.7, 0.85] {
             let director = moment(Double(n) + part, 0, width, height)
             var own: MTLRenderPipelineState!
-            let built = try milliseconds { own = try renderer.build(director.key.simplest) }
+            let built = try milliseconds { own = try renderer.build(director.key) }
             func median(_ shader: MTLRenderPipelineState) -> Double {
                 (0..<9).map { _ in gpuTime(renderer, director, shader, texture) }.sorted()[4]
             }
@@ -97,7 +97,7 @@ func pictures() throws {
     for n in 0..<36 {
         for part in [0.05, 0.4, 0.7, 0.85] {
             let journey = Double(n) + part, director = moment(journey, clock, width, height)
-            _ = gpuTime(renderer, director, try renderer.build(director.key.simplest), texture)
+            _ = gpuTime(renderer, director, try renderer.build(director.key), texture)
             try pixels(texture).write(to: folder.appendingPathComponent(String(format: "%.2f.raw", journey)))
         }
     }
@@ -107,7 +107,7 @@ func picture() throws {
     let width = Int(number(4, 1728)), height = Int(number(5, 1117))
     let renderer = Renderer(resources: resources)!, texture = target(renderer, width, height)
     let director = moment(number(2, 1), number(3, 0), width, height)
-    _ = gpuTime(renderer, director, try renderer.build(director.key.simplest), texture)
+    _ = gpuTime(renderer, director, try renderer.build(director.key), texture)
     let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: CGDataProvider(data: pixels(texture) as CFData)!,

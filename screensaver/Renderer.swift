@@ -4,15 +4,17 @@
 import Foundation
 import Metal
 
-/// Which layouts and textures a build of the shader is for. See shader-head.metal.
+/// Which moments a build of the shader is for, as buildFor in frame.js puts it. See shader-head.metal.
 struct ShaderKey: Hashable {
-    var familyA: Int32, recipeA: Int32, familyB: Int32, recipeB: Int32, resting: Bool
+    var stage: Int32, familyA: Int32, recipeA: Int32, familyB: Int32, recipeB: Int32
 
     /// The build that can draw anything. It is slower, and only steps in if the right one is not ready.
-    static let any = ShaderKey(familyA: -1, recipeA: -1, familyB: -1, recipeB: -1, resting: false)
+    static let any = ShaderKey([-1, -1, -1, -1, -1])
 
-    /// At rest only the scene underneath is drawn, so whatever lies over it makes no difference.
-    var simplest: ShaderKey { resting ? ShaderKey(familyA: familyA, recipeA: recipeA, familyB: -1, recipeB: -1, resting: true) : self }
+    init(_ numbers: ArraySlice<Int32>) {
+        let n = Array(numbers)
+        (stage, familyA, recipeA, familyB, recipeB) = (n[0], n[1], n[2], n[3], n[4])
+    }
 }
 
 final class Renderer {
@@ -21,7 +23,7 @@ final class Renderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     private let library: MTLLibrary
-    private let maze: MTLTexture
+    private let maze: MTLTexture, dice: MTLTexture
 
     private let builds = DispatchQueue(label: "shader builds", qos: .utility)
     private let lock = NSLock()
@@ -37,8 +39,10 @@ final class Renderer {
             let source = try String(contentsOf: resources.appendingPathComponent("kaleidoscope.metal"), encoding: .utf8)
             library = try device.makeLibrary(source: source, options: nil)
             let heights = try Data(contentsOf: resources.appendingPathComponent("labyrinth.bin"))
-            guard let maze = Renderer.makeMaze(heights, device: device, queue: queue) else { return nil }
+            guard let maze = Renderer.makeMaze(heights, device: device, queue: queue),
+                  let dice = try Renderer.rollDice(library, device: device, queue: queue) else { return nil }
             self.maze = maze
+            self.dice = dice
         } catch {
             NSLog("Endless Kaleidoscope: %@", String(describing: error))
             return nil
@@ -60,16 +64,38 @@ final class Renderer {
         return texture
     }
 
+    /// The table of random numbers that noise is made from. See dice() in common.glsl.
+    private static func rollDice(_ library: MTLLibrary, device: MTLDevice, queue: MTLCommandQueue) throws -> MTLTexture? {
+        let shape = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1024, height: 2048, mipmapped: false)
+        shape.usage = [.renderTarget, .shaderRead]
+        shape.storageMode = .private
+        let build = MTLRenderPipelineDescriptor()
+        build.vertexFunction = library.makeFunction(name: "cover")
+        build.fragmentFunction = library.makeFunction(name: "rollDice")
+        build.colorAttachments[0].pixelFormat = shape.pixelFormat
+        guard let table = device.makeTexture(descriptor: shape), let commands = queue.makeCommandBuffer() else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = table
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.setRenderPipelineState(try device.makeRenderPipelineState(descriptor: build))
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        commands.commit()
+        return table
+    }
+
     // ---------- shaders ----------
 
     func build(_ key: ShaderKey) throws -> MTLRenderPipelineState {
         var key = key
         let constants = MTLFunctionConstantValues()
-        constants.setConstantValue(&key.familyA, type: .int, index: 0)
-        constants.setConstantValue(&key.recipeA, type: .int, index: 1)
-        constants.setConstantValue(&key.familyB, type: .int, index: 2)
-        constants.setConstantValue(&key.recipeB, type: .int, index: 3)
-        constants.setConstantValue(&key.resting, type: .bool, index: 4)
+        constants.setConstantValue(&key.stage, type: .int, index: 0)
+        constants.setConstantValue(&key.familyA, type: .int, index: 1)
+        constants.setConstantValue(&key.recipeA, type: .int, index: 2)
+        constants.setConstantValue(&key.familyB, type: .int, index: 3)
+        constants.setConstantValue(&key.recipeB, type: .int, index: 4)
         let shape = MTLRenderPipelineDescriptor()
         shape.vertexFunction = library.makeFunction(name: "cover")
         shape.fragmentFunction = try library.makeFunction(name: "kaleidoscope", constantValues: constants)
@@ -79,7 +105,7 @@ final class Renderer {
 
     /// Builds these in the background, in order, skipping any that are done or on their way.
     func prepare(_ keys: [ShaderKey]) {
-        for key in keys.map(\.simplest) {
+        for key in keys {
             let isNew = lock.withLock { asked.insert(key).inserted }
             guard isNew else { continue }
             builds.async { [weak self] in
@@ -97,7 +123,7 @@ final class Renderer {
     private func keep(_ pipeline: MTLRenderPipelineState, for key: ShaderKey) {
         ready[key] = pipeline
         order.append(key)
-        // a screen needs about six at once; this leaves room for several screens
+        // a screen needs about nine at once; this leaves room for several screens
         if order.count > 48, let old = order.firstIndex(where: { $0 != .any }) {
             let gone = order.remove(at: old)
             ready[gone] = nil
@@ -107,7 +133,7 @@ final class Renderer {
 
     /// The shader for this frame: its own, or else the one that can draw anything, or nil while neither is ready.
     func shader(for key: ShaderKey) -> MTLRenderPipelineState? {
-        let found = lock.withLock { ready[key.simplest] }
+        let found = lock.withLock { ready[key] }
         if found == nil { prepare([key]) }
         return found ?? lock.withLock { ready[.any] }
     }
@@ -121,8 +147,9 @@ final class Renderer {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(shader)
-        encoder.setFragmentBytes(frame, length: Director.floats * MemoryLayout<Float>.stride, index: 0)
+        encoder.setFragmentBytes(frame, length: Director.shaderFloats * MemoryLayout<Float>.stride, index: 0)
         encoder.setFragmentTexture(maze, index: 0)
+        encoder.setFragmentTexture(dice, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }

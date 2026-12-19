@@ -4,8 +4,8 @@ import Foundation
 import JavaScriptCore
 
 final class Director {
-    /// How many floats director.js packs for one frame: 48 slots of four.
-    static let floats = 48 * 4
+    /// How many floats director.js packs for one frame: 48 slots of four for the shader, then the build it needs.
+    static let shaderFloats = 48 * 4, floats = shaderFloats + 5
 
     /// The packed frame. The script writes straight into this memory, so nothing is converted or copied.
     let frame = UnsafeMutablePointer<Float>.allocate(capacity: Director.floats)
@@ -44,15 +44,11 @@ final class Director {
     /// The shaders the next few scenes need, soonest first.
     func upcoming(scenes: Int) -> [ShaderKey] {
         let numbers = (upcomingCall.call(withArguments: [scenes]).toArray() as? [NSNumber] ?? []).map(\.int32Value)
-        return stride(from: 0, to: numbers.count - 3, by: 4).flatMap { i in
-            [true, false].map { ShaderKey(familyA: numbers[i], recipeA: numbers[i + 1], familyB: numbers[i + 2], recipeB: numbers[i + 3], resting: $0) }
-        }
+        return stride(from: 0, to: numbers.count - 4, by: 5).map { ShaderKey(numbers[$0..<$0 + 5]) }
     }
 
     /// The shader the packed frame needs.
-    var key: ShaderKey {
-        ShaderKey(familyA: Int32(frame[8]), recipeA: Int32(frame[9]), familyB: Int32(frame[40]), recipeB: Int32(frame[41]), resting: frame[3] <= 0)
-    }
+    var key: ShaderKey { ShaderKey((Director.shaderFloats..<Director.floats).map { Int32(frame[$0]) }[...]) }
 
     /// For tests: sets the clock the slow motions run on.
     func setClock(_ seconds: Double) { context.objectForKeyedSubscript("director").invokeMethod("setClock", withArguments: [seconds]) }

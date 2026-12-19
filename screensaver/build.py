@@ -75,6 +75,7 @@ def translate_shaders():
 
     code = '\n'.join(f'constant {c}' for c in constants) + '\nstruct Picture {\n' + code + '\n};\n'
     code = re.sub(r'\bvec([234])\b', r'float\1', code)
+    code = re.sub(r'\bivec([234])\b', r'int\1', code)
     code = re.sub(r'\bmat([234])\b', r'float\1x\1', code)
     head, tail = ((HERE / f'shader-{part}.metal').read_text() for part in ('head', 'tail'))
     return re.sub(r'\n{3,}', '\n\n', f'{head}\n{code}\n{tail}')

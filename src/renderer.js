@@ -10,70 +10,161 @@ const VERTEX = '#version 300 es\nin vec2 a;\nvoid main(){ gl_Position = vec4(a, 
 /** Drawing sizes, as a share of CSS pixels, tried from sharpest to cheapest. */
 const SCALES = [1.5, 1.25, 1, 0.8, 0.65, 0.5];
 
-async function loadFragmentSource() {
-  const parts = await Promise.all(CHUNKS.map(async (name, i) => {
+/** How many builds of the shader to keep: the scenes around the one on screen need about nine. */
+const BUILDS_KEPT = 24;
+
+async function loadShaders() {
+  return Promise.all(CHUNKS.map(async (name, i) => {
     const response = await fetch(new URL(`./shaders/${name}.glsl`, import.meta.url));
     if (!response.ok) throw new Error(`Could not load shaders/${name}.glsl (${response.status})`);
     return `#line 1 ${i}\n${await response.text()}`;
   }));
-  return `#version 300 es\n${parts.join('\n')}`;
 }
 
-function compile(gl, type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(`${gl.getShaderInfoLog(shader)}\n(the first number in each error is the index into ${CHUNKS.join(', ')})`);
-  }
-  return shader;
+/** The shader for one kind of moment: see main.glsl, and buildFor in frame.js for the five numbers. */
+function fragmentSource(parts, build) {
+  const names = ['STAGE', 'FAMILY_A', 'RECIPE_A', 'FAMILY_B', 'RECIPE_B'];
+  const [common, ...rest] = parts;
+  return ['#version 300 es', common, ...names.map((name, i) => `const int ${name}=${build[i]};`), ...rest].join('\n');
+}
+
+/** Starts building a program. The browser may go on with it in the background. */
+function startBuild(gl, fragment) {
+  const program = gl.createProgram();
+  const shaders = [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]].map(([type, source]) => {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    return shader;
+  });
+  gl.bindAttribLocation(program, 0, 'a');
+  gl.linkProgram(program);
+  return { program, shaders };
+}
+
+/** Waits for a program if it has to, and throws if it did not build. */
+function check(gl, { program, shaders }) {
+  const built = gl.getProgramParameter(program, gl.LINK_STATUS);
+  const log = built ? '' : [...shaders.map((shader) => gl.getShaderInfoLog(shader)), gl.getProgramInfoLog(program)].join('\n');
+  shaders.forEach((shader) => gl.deleteShader(shader));
+  if (!built) throw new Error(`${log}\n(the first number in each error is the index into ${CHUNKS.join(', ')})`);
+  return program;
+}
+
+/** Where a program keeps its inputs. */
+function locate(gl, program) {
+  const at = (name) => gl.getUniformLocation(program, name);
+  const fields = (prefix, names) => Object.fromEntries(names.map((name) => [name, at(`${prefix}.${name}`)]));
+  gl.useProgram(program);
+  gl.uniform1i(at('uMaze'), 0);
+  gl.uniform1i(at('uDice'), 1);
+  return {
+    program,
+    res: at('uRes'), time: at('uTime'), arrival: at('uArrival'), morph: at('uMorph'), band: at('uBand'), calm: at('uCalm'),
+    palette: at('uPal'),
+    layers: [0, 1].map((i) => fields(`uLayer[${i}]`, ['family', 'recipe', 'p0', 'p1', 'cam', 'mat', 'anim', 'knobs', 'lines'])),
+    styles: [0, 1].map((i) => fields(`uStyle[${i}]`, ['stops', 'soft', 'accent', 'pivot', 'spread', 'average', 'averageAccent'])),
+  };
+}
+
+/** Fills in the table of random numbers that noise is made from, and leaves it bound. See dice() in common.glsl. */
+function rollDice(gl, common) {
+  const roll = check(gl, startBuild(gl, `#version 300 es\n${common}\nvoid main(){ outColor=dice(ivec2(gl_FragCoord.xy)); }`));
+  gl.activeTexture(gl.TEXTURE1);
+  const table = gl.createTexture(), target = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, table);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1024, 2048);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, table, 0);
+  gl.viewport(0, 0, 1024, 2048);
+  gl.useProgram(roll);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(target);
+  gl.deleteProgram(roll);
 }
 
 /**
  * Sets up the canvas for drawing. Returns null when WebGL 2 is unavailable or the shader does not build,
  * so the caller can fall back to the plain background.
+ * @param {number[]} opening the build of the shader that the first picture needs
  */
-export async function createRenderer(canvas) {
+export async function createRenderer(canvas, opening) {
   let gl = null;
   try {
     gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   } catch (e) { /* treated as missing */ }
   if (!gl) return null;
 
-  let program;
+  // One triangle that covers the screen.
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  // ---------- builds of the shader ----------
+  // Every kind of moment has a build of its own, started well before it is needed. There is none that can draw anything:
+  // it would be so large that some compilers take seconds over it, or give up.
+  const background = gl.getExtension('KHR_parallel_shader_compile');     // without it, a build holds things up when first used
+  const builds = new Map();                                 // oldest first
+  let parts;
+
+  function start(build) {
+    const name = String(build);
+    if (!builds.has(name)) builds.set(name, { started: startBuild(gl, fragmentSource(parts, build)), inputs: null, failed: false });
+    return builds.get(name);
+  }
+
+  /** Waits for a build if it has to, and makes it ready to use. */
+  function finish(entry) {
+    entry.failed = true;                                    // unless it gets to the end of this
+    entry.inputs = locate(gl, check(gl, entry.started));
+    entry.failed = false;
+  }
+
+  /** The inputs of a build, or null while it is not ready. */
+  function ready(build) {
+    const entry = start(build);
+    if (!entry.inputs && !entry.failed && (!background || gl.getProgramParameter(entry.started.program, background.COMPLETION_STATUS_KHR))) {
+      try { finish(entry); } catch (err) { console.error('Kaleidoscope shader failed:', err); }
+    }
+    return entry.inputs;
+  }
+
+  /** Gets these builds under way, and lets go of ones long past. */
+  function prepare(wanted) {
+    if (!background) return;
+    wanted.forEach(start);
+    const keep = new Set(wanted.map(String));
+    for (const [name, entry] of builds) {
+      if (builds.size <= BUILDS_KEPT) break;
+      if (keep.has(name)) continue;
+      gl.deleteProgram(entry.started.program);
+      builds.delete(name);
+    }
+  }
+
   try {
-    program = gl.createProgram();
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, await loadFragmentSource()));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    parts = await loadShaders();
+    const first = start(opening);
+    rollDice(gl, parts[0]);
+
+    // The labyrinth's channels: the one thing a shader cannot work out for itself. They take a moment to grow, so that is
+    // done while the first build is under way.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MAZE_SIZE, MAZE_SIZE, 0, gl.RED, gl.UNSIGNED_BYTE, growLabyrinth());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+
+    finish(first);
   } catch (err) {
     console.error('Kaleidoscope shader failed:', err);
     return null;
   }
-  gl.useProgram(program);
-
-  // One triangle that covers the screen.
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const attr = gl.getAttribLocation(program, 'a');
-  gl.enableVertexAttribArray(attr);
-  gl.vertexAttribPointer(attr, 2, gl.FLOAT, false, 0, 0);
-
-  // The labyrinth's channels: the one thing the shader cannot work out for itself. It is the only image, so it stays bound.
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MAZE_SIZE, MAZE_SIZE, 0, gl.RED, gl.UNSIGNED_BYTE, growLabyrinth());
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-
-  const at = (name) => gl.getUniformLocation(program, name);
-  const fields = (prefix, names) => Object.fromEntries(names.map((name) => [name, at(`${prefix}.${name}`)]));
-  const loc = {
-    res: at('uRes'), time: at('uTime'), arrival: at('uArrival'), morph: at('uMorph'), band: at('uBand'), calm: at('uCalm'),
-    palette: at('uPal'),
-    layers: [0, 1].map((i) => fields(`uLayer[${i}]`, ['family', 'recipe', 'p0', 'p1', 'cam', 'mat', 'anim', 'knobs', 'lines'])),
-    styles: [0, 1].map((i) => fields(`uStyle[${i}]`, ['stops', 'soft', 'accent', 'pivot', 'spread', 'average', 'averageAccent'])),
-  };
 
   // ---------- drawing size ----------
   // Steps down when frames run slow, and tries stepping back up after a long smooth spell.
@@ -85,8 +176,8 @@ export async function createRenderer(canvas) {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
-      gl.viewport(0, 0, w, h);
     }
+    gl.viewport(0, 0, w, h);
   }
 
   /** Call with the time between two drawn frames, in seconds, and the current time in milliseconds. */
@@ -101,8 +192,14 @@ export async function createRenderer(canvas) {
     }
   }
 
-  /** Draws one frame from the description frame.js builds. `calm` (0 to 1) dims the picture. */
-  function draw(frame, calm) {
+  /**
+   * Draws one frame from the description frame.js builds, with the given build of the shader. While that is not ready the
+   * last picture stays, and this returns false. `calm` (0 to 1) dims the picture.
+   */
+  function draw(frame, build, calm) {
+    const loc = ready(build);
+    if (!loc) return false;
+    gl.useProgram(loc.program);
     gl.uniform2f(loc.res, canvas.width, canvas.height);
     gl.uniform1f(loc.time, frame.time);
     gl.uniform1f(loc.arrival, frame.arrival);
@@ -131,9 +228,10 @@ export async function createRenderer(canvas) {
       gl.uniform1f(s.averageAccent, style.average[4]);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return true;
   }
 
   addEventListener('resize', resize);
   resize();
-  return { draw, tune, resize };
+  return { draw, tune, resize, prepare };
 }

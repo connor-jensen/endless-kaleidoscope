@@ -51,6 +51,7 @@ uniform Style uStyle[2];
 uniform vec3 uPal[20];           // four palettes of five colours, from the scene on screen to the scene arriving
 
 uniform sampler2D uMaze;          // the labyrinth's channels, grown in labyrinth.js
+uniform sampler2D uDice;          // random numbers, rolled once by dice() below
 
 out vec4 outColor;
 
@@ -61,9 +62,26 @@ vec2 cdiv(vec2 a, vec2 b){ return vec2(a.x*b.x+a.y*b.y, a.y*b.x-a.x*b.y)/dot(b,b
 float hash21(vec2 p){ p=fract(p*vec2(233.34,851.73)); p+=dot(p,p+23.45); return fract(p.x*p.y); }
 vec2 hash22(vec2 p){ float n=hash21(p); return vec2(n, hash21(p+n+17.13)); }
 
+// Noise needs random numbers at whole-numbered points, and so many of them that working them out was most of the cost of a
+// picture. So they are rolled once, into a table that repeats every DICE points: far more than are ever on screen at once.
+// Its first half holds, for each point, the numbers there and at its three neighbours up and to the right, so that noise
+// finds all it needs in one place. Its second half holds what voronoi needs to know about a cell.
+const int DICE=1024;
+const ivec2 FROM=ivec2(-192,-704);                 // the corner of the square it covers: textures start off to the right of 0, and fbm
+                                                   // turns each finer layer further down from there
+vec2 rolled(ivec2 i){ return vec2(((i-FROM)&(DICE-1))+FROM); }         // the point whose numbers stand for those at i
+vec4 dice(ivec2 at){                               // what belongs in the table at this place
+  if(at.y<DICE) return vec4(hash21(rolled(at)), hash21(rolled(at+ivec2(1,0))), hash21(rolled(at+ivec2(0,1))), hash21(rolled(at+ivec2(1,1))));
+  vec2 i=rolled(at);
+  return vec4(hash22(i), hash21(i+3.7), 1.0);
+}
+vec4 corners(vec2 i){ return texelFetch(uDice, ivec2(i)&(DICE-1), 0); }                // at i, and one right, one up, and both
+vec4 cell(vec2 i){ return texelFetch(uDice, (ivec2(i)&(DICE-1))+ivec2(0,DICE), 0); }   // xy: its point, z: its id
+
 float noise(vec2 p){
   vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f);
-  return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),u.x), mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0,1.0)),u.x), u.y);
+  vec4 n=corners(i);
+  return mix(mix(n.x,n.y,u.x), mix(n.z,n.w,u.x), u.y);
 }
 
 float fbm(vec2 p){
@@ -78,9 +96,10 @@ vec3 voronoi(vec2 p){
   float d1=8.0, d2=8.0, id=0.0;
   for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
     vec2 g=vec2(float(x),float(y));
-    vec2 r=g+hash22(i+g)-f;
+    vec4 c=cell(i+g);
+    vec2 r=g+c.xy-f;
     float d=dot(r,r);
-    if(d<d1){ d2=d1; d1=d; id=hash21(i+g+3.7); } else if(d<d2){ d2=d; }
+    if(d<d1){ d2=d1; d1=d; id=c.z; } else if(d<d2){ d2=d; }
   }}
   return vec3(sqrt(d1), sqrt(d2)-sqrt(d1), id);
 }
@@ -88,8 +107,8 @@ vec3 voronoi(vec2 p){
 // noise() and fbm(), with their slopes: x is the value, yz how fast it climbs along each axis.
 vec3 noiseSlope(vec2 p){
   vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f), du=6.0*f*(1.0-f);
-  float a=hash21(i), b=hash21(i+vec2(1.0,0.0)), c=hash21(i+vec2(0.0,1.0)), d=hash21(i+vec2(1.0,1.0));
-  return vec3(mix(mix(a,b,u.x),mix(c,d,u.x),u.y), du.x*mix(b-a,d-c,u.y), du.y*mix(c-a,d-b,u.x));
+  vec4 n=corners(i);
+  return vec3(mix(mix(n.x,n.y,u.x),mix(n.z,n.w,u.x),u.y), du.x*mix(n.y-n.x,n.w-n.z,u.y), du.y*mix(n.z-n.x,n.w-n.y,u.x));
 }
 vec3 fbmSlope(vec2 p){
   float a=0.5;

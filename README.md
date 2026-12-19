@@ -55,8 +55,8 @@ To remove it, delete `Endless Kaleidoscope.saver` from `~/Library/Screen Savers`
 After changing anything in `src/`, run `python3 screensaver/build.py --install` again: the shaders and the scene logic are
 translated from there, so there is no second copy to keep up.
 
-- It draws at the screen's full resolution, 60 times a second plugged in and 30 on battery, in Low Power Mode or when hot.
-  If the GPU cannot keep up, the drawing size steps down. Both are set at the top of `KaleidoscopeView.swift`.
+- It draws at the screen's full resolution, as often as the screen refreshes, or 30 times a second in Low Power Mode or when hot.
+  If the GPU cannot keep up, the drawing size steps down. The limits are at the top of `KaleidoscopeView.swift`.
 - Every showing opens at a random scene, and each screen gets its own.
 - macOS no longer tells a screensaver when it is dismissed, and leaves old copies running. `Showings` in
   `KaleidoscopeView.swift` deals with that.
@@ -78,6 +78,17 @@ colour = shade(fields(fold(camera(pixel))))
 | `fold` | Reflects the point across the scene's mirrors until it lands in the one real cell. Many pixels land on the same point, which is where the symmetry comes from. | `folds.glsl` |
 | `fields` | Measures the scene's texture at that point. The result is not a colour but a few plain numbers: a tone, an accent amount, light, glow, and line layers. | `fields.glsl` |
 | `shade` | Turns those numbers into colour with the scene's palette. This is the only place colour is made. | `shade.glsl` |
+
+### What keeps it fast
+
+- **Every kind of moment has its own build of the shader**, holding only the layouts and textures it needs: one scene at
+  rest, two with only their mirrors moving, or two morphing. `buildFor` in `frame.js` says which one a frame takes. The
+  next ones are built in the background ahead of time. One shader for everything would be several times larger: it runs at
+  half the speed, and Apple's compiler has been seen to take seconds over it, or crash.
+- **Noise reads its random numbers from a table** (`dice` in `common.glsl`), filled in once by the GPU. Most textures are
+  made of noise, and working those numbers out for every pixel was most of the cost of a picture.
+
+To keep it that way, add layouts and textures as branches on `family` and `recipe`, so that a build can leave them out.
 
 ### How one scene becomes the next
 
@@ -141,7 +152,7 @@ src/
   ball.js             the ball of mirrors: its triangles, and the turns that bring one dead ahead
   motion.js           each live scene's drifting camera and material
   frame.js            turns a position in the journey into the shader's inputs
-  renderer.js         WebGL: compiles the shader, draws, adapts the drawing size to the frame rate
+  renderer.js         WebGL: builds each moment's shader ahead of time, draws, adapts the drawing size to the frame rate
   labyrinth.js        grows the labyrinth texture's channels, once, when the page opens
   scroll.js           endless scrolling
   shaders/
