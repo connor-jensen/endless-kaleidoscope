@@ -77,8 +77,15 @@ let pendingScreens = 0, last = 0, drewLastFrame = false;
 
 function frame(now) {
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0.016;
-  if (drewLastFrame && last && renderer) renderer.tune((now - last) / 1000, now);
+  const interval = (now - last) / 1000, pace = renderer?.pace;
+  if (last && drewLastFrame) pace?.tune(interval, now);
   last = now;
+  drewLastFrame = false;
+  if (pace?.resting && !owed) {                                  // leave this one out, to hear how often the browser hands out frames: see pace.js
+    pace.listen(interval, now);
+    requestAnimationFrame(frame);
+    return;
+  }
 
   pendingScreens += scrolledScreens(dt, now);
   const release = pendingScreens * (1 - Math.exp(-dt * 9));      // ease scroll in, so it never jerks
@@ -87,7 +94,6 @@ function frame(now) {
 
   // Drawn as often as the screen refreshes. A still picture is not redrawn at all.
   const scrolling = scrolledWithin(300, now) || Math.abs(pendingScreens) > 0.002;
-  drewLastFrame = false;
   if (scrolling || owed || !paused) {
     draw();
     drewLastFrame = true;

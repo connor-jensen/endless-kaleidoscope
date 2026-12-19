@@ -1,14 +1,18 @@
 // WebGL: one full-screen triangle and one fragment shader. Knows nothing about scenes; it draws what frame.js describes.
 
 import { growLabyrinth, MAZE_SIZE } from './labyrinth.js';
+import { createPace } from './pace.js';
 
 /** The fragment shader's parts, in the order they are joined. A compile error names its part by this index. */
 const CHUNKS = ['common', 'folds', 'fields', 'shade', 'main'];
 
 const VERTEX = '#version 300 es\nin vec2 a;\nvoid main(){ gl_Position = vec4(a, 0.0, 1.0); }';
 
-/** Drawing sizes, as a share of CSS pixels, tried from sharpest to cheapest. */
-const SCALES = [1.5, 1.25, 1, 0.8, 0.65, 0.5];
+/** Whether this is a phone. Its screen is small and held close, with pixels far too fine to see. */
+const PHONE = Math.min(screen.width, screen.height) < 600 && devicePixelRatio > 1.5;
+
+/** Drawing sizes, as a share of CSS pixels, tried from sharpest to cheapest. A phone has few CSS pixels, so it needs more to each, and can afford them. */
+const SCALES = PHONE ? [2, 1.7, 1.4, 1.2, 1, 0.8] : [1.5, 1.25, 1, 0.8, 0.65, 0.5];
 
 /** How many builds of the shader to keep: the scenes around the one on screen need about nine. */
 const BUILDS_KEPT = 24;
@@ -25,7 +29,7 @@ async function loadShaders() {
 function fragmentSource(parts, build) {
   const names = ['STAGE', 'FAMILY_A', 'RECIPE_A', 'FAMILY_B', 'RECIPE_B'];
   const [common, ...rest] = parts;
-  return ['#version 300 es', common, ...names.map((name, i) => `const int ${name}=${build[i]};`), ...rest].join('\n');
+  return ['#version 300 es', ...(PHONE ? ['#define PHONE'] : []), common, ...names.map((name, i) => `const int ${name}=${build[i]};`), ...rest].join('\n');
 }
 
 /** Starts building a program. The browser may go on with it in the background. */
@@ -167,29 +171,16 @@ export async function createRenderer(canvas, opening) {
   }
 
   // ---------- drawing size ----------
-  // Steps down when frames run slow, and tries stepping back up after a long smooth spell.
-  let scaleIndex = 0, slowCount = 0, fastCount = 0, raisedAt = -1e9, floorIndex = 0, floorUntil = 0;
+  const pace = createPace(SCALES.length, resize);
 
   function resize() {
-    const scale = Math.min(devicePixelRatio || 1, SCALES[scaleIndex]);
+    const scale = Math.min(devicePixelRatio || 1, SCALES[pace.size]);
     const w = Math.max(2, Math.round(canvas.clientWidth * scale)), h = Math.max(2, Math.round(canvas.clientHeight * scale));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
     gl.viewport(0, 0, w, h);
-  }
-
-  /** Call with the time between two drawn frames, in seconds, and the current time in milliseconds. */
-  function tune(interval, now) {
-    slowCount = interval > 0.03 ? slowCount + 1 : Math.max(0, slowCount - 1);
-    fastCount = interval < 0.02 ? fastCount + 1 : 0;
-    if (slowCount > 12 && scaleIndex < SCALES.length - 1) {
-      if (now - raisedAt < 4000) { floorIndex = scaleIndex + 1; floorUntil = now + 60000; }   // the step up was too much: leave it a minute
-      scaleIndex++; slowCount = 0; fastCount = 0; resize();
-    } else if (fastCount > 240 && scaleIndex > 0 && (scaleIndex - 1 >= floorIndex || now > floorUntil)) {
-      scaleIndex--; raisedAt = now; slowCount = 0; fastCount = 0; resize();
-    }
   }
 
   /**
@@ -233,5 +224,5 @@ export async function createRenderer(canvas, opening) {
 
   addEventListener('resize', resize);
   resize();
-  return { draw, tune, resize, prepare };
+  return { draw, pace, resize, prepare };
 }

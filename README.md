@@ -197,6 +197,7 @@ src/
   renderer.js         WebGL: builds each moment's shader ahead of time, draws, adapts the drawing size to the frame rate
   labyrinth.js        grows the labyrinth texture's channels, once, when the page opens
   scroll.js           endless scrolling
+  pace.js             decides how large to draw, and tells a slow GPU from a browser that hands out few frames
   shaders/
     common.glsl       inputs, noise, helpers
     folds.glsl        the thirty-one layouts
