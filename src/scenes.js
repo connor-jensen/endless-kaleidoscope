@@ -1,6 +1,6 @@
 // Scenes: an endless series, each one built from its number alone, so the series can be walked in either direction.
 
-import { rnd, pick, between } from './random.js';
+import { rnd, pick, pickByOdds, between } from './random.js';
 import { paletteLch } from './palette.js';
 import { RECIPE } from './materials.js';
 import { ballOf } from './ball.js';
@@ -76,7 +76,7 @@ export function opensOut(n) {
 
 // Textures that suit each brightness: ribbons, foliage and filigree need a dark ground, crystals a light one.
 const TEXTURES_FOR_KEY = (({ RIBBONS, CRYSTALS, STRATA, FOLIAGE, POLYPS, SILK, LABYRINTH, FEATHERS, FILIGREE, CHLADNI, QUASICRYSTAL, MARBLE, AGATE, SPOTS }) => [
-  [RIBBONS, RIBBONS, STRATA, FOLIAGE, POLYPS, SILK, LABYRINTH, FEATHERS, FILIGREE, CHLADNI, QUASICRYSTAL, MARBLE, AGATE, SPOTS],
+  [RIBBONS, STRATA, FOLIAGE, POLYPS, SILK, LABYRINTH, FEATHERS, FILIGREE, CHLADNI, QUASICRYSTAL, MARBLE, AGATE, SPOTS],
   [CRYSTALS, STRATA, FOLIAGE, POLYPS, SILK, LABYRINTH, FEATHERS, FILIGREE, CHLADNI, QUASICRYSTAL, MARBLE, AGATE, SPOTS],
   [CRYSTALS, STRATA, POLYPS, SILK, LABYRINTH, FEATHERS, CHLADNI, QUASICRYSTAL, MARBLE, AGATE, SPOTS],
 ])(RECIPE);
@@ -92,6 +92,16 @@ const UNSUITED = {
   [FAMILY.BAND]: [RECIPE.STRATA, RECIPE.FEATHERS],
 };
 
+/**
+ * How readily a scene takes each texture, against 1 for the rest. Those that suit few layouts or brightnesses would hardly be
+ * seen otherwise. These bring every texture about halfway to an equal share, between 4.6 and 7.4 scenes in a hundred: all the
+ * way would have feathers and strata fill the few layouts they suit.
+ */
+const ODDS = {
+  [RECIPE.RIBBONS]: 3.3, [RECIPE.FEATHERS]: 1.85, [RECIPE.STRATA]: 1.8, [RECIPE.FILIGREE]: 1.65, [RECIPE.FOLIAGE]: 1.3,
+  [RECIPE.CRYSTALS]: 1.2, [RECIPE.SILK]: 1.05, [RECIPE.CHLADNI]: 1.05,
+};
+
 // The texture is chained too, outwards from scene 0: never the same one twice running.
 const textures = new Map();
 function textureOf(n) {
@@ -101,7 +111,7 @@ function textureOf(n) {
   let texture = textures.get(n);
   if (texture === undefined) {
     const last = textureOf(n > 0 ? n - 1 : n + 1), unsuited = UNSUITED[family(n)] ?? [];
-    texture = pick(TEXTURES_FOR_KEY[link(n).key].filter((r) => r !== last && !unsuited.includes(r)), rnd(n, 5));
+    texture = pickByOdds(TEXTURES_FOR_KEY[link(n).key].filter((r) => r !== last && !unsuited.includes(r)), ODDS, rnd(n, 5));
     textures.set(n, texture);
   }
   return texture;
