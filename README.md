@@ -56,6 +56,8 @@ To remove it, delete `Endless Kaleidoscope.saver` from `~/Library/Screen Savers`
 After changing anything in `src/`, run `python3 screensaver/build.py --install` again: the shaders and the scene logic are
 translated from there, so there is no second copy to keep up.
 
+- Every push to `main` builds it and publishes it as the latest release (`.github/workflows/release.yml`). The first two parts of
+  the version come from `screensaver/Info.plist`.
 - It draws at the screen's full resolution, as often as the screen refreshes, or 30 times a second in Low Power Mode or when hot.
   If the GPU cannot keep up, the drawing size steps down. The limits are at the top of `KaleidoscopeView.swift`.
 - Every showing opens at a random scene, and each screen gets its own.

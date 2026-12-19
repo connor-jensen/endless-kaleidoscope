@@ -1,0 +1,48 @@
+# Every push to main builds the screensaver and publishes it as the latest release, which is what the README's links download.
+# The version is the one in screensaver/Info.plist with this workflow's run number after it: 1.1 becomes 1.1.7.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: release        # one at a time, so the newest push ends up as the latest release
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # the notes list the commits since the last release
+
+      - name: Set the version
+        run: |
+          plist=screensaver/Info.plist
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' $plist).$GITHUB_RUN_NUMBER"
+          /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $version" -c "Set CFBundleVersion $version" $plist
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          python3 screensaver/build.py
+          codesign --verify --strict "screensaver/build/Endless Kaleidoscope.saver"
+          ditto -c -k --keepParent "screensaver/build/Endless Kaleidoscope.saver" Endless-Kaleidoscope.saver.zip
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release view --json tagName --jq .tagName)
+          {
+            echo "**Changes since $last**"
+            echo
+            git log --no-merges --format='- %s' "$last..HEAD"
+            echo
+            echo "To install or update, see [the README](https://github.com/$GITHUB_REPOSITORY#install-it-as-a-mac-screensaver)."
+          } > notes.md
+          gh release create "v$VERSION" Endless-Kaleidoscope.saver.zip --target "$GITHUB_SHA" \
+            --title "Endless Kaleidoscope $VERSION" --notes-file notes.md --latest
