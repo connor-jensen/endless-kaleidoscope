@@ -25,6 +25,12 @@ Every visit opens at a random scene. To look at one moment, add `?journey=4.6` t
 `kaleidoscope.scene(5)` shows what a scene is made of. The whole part of a position is the scene on screen; the
 fraction is how far the next one has come.
 
+## Run it full screen on a phone
+
+Open <https://connor-jensen.github.io/endless-kaleidoscope/> and add it to the home screen: on an iPhone with Share > Add to Home Screen.
+Opened from its icon it has no browser bars, and the pause button only shows after a touch. Every push to `main` updates that page
+(`.github/workflows/pages.yml`).
+
 ## Install it as a Mac screensaver
 
 The same kaleidoscope also comes as a native screensaver, drawn with Metal and with no browser in it. It needs macOS 14 or
@@ -197,6 +203,7 @@ src/
   renderer.js         WebGL: builds each moment's shader ahead of time, draws
   labyrinth.js        grows the labyrinth texture's channels, once, when the page opens
   scroll.js           endless scrolling
+  icons/, manifest.json   what it looks like on a home screen
   pace.js             decides how large to draw and how often: full size first, then 60 to 30 frames a second, then fewer pixels
   shaders/
     common.glsl       inputs, noise, helpers

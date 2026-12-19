@@ -39,8 +39,27 @@ function showPaused() {
   pauseButton.setAttribute('aria-pressed', String(paused));
   pauseButton.setAttribute('aria-label', paused ? 'Play motion' : 'Pause motion');
 }
-pauseButton.addEventListener('click', () => { paused = !paused; showPaused(); });
 showPaused();
+
+// Opened from an icon on a home screen, it has the whole screen to itself, and the button only shows for a while after a touch.
+const TOUCHED = 3500;
+if (navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) {
+  const root = document.documentElement.classList;
+  let timer = 0, unseen = false;
+  const touched = (event) => {
+    if (event.type === 'pointerdown') unseen = !paused && !root.contains('touched');
+    root.add('touched');
+    clearTimeout(timer);
+    timer = setTimeout(() => root.remove('touched'), TOUCHED);
+  };
+  root.add('alone');
+  addEventListener('pointerdown', touched);
+  addEventListener('pointermove', touched);
+  // the touch that brings the button up does not press it too
+  pauseButton.addEventListener('click', (event) => { if (unseen && event.detail > 0) event.stopImmediatePropagation(); }, { capture: true });
+}
+
+pauseButton.addEventListener('click', () => { paused = !paused; showPaused(); });
 
 // ---------- clock ----------
 /** Moves on by dt seconds of real time and `screens` screens of scrolling. */

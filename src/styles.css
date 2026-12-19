@@ -52,8 +52,8 @@ body {
 #pause {
   position: fixed;
   z-index: 3;
-  right: 14px;
-  bottom: 18px;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
   width: 44px;
   height: 44px;
   padding: 0;
@@ -100,4 +100,18 @@ main { position: relative; z-index: 2; }
   border-radius: 2px;
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
+}
+
+/* With the whole screen to itself, the picture is all there is. The button comes up at a touch and goes again, but stays while paused. */
+.alone #pause {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .4s;
+}
+
+.alone.touched #pause,
+.alone #pause[aria-pressed="true"],
+.alone #pause:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
 }
