@@ -229,13 +229,14 @@ src/
   which brightness and layout. Keep its `tone` free of jumps (let neighbouring regions meet at a shared value,
   as crystals and strata do) so it morphs by moving edges.
 
-- **A new layout** needs a fold in `folds.glsl`, a name in `FAMILY` and a place in `TURNS` (`scenes.js`), its fixed
+- **A new layout** needs a fold in `folds.glsl` (behind `HAS_FAMILY`, as the others are), a name in `FAMILY` and a place in `TURNS` (`scenes.js`), its fixed
   dimensions in `scene()`, and its moving ones in `layer()` (`frame.js`). At arrival 0 its `back` must equal its input
   exactly. A layout that cannot carry some textures lists them in `UNSUITED`.
 
 ## Requirements
 
-A browser with WebGL 2. Without it, or if the shader fails to build, the page shows a plain gradient.
+A browser with WebGL 2. Without it, the page says so over a plain gradient. If a device refuses the shader of one scene, the
+page skips to the next that works, and it starts again by itself if the browser drops the graphics.
 
 ## License
 

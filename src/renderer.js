@@ -6,6 +6,12 @@ import { createPace } from './pace.js';
 /** The fragment shader's parts, in the order they are joined. A compile error names its part by this index. */
 const CHUNKS = ['common', 'folds', 'fields', 'shade', 'main'];
 
+/** What goes wrong when the browser takes the graphics away, which it may do at any time. It usually gives them back. */
+const LOST = 'The browser dropped its connection to the graphics hardware';
+
+/** How long to wait for dropped graphics to come back while starting, in milliseconds. */
+const PATIENCE = 4000;
+
 const VERTEX = '#version 300 es\nin vec2 a;\nvoid main(){ gl_Position = vec4(a, 0.0, 1.0); }';
 
 /** Whether this is a phone. Its screen is small and held close, with pixels far too fine to see. */
@@ -50,6 +56,7 @@ function startBuild(gl, fragment) {
 /** Waits for a program if it has to, and throws if it did not build. */
 function check(gl, { program, shaders }) {
   const built = gl.getProgramParameter(program, gl.LINK_STATUS);
+  if (!built && gl.isContextLost()) throw new Error(LOST);
   const log = built ? '' : [...shaders.map((shader) => gl.getShaderInfoLog(shader)), gl.getProgramInfoLog(program)].join('\n');
   shaders.forEach((shader) => gl.deleteShader(shader));
   if (!built) throw new Error(`${log}\n(the first number in each error is the index into ${CHUNKS.join(', ')})`);
@@ -91,30 +98,39 @@ function rollDice(gl, common) {
   gl.deleteProgram(roll);
 }
 
-/**
- * Sets up the canvas for drawing. Returns null when WebGL 2 is unavailable or the shader does not build,
- * so the caller can fall back to the plain background.
- * @param {number[]} opening the build of the shader that the first picture needs
- */
-export async function createRenderer(canvas, opening) {
-  let gl = null;
-  try {
-    gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-  } catch (e) { /* treated as missing */ }
-  if (!gl) return null;
+const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-  // One triangle that covers the screen.
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+/** The graphics hardware's name, as far as the browser will tell. */
+function hardware(gl) {
+  const names = gl.getExtension('WEBGL_debug_renderer_info');
+  return gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || 'unnamed graphics';
+}
+
+/**
+ * Sets up the canvas for drawing. Throws when the browser has no WebGL 2, or will not build the shader for any opening,
+ * so the caller can say so; the error's `hardware` then names the graphics, where there are any.
+ * @param {number[][]} openings builds of the shader that the first picture could need, best first. The first one that works is
+ *   used, and the renderer's `opening` says which that was
+ */
+export async function createRenderer(canvas, openings) {
+  let gl = null;
+  for (const powerPreference of ['high-performance', 'default']) {
+    try { gl ??= canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference }); } catch (e) { /* treated as missing */ }
+  }
+  if (!gl) throw new Error('No WebGL 2');
+  const name = hardware(gl);
+
+  // Asking to have the graphics back, if they are taken away. Nothing made before then is of any use afterwards.
+  let restored = () => {};
+  canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => restored());
 
   // ---------- builds of the shader ----------
   // Every kind of moment has a build of its own, started well before it is needed. There is none that can draw anything:
   // it would be so large that some compilers take seconds over it, or give up.
-  const background = gl.getExtension('KHR_parallel_shader_compile');     // without it, a build holds things up when first used
+  let background;                                           // without this extension, a build holds things up when first used
   const builds = new Map();                                 // oldest first
-  let parts;
+  let parts, maze;
 
   function start(build) {
     const name = String(build);
@@ -133,10 +149,16 @@ export async function createRenderer(canvas, opening) {
   function ready(build) {
     const entry = start(build);
     if (!entry.inputs && !entry.failed && (!background || gl.getProgramParameter(entry.started.program, background.COMPLETION_STATUS_KHR))) {
-      try { finish(entry); } catch (err) { console.error('Kaleidoscope shader failed:', err); }
+      try { finish(entry); } catch (err) {
+        if (gl.isContextLost()) return null;                // not the shader's fault
+        console.error('Kaleidoscope shader failed:', err);
+      }
     }
     return entry.inputs;
   }
+
+  /** Whether a build turned out not to work here. */
+  const broken = (build) => !!builds.get(String(build))?.failed;
 
   /** Gets these builds under way, and lets go of ones long past. */
   function prepare(wanted) {
@@ -151,23 +173,63 @@ export async function createRenderer(canvas, opening) {
     }
   }
 
-  try {
-    parts = await loadShaders();
-    const first = start(opening);
+  /** Makes everything the shaders draw with, from nothing. */
+  function furnish() {
+    builds.clear();
+    background = gl.getExtension('KHR_parallel_shader_compile');
+
+    // One triangle that covers the screen.
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
     rollDice(gl, parts[0]);
 
-    // The labyrinth's channels: the one thing a shader cannot work out for itself. They take a moment to grow, so that is
-    // done while the first build is under way.
+    // The labyrinth's channels: the one thing a shader cannot work out for itself. They take a moment to grow.
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MAZE_SIZE, MAZE_SIZE, 0, gl.RED, gl.UNSIGNED_BYTE, growLabyrinth());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MAZE_SIZE, MAZE_SIZE, 0, gl.RED, gl.UNSIGNED_BYTE, maze ??= growLabyrinth());
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  }
 
-    finish(first);
+  /** Waits for graphics that were taken away, and says whether they came back in time. */
+  async function returned() {
+    for (const end = performance.now() + PATIENCE; gl.isContextLost() && performance.now() < end;) await pause();
+    return !gl.isContextLost();
+  }
+
+  /** Finds the first opening that works here, and returns its place in the list. */
+  async function open() {
+    furnish();
+    let refusal;
+    for (const [i, build] of openings.entries()) {
+      const entry = start(build);
+      if (entry.inputs) return i;
+      if (entry.failed) continue;
+      while (background && !gl.isContextLost() && !gl.getProgramParameter(entry.started.program, background.COMPLETION_STATUS_KHR)) {
+        await pause();
+      }
+      try { finish(entry); return i; } catch (err) {
+        if (gl.isContextLost()) throw new Error(LOST);
+        console.error('Kaleidoscope shader failed:', err);
+        refusal ??= err;
+      }
+    }
+    throw refusal;
+  }
+
+  let opening;
+  try {
+    parts = await loadShaders();
+    for (let tries = 3; opening === undefined; tries--) {
+      try { opening = await open(); } catch (err) {
+        if (!gl.isContextLost() || tries <= 1 || !await returned()) throw err;
+      }
+    }
   } catch (err) {
-    console.error('Kaleidoscope shader failed:', err);
-    return null;
+    throw Object.assign(err, { hardware: name });
   }
 
   // ---------- drawing size ----------
@@ -188,6 +250,7 @@ export async function createRenderer(canvas, opening) {
    * last picture stays, and this returns false. `calm` (0 to 1) dims the picture.
    */
   function draw(frame, build, calm) {
+    if (gl.isContextLost()) return false;
     const loc = ready(build);
     if (!loc) return false;
     gl.useProgram(loc.program);
@@ -224,5 +287,7 @@ export async function createRenderer(canvas, opening) {
 
   addEventListener('resize', resize);
   resize();
-  return { draw, pace, resize, prepare };
+  const renderer = { draw, pace, resize, prepare, broken, opening, onrestored: null };
+  restored = () => { furnish(); resize(); renderer.onrestored?.(); };
+  return renderer;
 }

@@ -1381,37 +1381,42 @@ Fold foldSwell(Layer L, vec2 y){
   return f;
 }
 
+// Whether a build has any use for a layout. The check has an `if` to itself because it is settled while the browser reads the shader:
+// the layouts a build does not use are gone before the graphics driver sees them. Left to find that out by itself, the compiler
+// on Windows spends 20 to 50 seconds on it wherever main() looks at a pixel again and again, and the page hangs meanwhile.
+#define HAS_FAMILY(n) (FAMILY_A<0 || FAMILY_A==n || FAMILY_B==n)
+
 Fold fold(Layer L, vec2 y){
-  if(L.family<0.5) return foldWedge(L,y);
-  if(L.family<1.5) return foldRoom(L,y);
-  if(L.family<2.5) return foldDisc(L,y);
-  if(L.family<3.5) return foldSpiral(L,y);
-  if(L.family<4.5) return foldFractal(L,y);
-  if(L.family<5.5) return foldBall(L,y);
-  if(L.family<6.5) return foldBubbles(L,y);
-  if(L.family<7.5) return foldGasket(L,y);
-  if(L.family<8.5) return foldBand(L,y);
-  if(L.family<9.5) return foldTwins(L,y);
-  if(L.family<10.5) return foldCoil(L,y);
-  if(L.family<11.5) return foldCoast(L,y);
-  if(L.family<12.5) return foldMoons(L,y);
-  if(L.family<13.5) return foldEyeRows(L,y);
-  if(L.family<14.5) return foldInsideOut(L,y);
-  if(L.family<15.5) return foldOrigami(L,y);
-  if(L.family<16.5) return foldPortholes(L,y);
-  if(L.family<17.5) return foldInterlock(L,y);
-  if(L.family<18.5) return foldPenrose(L,y);
-  if(L.family<19.5) return foldTwelvefold(L,y);
-  if(L.family<20.5) return foldLimit(L,y);
-  if(L.family<21.5) return foldVortex(L,y);
-  if(L.family<22.5) return foldQuilt(L,y);
-  if(L.family<23.5) return foldTracery(L,y);
-  if(L.family<24.5) return foldLagoons(L,y);
-  if(L.family<25.5) return foldSunflower(L,y);
-  if(L.family<26.5) return foldRosette(L,y);
-  if(L.family<27.5) return foldSnowflake(L,y);
-  if(L.family<28.5) return foldBlocks(L,y);
-  if(L.family<29.5) return foldRose(L,y);
-  if(L.family<30.5) return foldSwell(L,y);
+  if(HAS_FAMILY(0)) if(L.family<0.5) return foldWedge(L,y);
+  if(HAS_FAMILY(1)) if(L.family<1.5) return foldRoom(L,y);
+  if(HAS_FAMILY(2)) if(L.family<2.5) return foldDisc(L,y);
+  if(HAS_FAMILY(3)) if(L.family<3.5) return foldSpiral(L,y);
+  if(HAS_FAMILY(4)) if(L.family<4.5) return foldFractal(L,y);
+  if(HAS_FAMILY(5)) if(L.family<5.5) return foldBall(L,y);
+  if(HAS_FAMILY(6)) if(L.family<6.5) return foldBubbles(L,y);
+  if(HAS_FAMILY(7)) if(L.family<7.5) return foldGasket(L,y);
+  if(HAS_FAMILY(8)) if(L.family<8.5) return foldBand(L,y);
+  if(HAS_FAMILY(9)) if(L.family<9.5) return foldTwins(L,y);
+  if(HAS_FAMILY(10)) if(L.family<10.5) return foldCoil(L,y);
+  if(HAS_FAMILY(11)) if(L.family<11.5) return foldCoast(L,y);
+  if(HAS_FAMILY(12)) if(L.family<12.5) return foldMoons(L,y);
+  if(HAS_FAMILY(13)) if(L.family<13.5) return foldEyeRows(L,y);
+  if(HAS_FAMILY(14)) if(L.family<14.5) return foldInsideOut(L,y);
+  if(HAS_FAMILY(15)) if(L.family<15.5) return foldOrigami(L,y);
+  if(HAS_FAMILY(16)) if(L.family<16.5) return foldPortholes(L,y);
+  if(HAS_FAMILY(17)) if(L.family<17.5) return foldInterlock(L,y);
+  if(HAS_FAMILY(18)) if(L.family<18.5) return foldPenrose(L,y);
+  if(HAS_FAMILY(19)) if(L.family<19.5) return foldTwelvefold(L,y);
+  if(HAS_FAMILY(20)) if(L.family<20.5) return foldLimit(L,y);
+  if(HAS_FAMILY(21)) if(L.family<21.5) return foldVortex(L,y);
+  if(HAS_FAMILY(22)) if(L.family<22.5) return foldQuilt(L,y);
+  if(HAS_FAMILY(23)) if(L.family<23.5) return foldTracery(L,y);
+  if(HAS_FAMILY(24)) if(L.family<24.5) return foldLagoons(L,y);
+  if(HAS_FAMILY(25)) if(L.family<25.5) return foldSunflower(L,y);
+  if(HAS_FAMILY(26)) if(L.family<26.5) return foldRosette(L,y);
+  if(HAS_FAMILY(27)) if(L.family<27.5) return foldSnowflake(L,y);
+  if(HAS_FAMILY(28)) if(L.family<28.5) return foldBlocks(L,y);
+  if(HAS_FAMILY(29)) if(L.family<29.5) return foldRose(L,y);
+  if(HAS_FAMILY(30)) if(L.family<30.5) return foldSwell(L,y);
   return plainFold();
 }

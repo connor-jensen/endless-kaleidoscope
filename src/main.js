@@ -27,9 +27,42 @@ let journey = params.has('journey') ? Number(params.get('journey')) || 0 : 1 + M
 for (let n = 0; n < journey; n++) scene(n);
 
 let motionTime = 0;
+let preparedFor = null;          // the scene whose shaders were last asked for
+let owed = true;                 // a picture is due even if nothing moves: the last one could not be drawn yet, or was wiped
 
-const renderer = await createRenderer(canvas, buildFor(describeFrame(journey, motionTime, 2)));
-if (!renderer) document.documentElement.classList.add('no-gl');
+// Some graphics hardware refuses the shader of one scene or another. Then it opens at the next scene that works.
+const TRIES = 8;
+const openings = Array.from({ length: TRIES }, (_, i) => (i ? Math.floor(journey) + i : journey));
+const waiting = setTimeout(() => say('Setting up the mirrors…'), 2500);
+let renderer = null;
+try {
+  renderer = await createRenderer(canvas, openings.map((at) => buildFor(describeFrame(at, motionTime, 2))));
+  journey = openings[renderer.opening];
+  renderer.onrestored = () => { preparedFor = null; owed = true; };
+} catch (err) {
+  console.error('The kaleidoscope cannot start:', err);
+  document.documentElement.classList.add('no-gl');
+  explain(err);
+}
+clearTimeout(waiting);
+if (renderer) say('');
+
+/** Puts words on the page, or takes them away. The second line is small print. */
+function say(words, small = '') {
+  const note = document.getElementById('note');
+  note.hidden = !words;
+  note.querySelector('p').textContent = words;
+  note.querySelector('small').textContent = small;
+}
+
+/** Says why there is no picture, with enough small print to find the fault from. */
+function explain(err) {
+  const missing = err.message === 'No WebGL 2';
+  say(missing
+    ? 'This browser can’t draw the kaleidoscope: it needs WebGL 2, which is missing or turned off. Try turning on graphics acceleration in the browser’s settings, or another browser.'
+    : 'The kaleidoscope couldn’t start on this device. Try reloading, or another browser.',
+  [err.message.trim().split('\n')[0].slice(0, 300), err.hardware].filter(Boolean).join(' · '));
+}
 
 // ---------- pause ----------
 // With reduced motion on, it holds still until asked to play.
@@ -71,8 +104,6 @@ function advance(dt, screens) {
   journey += dt * auto / SCENE_SECONDS + screens / SCREENS_PER_SCENE;
 }
 
-let preparedFor = null;
-let owed = true;                 // a picture is due even if nothing moves: the last one could not be drawn yet, or was wiped
 addEventListener('resize', () => { owed = true; });
 
 /** Gets the shaders for this scene and its neighbours on either side under way, each time the scene changes. */
@@ -88,7 +119,9 @@ function draw() {
   prepare();
   const corner = Math.hypot(canvas.clientWidth, canvas.clientHeight) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
   const picture = describeFrame(journey, motionTime, corner);
-  owed = !renderer.draw(picture, buildFor(picture), clamp01(parseFloat(document.body.dataset.calm) || 0));
+  const build = buildFor(picture);
+  owed = !renderer.draw(picture, build, clamp01(parseFloat(document.body.dataset.calm) || 0));
+  if (owed && renderer.broken(build)) journey = Math.floor(journey) + 1;      // this hardware refuses it: on to the next scene
 }
 
 // ---------- loop ----------

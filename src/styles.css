@@ -84,6 +84,24 @@ body {
   margin-left: 4px;
 }
 
+/* ---------- note ---------- */
+#note {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+  max-width: min(30rem, calc(100vw - 32px));
+  margin: 0;
+  transform: translate(-50%, -50%);
+  line-height: 1.45;
+}
+#note[hidden] { display: none; }
+#note p { margin: 0; }
+#note small { display: block; margin-top: 10px; opacity: .65; overflow-wrap: anywhere; }
+#note small:empty { display: none; }
+.no-gl #pause { display: none; }
+
 /* ---------- page content ---------- */
 main { position: relative; z-index: 2; }
 

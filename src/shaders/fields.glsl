@@ -1051,6 +1051,9 @@ void beads(vec2 s, float pm, vec4 knobs, inout Fields F){
   F.glow=near*(0.75*smoothstep(0.30,0.12,length(q-vec2(0.32,0.38)))+0.12*smoothstep(0.5,0.2,length(q+vec2(0.35,0.42))));   // a lamp, and light that has come through
 }
 
+// Whether a build has any use for a texture: see HAS_FAMILY in folds.glsl.
+#define HAS_RECIPE(n) (RECIPE_A<0 || RECIPE_A==n || RECIPE_B==n)
+
 // One scene's fields at a folded point: its material, then its mirror lines laid on top.
 // px is the size of a pixel where the point was before it was folded. Every edge is blended over at least that much.
 // presence is how much of this pixel belongs to this scene, 0 to 1.
@@ -1066,29 +1069,29 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   float pq=min(px*f.size,1.0);
   float pm=pq*L.mat.w;
   vec2 s=rot(L.mat.z)*(f.q*L.mat.w)+L.mat.xy;     // the material's own pan, zoom and rotation, inside the mirrors
-  if(L.recipe<0.5) ribbons(s,rad,L.knobs,F);
-  else if(L.recipe<1.5) crystals(s,pm,L.knobs,presence,F);
-  else if(L.recipe<2.5) strata(s,pm,L.knobs,presence,F);
-  else if(L.recipe<3.5) foliage(s,L.knobs,F);
-  else if(L.recipe<4.5) polyps(s,pm,L.knobs,F);
-  else if(L.recipe<6.5) silk(s,-(rot(L.mat.z)*(f.q*L.mat.w)),pm,L.knobs,F);
-  else if(L.recipe<7.5) labyrinth(s,pm,L.knobs,F);
-  else if(abs(L.recipe-8.0)<0.5) feathers(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-9.0)<0.5) filigree(L,f,s,pq,presence,F);
-  else if(abs(L.recipe-10.0)<0.5) chladni(s,pm,L.knobs,F);
-  else if(abs(L.recipe-11.0)<0.5) quasicrystal(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-12.0)<0.5) marble(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-13.0)<0.5) agate(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-14.0)<0.5) spots(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-15.0)<0.5) girih(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-16.0)<0.5) knots(s,pm,L.knobs,presence,F);
-  else if(abs(L.recipe-17.0)<0.5) frost(s,pm,L.knobs,F);
-  else if(abs(L.recipe-18.0)<0.5) blooms(s,pm,L.knobs,F);
-  else if(abs(L.recipe-19.0)<0.5) caustics(s,L.knobs,F);
-  else if(abs(L.recipe-20.0)<0.5) veins(s,pm,L.knobs,F);
-  else if(abs(L.recipe-21.0)<0.5) whirlpools(s,pm,L.knobs,F);
-  else if(abs(L.recipe-22.0)<0.5) shells(s,pm,L.knobs,F);
-  else if(abs(L.recipe-23.0)<0.5) beads(s,pm,L.knobs,F);
+  if(HAS_RECIPE(0)) if(abs(L.recipe-0.0)<0.5) ribbons(s,rad,L.knobs,F);
+  if(HAS_RECIPE(1)) if(abs(L.recipe-1.0)<0.5) crystals(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(2)) if(abs(L.recipe-2.0)<0.5) strata(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(3)) if(abs(L.recipe-3.0)<0.5) foliage(s,L.knobs,F);
+  if(HAS_RECIPE(4)) if(abs(L.recipe-4.0)<0.5) polyps(s,pm,L.knobs,F);
+  if(HAS_RECIPE(6)) if(abs(L.recipe-6.0)<0.5) silk(s,-(rot(L.mat.z)*(f.q*L.mat.w)),pm,L.knobs,F);
+  if(HAS_RECIPE(7)) if(abs(L.recipe-7.0)<0.5) labyrinth(s,pm,L.knobs,F);
+  if(HAS_RECIPE(8)) if(abs(L.recipe-8.0)<0.5) feathers(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(9)) if(abs(L.recipe-9.0)<0.5) filigree(L,f,s,pq,presence,F);
+  if(HAS_RECIPE(10)) if(abs(L.recipe-10.0)<0.5) chladni(s,pm,L.knobs,F);
+  if(HAS_RECIPE(11)) if(abs(L.recipe-11.0)<0.5) quasicrystal(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(12)) if(abs(L.recipe-12.0)<0.5) marble(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(13)) if(abs(L.recipe-13.0)<0.5) agate(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(14)) if(abs(L.recipe-14.0)<0.5) spots(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(15)) if(abs(L.recipe-15.0)<0.5) girih(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(16)) if(abs(L.recipe-16.0)<0.5) knots(s,pm,L.knobs,presence,F);
+  if(HAS_RECIPE(17)) if(abs(L.recipe-17.0)<0.5) frost(s,pm,L.knobs,F);
+  if(HAS_RECIPE(18)) if(abs(L.recipe-18.0)<0.5) blooms(s,pm,L.knobs,F);
+  if(HAS_RECIPE(19)) if(abs(L.recipe-19.0)<0.5) caustics(s,L.knobs,F);
+  if(HAS_RECIPE(20)) if(abs(L.recipe-20.0)<0.5) veins(s,pm,L.knobs,F);
+  if(HAS_RECIPE(21)) if(abs(L.recipe-21.0)<0.5) whirlpools(s,pm,L.knobs,F);
+  if(HAS_RECIPE(22)) if(abs(L.recipe-22.0)<0.5) shells(s,pm,L.knobs,F);
+  if(HAS_RECIPE(23)) if(abs(L.recipe-23.0)<0.5) beads(s,pm,L.knobs,F);
 
   float fine=smoothstep(0.3,0.85,pm);             // 1 where the texture's detail is finer than a pixel
   if(isLimit(L)){                                 // there its tiles go on as plain ones, each in the colour of its kind, down to the size of a pixel
