@@ -1,6 +1,6 @@
 // Checks the screensaver without starting it. build.py builds it as build/check.
 //
-//   check speed [width height]                  GPU time of every kind of moment, with one shader for all and one for each
+//   check speed [width height]                  GPU time of every kind of moment
 //   check pictures <folder> <w> <h> <clock>     raw pixels of many moments, to compare with the web version's
 //   check picture <file.png> <journey> <clock> <w> <h>
 //   check clock <days>                           the longest the shader's clock gets in that long
@@ -58,10 +58,8 @@ func speed() throws {
     let width = Int(number(1, 3456)), height = Int(number(2, 2234))
     var renderer: Renderer!
     print(String(format: "shader source %.0f ms", milliseconds { renderer = Renderer(resources: resources) }))
-    var open: MTLRenderPipelineState!
-    print(String(format: "shader for anything %.0f ms", try milliseconds { open = try renderer.build(.any) }))
     let texture = target(renderer, width, height)
-    var rows: [(String, Double, Double, Double)] = []
+    var rows: [(String, Double, Double)] = []
     for n in 0..<36 {
         for part in [0.05, 0.4, 0.7, 0.85] {
             let director = moment(Double(n) + part, 0, width, height)
@@ -70,7 +68,7 @@ func speed() throws {
             func median(_ shader: MTLRenderPipelineState) -> Double {
                 (0..<9).map { _ in gpuTime(renderer, director, shader, texture) }.sorted()[4]
             }
-            rows.append((String(format: "%.2f", Double(n) + part), median(open), median(own), built))
+            rows.append((String(format: "%.2f", Double(n) + part), median(own), built))
         }
     }
     func line(_ name: String, _ values: [Double]) {
@@ -78,10 +76,9 @@ func speed() throws {
         print(String(format: "%@ median %.2f  95%% %.2f  worst %.2f ms", name.padding(toLength: 22, withPad: " ", startingAt: 0), v[v.count / 2], v[v.count * 95 / 100], v.last!))
     }
     print("\(width)x\(height), \(rows.count) moments")
-    line("one shader for all", rows.map(\.1))
-    line("one shader for each", rows.map(\.2))
-    line("building each", rows.map(\.3))
-    for row in rows.sorted(by: { $0.2 > $1.2 }).prefix(4) { print(String(format: "  slowest: journey %@  %.2f ms", row.0, row.2)) }
+    line("drawing", rows.map(\.1))
+    line("building its shader", rows.map(\.2))
+    for row in rows.sorted(by: { $0.1 > $1.1 }).prefix(4) { print(String(format: "  slowest: journey %@  %.2f ms", row.0, row.1)) }
 
     var director: Director!
     print(String(format: "scene logic: load %.1f ms", milliseconds { director = Director(script: script, start: 400) }))

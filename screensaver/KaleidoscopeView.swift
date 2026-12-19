@@ -76,7 +76,7 @@ public final class KaleidoscopeView: ScreenSaverView {
         if director == nil {
             director = Director(script: script, start: Double(Int.random(in: 1...OPENINGS)))
             // the opening scene's own shader first, so the picture comes up as soon as possible
-            renderer.prepare((director?.upcoming(scenes: 1) ?? []) + [.any])
+            renderer.prepare(director?.upcoming(scenes: 1) ?? [], now: true)
         }
         fit()
         lastFrame = 0
@@ -170,8 +170,11 @@ public final class KaleidoscopeView: ScreenSaverView {
 
         let size = canvas.drawableSize
         director.pack(width: Int(size.width), height: Int(size.height))
-        guard let shader = renderer.shader(for: director.key),                 // black until the first shader is built
-              let drawable = canvas.nextDrawable(), let commands = renderer.queue.makeCommandBuffer() else { return }
+        guard let shader = renderer.shader(for: director.key) else {           // black until the first one is built. Later, the last picture stays while one is not ready
+            if renderer.gaveUp(on: director.key) { director.advance(by: elapsed); lastFrame = now }        // go on to a moment that can be drawn
+            return
+        }
+        guard let drawable = canvas.nextDrawable(), let commands = renderer.queue.makeCommandBuffer() else { return }
         renderer.draw(director.frame, with: shader, into: drawable.texture, commands: commands)
         commands.present(drawable)
         let busy = inFlight

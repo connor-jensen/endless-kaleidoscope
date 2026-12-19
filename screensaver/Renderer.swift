@@ -8,9 +8,6 @@ import Metal
 struct ShaderKey: Hashable {
     var stage: Int32, familyA: Int32, recipeA: Int32, familyB: Int32, recipeB: Int32
 
-    /// The build that can draw anything. It is slower, and only steps in if the right one is not ready.
-    static let any = ShaderKey([-1, -1, -1, -1, -1])
-
     init(_ numbers: ArraySlice<Int32>) {
         let n = Array(numbers)
         (stage, familyA, recipeA, familyB, recipeB) = (n[0], n[1], n[2], n[3], n[4])
@@ -25,11 +22,12 @@ final class Renderer {
     private let library: MTLLibrary
     private let maze: MTLTexture, dice: MTLTexture
 
-    private let builds = DispatchQueue(label: "shader builds", qos: .utility)
+    private let builds = DispatchQueue(label: "shader builds", qos: .userInitiated, attributes: .concurrent)
     private let lock = NSLock()
     private var ready: [ShaderKey: MTLRenderPipelineState] = [:]
     private var order: [ShaderKey] = []                   // oldest first, to let go of builds that are long past
-    private var asked: Set<ShaderKey> = []
+    private var waiting: [ShaderKey] = [], underway: Set<ShaderKey> = [], builders = 0
+    private var failed: Set<ShaderKey> = []
 
     init?(resources: URL) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
@@ -103,40 +101,59 @@ final class Renderer {
         return try device.makeRenderPipelineState(descriptor: shape)
     }
 
-    /// Builds these in the background, in order, skipping any that are done or on their way.
-    func prepare(_ keys: [ShaderKey]) {
-        for key in keys {
-            let isNew = lock.withLock { asked.insert(key).inserted }
-            guard isNew else { continue }
-            builds.async { [weak self] in
-                guard let self else { return }
-                do {
-                    let pipeline = try self.build(key)
-                    self.lock.withLock { self.keep(pipeline, for: key) }
-                } catch {
-                    NSLog("Endless Kaleidoscope: %@", String(describing: error))
-                }
+    /// Builds these in the background, in order, two at a time so that a long one holds nothing up, skipping any that are done or on their way. Those wanted `now` go ahead of
+    /// everything that waits: with nothing to draw with, the screen stays black.
+    func prepare(_ keys: [ShaderKey], now: Bool = false) {
+        lock.withLock {
+            let wanted = keys.filter { ready[$0] == nil && !failed.contains($0) && !underway.contains($0) }
+            if now {
+                waiting.removeAll { wanted.contains($0) }
+                waiting.insert(contentsOf: wanted, at: 0)
+            } else {
+                waiting += wanted.filter { !waiting.contains($0) }
+            }
+            while builders < min(2, waiting.count) {
+                builders += 1
+                builds.async { [weak self] in while self?.buildNext() == true {} }
             }
         }
+    }
+
+    /// Builds the first that waits. False when there was none.
+    private func buildNext() -> Bool {
+        let next: ShaderKey? = lock.withLock {
+            guard !waiting.isEmpty else { builders -= 1; return nil }
+            underway.insert(waiting[0])
+            return waiting.removeFirst()
+        }
+        guard let key = next else { return false }
+        do {
+            let pipeline = try build(key)
+            lock.withLock { underway.remove(key); keep(pipeline, for: key) }
+        } catch {
+            NSLog("Endless Kaleidoscope: %@", String(describing: error))
+            lock.withLock { underway.remove(key); failed.insert(key) }
+        }
+        return true
     }
 
     private func keep(_ pipeline: MTLRenderPipelineState, for key: ShaderKey) {
         ready[key] = pipeline
         order.append(key)
         // a screen needs about nine at once; this leaves room for several screens
-        if order.count > 48, let old = order.firstIndex(where: { $0 != .any }) {
-            let gone = order.remove(at: old)
-            ready[gone] = nil
-            asked.remove(gone)
-        }
+        if order.count > 48 { ready[order.removeFirst()] = nil }
     }
 
-    /// The shader for this frame: its own, or else the one that can draw anything, or nil while neither is ready.
+    /// The shader for this frame, or nil while it is not ready. There is none that could stand in for any other: with so many layouts and
+    /// textures it would take longer to build than whatever it stood in for.
     func shader(for key: ShaderKey) -> MTLRenderPipelineState? {
         let found = lock.withLock { ready[key] }
-        if found == nil { prepare([key]) }
-        return found ?? lock.withLock { ready[.any] }
+        if found == nil { prepare([key], now: true) }
+        return found
     }
+
+    /// Whether this one could not be built, and never will be.
+    func gaveUp(on key: ShaderKey) -> Bool { lock.withLock { failed.contains(key) } }
 
     // ---------- drawing ----------
 
