@@ -1,0 +1,42 @@
+// The textures and how each is coloured.
+//
+// A texture is two things. In the shader (shaders/fields.glsl) it is a recipe that turns a point inside the mirrors
+// into a handful of plain numbers, its fields: a tone, an accent amount, light, glow. Here it is a style: the
+// thresholds the one shared colouring step (shaders/shade.glsl) uses to turn those numbers into colour.
+//
+// Because every texture goes through the same colouring step, two of them can be mixed *before* it: mix the fields,
+// mix the styles, colour once. That is what a morph is here. There is never a second picture to fade to.
+
+export const RECIPE = {
+  RIBBONS: 0, CRYSTALS: 1, STRATA: 2, FOLIAGE: 3, POLYPS: 4, VOID: 5, SILK: 6, LABYRINTH: 7, FEATHERS: 8, FILIGREE: 9,
+};
+
+/**
+ * stops, soft: tone runs along a ramp, dark base > deep > mid > bright. Each stop is the tone at which the ramp
+ *              crosses to the next colour, and soft is how gradual that crossing is.
+ * accent:      [from, to, strength, gate]. The accent colour takes over as the accent field rises from `from` to `to`.
+ *              gate 0 paints it over everything; gate 1 only tints what the tone has already lit.
+ * pivot:       the texture's typical tone. Contrast is restored around it while two textures are mixed.
+ * spread:      1 for a texture, 0 for the void, which has no contrast to restore.
+ */
+const STYLES = {
+  [RECIPE.RIBBONS]:  { stops: [0.15, 0.50, 1.40],  soft: [0.15, 0.30, 0.50],   accent: [0.38, 0.60, 1.00, 1], pivot: 0.40, spread: 1 },
+  [RECIPE.CRYSTALS]: { stops: [-0.10, 0.375, 0.75], soft: [0.10, 0.225, 0.20],  accent: [0.78, 1.00, 0.45, 0], pivot: 0.60, spread: 1 },
+  [RECIPE.STRATA]:   { stops: [0.165, 0.50, 0.83], soft: [0.10, 0.10, 0.10],   accent: [0.00, 1.00, 1.00, 0], pivot: 0.50, spread: 1 },
+  [RECIPE.FOLIAGE]:  { stops: [0.35, 0.565, 0.77], soft: [0.15, 0.115, 0.11],  accent: [0.70, 0.82, 0.85, 0], pivot: 0.50, spread: 1 },
+  [RECIPE.POLYPS]:   { stops: [0.20, 0.45, 0.85],  soft: [0.20, 0.10, 0.10],   accent: [0.00, 1.00, 1.00, 0], pivot: 0.45, spread: 1 },
+  [RECIPE.SILK]:     { stops: [0.15, 0.44, 0.95],  soft: [0.17, 0.26, 0.30],   accent: [0.00, 1.00, 0.78, 0], pivot: 0.45, spread: 1 },
+  [RECIPE.LABYRINTH]: { stops: [0.209, 0.495, 0.871], soft: [0.065, 0.065, 0.065], accent: [0.48, 0.52, 1.00, 1], pivot: 0.50, spread: 1 },
+  [RECIPE.FEATHERS]: { stops: [0.22, 0.48, 0.85],  soft: [0.16, 0.14, 0.12],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.45, spread: 1 },
+  [RECIPE.FILIGREE]: { stops: [0.30, 0.70, 1.00],  soft: [0.25, 0.20, 0.15],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.25, spread: 1 },
+};
+
+/**
+ * The style a scene is coloured with. The fractal scene has no texture of its own (it paints with trapped light
+ * over a dark void), so it borrows its neighbour's style: a texture then grows out of the dark, or sinks into it,
+ * without its thresholds moving.
+ */
+export function styleFor(scene, neighbour) {
+  if (scene.recipe !== RECIPE.VOID) return STYLES[scene.recipe];
+  return { ...STYLES[neighbour.recipe], spread: 0 };
+}

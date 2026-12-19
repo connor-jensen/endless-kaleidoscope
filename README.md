@@ -1,0 +1,169 @@
+# Endless kaleidoscope
+
+An endless, self-running kaleidoscope drawn live as a WebGL 2 fragment shader. It generates a never-repeating
+series of scenes, each with its own colours, texture and mirror layout, and turns one into the next by moving
+the mirrors and morphing the pattern. Nothing is ever cross-faded.
+
+Scrolling moves through it faster, or backwards. The button pauses it.
+
+## Run it in a browser
+
+There is no build step and nothing to install. The page is plain ES modules, which browsers only load from a
+server, so serve the folder:
+
+```bash
+python3 serve.py
+```
+
+Then open <http://127.0.0.1:8173/>.
+
+To see one layout or texture in many settings, add `?layout=disc`, `?texture=strata` or both: every odd-numbered
+scene then has it.
+
+To look at one moment, add `?journey=4.6` to open at a position and `?paused` to hold it still. From the
+console, `kaleidoscope.seek(4.6)` jumps to a position and `kaleidoscope.scene(5)` shows what a scene is made of.
+The whole part of a position is the scene on screen; the fraction is how far the next one has come.
+
+## Install it as a Mac screensaver
+
+The same kaleidoscope also comes as a native screensaver, drawn with Metal and with no browser in it. It needs macOS 14 or
+later. There are three ways to install it. After any of them, choose Endless Kaleidoscope in System Settings, under
+Wallpaper > Screen Saver.
+
+**In Terminal.** The quickest way. It downloads the latest release and puts it in your own Screen Savers folder:
+
+```bash
+curl -fL https://github.com/connor-jensen/endless-kaleidoscope/releases/latest/download/Endless-Kaleidoscope.saver.zip -o /tmp/Endless-Kaleidoscope.saver.zip && ditto -xk /tmp/Endless-Kaleidoscope.saver.zip ~/Library/Screen\ Savers
+```
+
+**In a browser.** Download `Endless-Kaleidoscope.saver.zip` from the
+[latest release](https://github.com/connor-jensen/endless-kaleidoscope/releases/latest), unzip it and double-click the
+result. macOS blocks it the first time, because it has not been checked by Apple. To allow it, go to System Settings >
+Privacy & Security, scroll down and click Open Anyway.
+
+**From source.** This needs Apple's command line tools (`xcode-select --install`):
+
+```bash
+git clone https://github.com/connor-jensen/endless-kaleidoscope.git
+python3 endless-kaleidoscope/screensaver/build.py --install
+```
+
+To remove it, delete `Endless Kaleidoscope.saver` from `~/Library/Screen Savers`.
+
+## Working on the screensaver
+
+After changing anything in `src/`, run `python3 screensaver/build.py --install` again: the shaders and the scene logic are
+translated from there, so there is no second copy to keep up.
+
+- It draws at the screen's full resolution, 60 times a second plugged in and 30 on battery, in Low Power Mode or when hot.
+  If the GPU cannot keep up, the drawing size steps down. Both are set at the top of `KaleidoscopeView.swift`.
+- Every showing opens at a random scene, and each screen gets its own.
+- macOS no longer tells a screensaver when it is dismissed, and leaves old copies running. `Showings` in
+  `KaleidoscopeView.swift` deals with that.
+- `screensaver/build/check` measures speed, saves pictures and runs the built screensaver in a window. Its commands are at
+  the top of `screensaver/tools/main.swift`.
+- If a texture starts or stops using `uTime`, update `TIMELESS` in `screensaver/director.js`.
+
+## How the picture is made
+
+Every pixel goes through the same four steps:
+
+```
+colour = shade(fields(fold(camera(pixel))))
+```
+
+| Step | What it does | Where |
+| --- | --- | --- |
+| `camera` | Pans, turns and zooms the screen. | `folds.glsl` |
+| `fold` | Reflects the point across the scene's mirrors until it lands in the one real cell. Many pixels land on the same point, which is where the symmetry comes from. | `folds.glsl` |
+| `fields` | Measures the scene's texture at that point. The result is not a colour but a few plain numbers: a tone, an accent amount, light, glow, and line layers. | `fields.glsl` |
+| `shade` | Turns those numbers into colour with the scene's palette. This is the only place colour is made. | `shade.glsl` |
+
+### How one scene becomes the next
+
+Two things happen, and neither is a fade.
+
+**The mirrors move.** The arriving scene's mirrors start somewhere they have no effect (a wedge's corner far off
+screen, a room too large to see the walls of) and travel in. While they do, they reflect the whole of the scene
+before them, mirrors and all, so the geometry is two folds deep and never tears.
+
+Half the changes run the other way: the old scene's mirrors travel out and uncover the new scene, whole and still
+beneath them. `opensOut` in `scenes.js` decides which.
+
+**The pattern morphs.** Both scenes' textures are measured, and their *numbers* are mixed before `shade` runs.
+Because the mixing comes before the colouring, there is only ever one picture, with one set of edges, and those
+edges travel from the old pattern's shapes to the new one's. A cross-fade mixes after colouring instead, which is
+why it shows two pictures at once.
+
+**Nothing moves fast, and nothing is stretched.** Every mirror layout reflects without squashing, and starts from a
+state in which the picture is left exactly as it was. Each is timed by how fast it looks on screen, not by how fast its
+numbers change (`glide` and `shrink` in `math.js`). `checks/motion.js` measures both, for any run of scenes; its first
+lines say how to run it. Run it after changing a layout or the pacing.
+
+The rest follows the same rule:
+
+- **Lines** (mirror lines, frost, seams, the disc's rim) are never mixed. Each scene draws its own at a width in
+  proportion to how much of the pixel is its, so lines leave by thinning and arrive by thickening.
+- **Colours** travel round the hue wheel from one palette to the next, so a pixel half-way there is a vivid
+  in-between hue and not grey.
+- **The fractal scene** has no texture, only light trapped by its folds. Its mirrors cross in the middle of the screen,
+  so they cannot travel in from outside. Instead the change into it is a change out of it run backwards: the fractal
+  waits underneath, whole and still, while the scene before it draws back to its own mirror lines and those travel
+  away. How many folds it has, and so how many dots, is fixed for each appearance (`FRACTAL_LEVELS` in `scenes.js`).
+- **The morph spreads as a narrow wave** that enters along the arriving scene's mirror lines and closes in on the
+  middle of each cell, so the last of the old pattern is a window in every cell. It waits until the new mirrors
+  are on screen, because it has nothing to follow before then.
+
+## Where things are
+
+```
+index.html            the page: a canvas, a pause button, empty scroll sections
+serve.py              development server
+checks/
+  motion.js           measures on-screen speed and stretching through every change
+screensaver/
+  build.py            translates the shaders, joins the scene modules, builds and installs the screensaver
+  director.js         winds the scenes on and packs each frame for the GPU
+  Director.swift      runs director.js
+  Renderer.swift      Metal: builds each scene's shader ahead of time, draws
+  KaleidoscopeView.swift   the screensaver: clock, frame rate, drawing size, stopping
+  shader-*.metal      what goes round the translated shaders
+  tools/              the check tool
+src/
+  main.js             the clock, the pause button, the frame loop
+  config.js           pacing: scene length, scroll speed, when and how widely the morph runs
+  scenes.js           builds any scene from its number: layout, texture, colours, rates of motion
+  materials.js        the textures' styles: how each one's numbers become colour
+  palette.js          OKLCH palettes, and the colours between two of them
+  ball.js             the ball of mirrors: its triangles, and the turns that bring one dead ahead
+  motion.js           each live scene's drifting camera and material
+  frame.js            turns a position in the journey into the shader's inputs
+  renderer.js         WebGL: compiles the shader, draws, adapts the drawing size to the frame rate
+  labyrinth.js        grows the labyrinth texture's channels, once, when the page opens
+  scroll.js           endless scrolling
+  shaders/
+    common.glsl       inputs, noise, helpers
+    folds.glsl        the seven mirror layouts
+    fields.glsl       the textures, as numbers
+    shade.glsl        mixing two scenes' numbers, and the one colouring step
+    main.glsl         puts a pixel through the steps above
+```
+
+## Changing it
+
+- **Pacing** is in `src/config.js`. `MORPH_BAND` is the one to try first: small values give a narrow front
+  with most of the picture clearly one pattern or the other, large ones leave most of it mid-morph.
+- **A texture's look** is split in two. Its shapes are its recipe in `src/shaders/fields.glsl`; its colouring is
+  its style in `src/materials.js`.
+- **A new texture** needs a recipe function in `fields.glsl` that fills in a `Fields`, a branch for it in
+  `fields()`, a style in `materials.js`, and a place in the tables in `scenes.js` that say which textures suit
+  which brightness and layout. Keep its `tone` free of jumps (let neighbouring regions meet at a shared value,
+  as crystals and strata do) so it morphs by moving edges.
+
+- **A new layout** needs a fold in `folds.glsl`, a name in `FAMILY` and a place in `TURNS` (`scenes.js`), its fixed
+  dimensions in `scene()`, and its moving ones in `layer()` (`frame.js`). At arrival 0 its `back` must equal its input
+  exactly. A layout that cannot carry some textures lists them in `UNSUITED`.
+
+## Requirements
+
+A browser with WebGL 2. Without it, or if the shader fails to build, the page shows a plain gradient.

@@ -1,2 +1,7 @@
 build/
 .DS_Store
+__pycache__/
+
+# local experiments and tool settings
+.lab/
+.claude/

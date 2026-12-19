@@ -1,0 +1,103 @@
+/* Layout: one fixed shader canvas behind empty scroll sections; a single pause button, bottom right. */
+:root {
+  color-scheme: dark;
+  --night: #05070f;
+  --ink: #f5f2ea;
+  --plate: rgba(6, 9, 20, .6);
+  --line: rgba(255, 255, 255, .22);
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--night); }
+
+body {
+  margin: 0;
+  background: var(--night);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---------- the picture ---------- */
+#scope {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  display: block;
+  z-index: 0;
+}
+
+/* shown instead of the canvas when WebGL 2 is missing or the shader fails */
+.no-gl #scope { display: none; }
+.no-gl body { background: radial-gradient(circle at 50% 40%, #1d6f6a, #0b1030 60%, #05070f); }
+
+/* ---------- pause button ---------- */
+#pause {
+  position: fixed;
+  z-index: 3;
+  right: 14px;
+  bottom: 18px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--plate);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+#pause i {
+  display: block;
+  width: 12px;
+  height: 14px;
+  border-left: 4px solid var(--ink);
+  border-right: 4px solid var(--ink);
+}
+
+#pause[aria-pressed="true"] i {
+  width: 0;
+  height: 0;
+  border: 8px solid transparent;
+  border-left: 13px solid var(--ink);
+  border-right: 0;
+  margin-left: 4px;
+}
+
+/* ---------- page content ---------- */
+main { position: relative; z-index: 2; }
+
+.stretch { height: 400vh; height: 400lvh; }
+
+/* For text placed over the background later: a frosted plate keeps it readable while the picture moves.
+   Setting data-calm="0.5" on <body> (0 to 1) also dims the whole picture behind it. */
+.plate {
+  max-width: 34rem;
+  margin: 0 16px;
+  padding: 16px;
+  background: var(--plate);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}

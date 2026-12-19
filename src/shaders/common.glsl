@@ -1,0 +1,95 @@
+precision highp float;
+
+// The picture is always  shade(fields(fold(camera(screen)))).
+//
+//   fold    reflects a point across a scene's mirrors until it lands in the one real cell (folds.glsl)
+//   fields  turns that point into a few plain numbers: tone, accent, light, glow (fields.glsl)
+//   shade   turns those numbers into colour, once, with the scene's palette (shade.glsl)
+//
+// During a change two scenes are in play. The arriving scene's mirrors reflect the whole of the scene before it,
+// mirrors and all, so the geometry is two folds deep and never tears. The two scenes' *fields* are then mixed and
+// coloured once. Because the mixing happens before the colouring, there is only ever one picture: its edges move
+// from the old pattern's shapes to the new one's. Nothing is cross-faded.
+
+#define PI 3.14159265359
+
+struct Layer {
+  float family;   // 0 wedge, 1 room, 2 hyperbolic disc, 3 log spiral, 4 fold-and-invert fractal, 5 ball of mirrors, 6 bubbles
+  float recipe;   // 0 ribbons, 1 crystals, 2 strata, 3 foliage, 4 polyps, 5 void, 6 silk, 7 labyrinth, 8 feathers, 9 filigree
+  vec4 p0;        // mirror settings, already advanced for how far the scene has arrived
+  vec4 p1;
+  vec4 cam;       // camera: pan x, pan y, rotation, zoom
+  vec4 mat;       // material inside the mirrors: pan x, pan y, rotation, scale
+  vec4 anim;
+  vec4 knobs;     // per-scene variation of the recipe
+  vec4 lines;     // mirror lines: bright strength, dark strength, width, rim light
+};
+
+struct Style {    // how fields become colour; see materials.js
+  vec3 stops;
+  vec3 soft;
+  vec4 accent;
+  float pivot;
+  float spread;
+};
+
+bool isFractal(Layer L){ return abs(L.family-4.0)<0.5; }
+bool isBubbles(Layer L){ return abs(L.family-6.0)<0.5; }
+bool isVoid(Layer L){ return abs(L.recipe-5.0)<0.5; }
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uArrival;          // how far the arriving scene has arrived; 0 while the picture rests
+uniform float uMorph;            // how far the morph from one material to the next has run
+uniform float uBand;             // half the width of the morph's wave
+uniform float uCalm;
+uniform Layer uLayer[2];         // 0 is the scene on screen, 1 the scene arriving
+uniform Style uStyle[2];
+uniform vec3 uPal[20];           // four palettes of five colours, from the scene on screen to the scene arriving
+
+uniform sampler2D uMaze;          // the labyrinth's channels, grown in labyrinth.js
+
+out vec4 outColor;
+
+mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+vec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }
+vec2 cdiv(vec2 a, vec2 b){ return vec2(a.x*b.x+a.y*b.y, a.y*b.x-a.x*b.y)/dot(b,b); }
+
+float hash21(vec2 p){ p=fract(p*vec2(233.34,851.73)); p+=dot(p,p+23.45); return fract(p.x*p.y); }
+vec2 hash22(vec2 p){ float n=hash21(p); return vec2(n, hash21(p+n+17.13)); }
+
+float noise(vec2 p){
+  vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f);
+  return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),u.x), mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0,1.0)),u.x), u.y);
+}
+
+float fbm(vec2 p){
+  float a=0.5, s=0.0;
+  for(int i=0;i<4;i++){ s+=a*noise(p); p=rot(0.5)*p*2.03+vec2(11.7,3.1); a*=0.5; }
+  return s/0.9375;
+}
+
+// x: distance to the nearest point, y: distance to the cell border, z: random id of the cell
+vec3 voronoi(vec2 p){
+  vec2 i=floor(p), f=fract(p);
+  float d1=8.0, d2=8.0, id=0.0;
+  for(int y=-1;y<=1;y++){ for(int x=-1;x<=1;x++){
+    vec2 g=vec2(float(x),float(y));
+    vec2 r=g+hash22(i+g)-f;
+    float d=dot(r,r);
+    if(d<d1){ d2=d1; d1=d; id=hash21(i+g+3.7); } else if(d<d2){ d2=d; }
+  }}
+  return vec3(sqrt(d1), sqrt(d2)-sqrt(d1), id);
+}
+
+// The size of one drawn pixel in whatever coordinates a thing is painted in. Every edge is blended over at least this much.
+float pixelSize(vec2 s){ return min(0.6*length(fwidth(s)), 1.0); }
+
+// A line of the given width along d = 0. As its scene's presence drops from 1 to 0 the line thins. It is never
+// drawn narrower than px, the width that keeps it smooth: below that it loses coverage instead, which is what a
+// line thinner than a pixel looks like. So lines leave and arrive by changing width, not by fading.
+float line(float d, float width, float px, float presence){
+  float rest=max(width,px);
+  float now=rest*presence;
+  return (1.0-smoothstep(0.0, max(max(now,px),1e-6), d))*min(1.0, now/max(px,1e-6));
+}
