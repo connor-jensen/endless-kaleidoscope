@@ -3,7 +3,7 @@ vertex float4 cover(uint i [[vertex_id]]){ return float4(i==1 ? 3.0 : -1.0, i==2
 static Picture::Layer layerAt(constant float4 *u, int family, int recipe){
   return Picture::Layer{ family<0 ? u[0].x : float(family), recipe<0 ? u[0].y : float(recipe), u[1], u[2], u[3], u[4], u[5], u[6], u[7] };
 }
-static Picture::Style styleAt(constant float4 *u){ return Picture::Style{ u[0].xyz, u[1].xyz, u[2], u[3].x, u[3].y }; }
+static Picture::Style styleAt(constant float4 *u){ return Picture::Style{ u[0].xyz, u[1].xyz, u[2], u[3].x, u[3].y, u[4], u[3].z }; }
 
 // u is what director.js packed, in the same order.
 fragment float4 kaleidoscope(float4 at [[position]], constant float4 *u [[buffer(0)]], texture2d<float> maze [[texture(0)]]){
@@ -14,8 +14,8 @@ fragment float4 kaleidoscope(float4 at [[position]], constant float4 *u [[buffer
   P.uLayer[0]=layerAt(u+2, FAMILY_A, RECIPE_A);
   P.uLayer[1]=layerAt(u+10, FAMILY_B, RECIPE_B);
   P.uStyle[0]=styleAt(u+18);
-  P.uStyle[1]=styleAt(u+22);
-  P.uPal=(constant float3 *)(u+26);
+  P.uStyle[1]=styleAt(u+23);
+  P.uPal=(constant float3 *)(u+28);
   P.uMaze=maze;
   P.run();
   return P.outColor;

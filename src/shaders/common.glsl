@@ -31,8 +31,11 @@ struct Style {    // how fields become colour; see materials.js
   vec4 accent;
   float pivot;
   float spread;
+  vec4 average;   // how much of each palette colour the texture comes to when it is too small to make out: base, deep, mid, bright
+  float averageAccent;
 };
 
+bool isDisc(Layer L){ return abs(L.family-2.0)<0.5; }
 bool isFractal(Layer L){ return abs(L.family-4.0)<0.5; }
 bool isBubbles(Layer L){ return abs(L.family-6.0)<0.5; }
 bool isVoid(Layer L){ return abs(L.recipe-5.0)<0.5; }
@@ -82,8 +85,23 @@ vec3 voronoi(vec2 p){
   return vec3(sqrt(d1), sqrt(d2)-sqrt(d1), id);
 }
 
-// The size of one drawn pixel in whatever coordinates a thing is painted in. Every edge is blended over at least this much.
-float pixelSize(vec2 s){ return min(0.6*length(fwidth(s)), 1.0); }
+// noise() and fbm(), with their slopes: x is the value, yz how fast it climbs along each axis.
+vec3 noiseSlope(vec2 p){
+  vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f), du=6.0*f*(1.0-f);
+  float a=hash21(i), b=hash21(i+vec2(1.0,0.0)), c=hash21(i+vec2(0.0,1.0)), d=hash21(i+vec2(1.0,1.0));
+  return vec3(mix(mix(a,b,u.x),mix(c,d,u.x),u.y), du.x*mix(b-a,d-c,u.y), du.y*mix(c-a,d-b,u.x));
+}
+vec3 fbmSlope(vec2 p){
+  float a=0.5;
+  vec3 s=vec3(0.0);
+  mat2 m=mat2(1.0);                                // how p has been turned and scaled so far, to carry slopes back
+  for(int i=0;i<4;i++){
+    vec3 n=noiseSlope(p);
+    s+=a*vec3(n.x, n.yz*m);
+    p=rot(0.5)*p*2.03+vec2(11.7,3.1); m=rot(0.5)*m*2.03; a*=0.5;
+  }
+  return s/0.9375;
+}
 
 // A line of the given width along d = 0. As its scene's presence drops from 1 to 0 the line thins. It is never
 // drawn narrower than px, the width that keeps it smooth: below that it loses coverage instead, which is what a

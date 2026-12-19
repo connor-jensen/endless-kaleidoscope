@@ -7,14 +7,16 @@ struct Fold {
   float edge;     // distance to the nearest mirror
   float order;    // 0 to 1: when a new material reaches this point. 0 on a mirror, 1 as far from every mirror as the cell
                   // allows, so the material enters along the mirror lines and the old one is left as a window in each cell
-  float rimDist;  // distance to a ring of light: the disc's boundary circle, or the edge of a bubble; large for layouts that have none
+  float size;     // how large a small step on this side of the mirrors becomes in q. Mirrors never squash, so one number will do
+  float backSize; // and in back
+  float rimDist;  // distance to a ring of light, the edge of a bubble; large for layouts that have none
   float fade;     // 0 where the layout's tiles shrink to nothing and the picture should sink to the base colour (or, in bubbles, settle to its average)
   float tint;     // brightness of this reflection, for layouts that shade alternate tiles
   vec4 traps;     // light caught by the fractal's folds, one channel per colour it glows in
   float calm;     // 1 where the scene underneath is reflected down to nothing and should settle to its average colour
 };
 
-Fold plainFold(){ return Fold(vec2(0.0), vec2(0.0), 1.0, 0.0, 1e3, 1.0, 1.0, vec4(0.0), 0.0); }
+Fold plainFold(){ return Fold(vec2(0.0), vec2(0.0), 1.0, 0.0, 1.0, 1.0, 1e3, 1.0, 1.0, vec4(0.0), 0.0); }
 
 vec2 camFwd(Layer L, vec2 p){ return rot(L.cam.z)*(p*L.cam.w)+L.cam.xy; }
 vec2 camInv(Layer L, vec2 y){ return (rot(-L.cam.z)*(y-L.cam.xy))/L.cam.w; }
@@ -89,7 +91,7 @@ Fold foldDisc(Layer L, vec2 y){
   vec2 c=L.p0.yz, walk=L.anim.xy;
   vec2 z=y/R+c;
   float r2=dot(z,z);
-  float rimD=abs(1.0-sqrt(r2));
+  float room=abs(1.0-r2);                        // tiles shrink in step with this, down to nothing on the disc's edge
   if(r2>1.0) z/=r2;                              // outside the disc is the disc turned inside out
   z=cdiv(z-walk, vec2(1.0,0.0)-cmul(vec2(walk.x,-walk.y),z));   // a pan, in hyperbolic space
   vec2 nrm=vec2(-sin(al),cos(al));
@@ -108,7 +110,7 @@ Fold foldDisc(Layer L, vec2 y){
   f.q=z; f.back=(z-c)*R;
   f.edge=min(min(z.y,-dot(z,nrm)), length(z-cc)-HR);
   f.order=clamp(f.edge/L.p1.w,0.0,1.0);
-  f.rimDist=rimD;
+  f.size=(1.0-dot(z,z))/max(room*R,1e-6); f.backSize=f.size*R;
   f.tint=0.82+0.18*mod(par,2.0);
   return f;
 }
@@ -129,6 +131,7 @@ Fold foldSpiral(Layer L, vec2 y){
   vec2 e=cdiv(h,C);                              // back out of the logarithm, so the tile it starts in is left exactly as it was
   Fold f=plainFold();
   f.q=q; f.back=cmul(ref,exp(e.x)*vec2(cos(e.y),sin(e.y)))-Dc*dir;
+  f.size=length(C)/max(length(off),1e-4); f.backSize=length(ref)*exp(e.x)/max(length(off),1e-4);
   f.edge=min(min(q.x,q.y),min(1.0-q.x,1.0-q.y));
   f.order=1.0-2.0*max(abs(q.x-0.5),abs(q.y-0.5));
   f.fade=smoothstep(0.05,0.42,length(off));
@@ -181,7 +184,9 @@ Fold foldBall(Layer L, vec2 y){
   }
   Fold f=plainFold();
   f.q=offBall(v);
-  f.back=offBall(flip*turned(vec4(-L.p1.xyz,L.p1.w),v))*R;
+  vec2 b=offBall(flip*turned(vec4(-L.p1.xyz,L.p1.w),v));
+  f.back=b*R;
+  f.backSize=(1.0+dot(b,b))/(1.0+dot(y,y)/(R*R)); f.size=(1.0+dot(f.q,f.q))/(R*(1.0+dot(y,y)/(R*R)));
   float away=min(dot(v,m1),min(dot(v,m2),dot(v,m3)));
   f.edge=away*0.5*(1.0+dot(f.q,f.q));
   f.order=clamp(away/near,0.0,1.0);
@@ -189,6 +194,8 @@ Fold foldBall(Layer L, vec2 y){
   f.tint=0.7+0.42*smoothstep(0.1,1.0,lit);
   return f;
 }
+
+const float RIM=14.0;                             // how much thinner than the bubbles their rings of light are
 
 // 6. Bubbles: round mirrors inside one round wall, each reflecting all the others, so there are bubbles in every bubble.
 //    They only touch or stand apart, never cross, so the picture never tears. It starts huge, with the screen in the
@@ -220,17 +227,17 @@ Fold foldBubbles(Layer L, vec2 y){
       if(k2<small.y*small.y){ float k=small.y*small.y/max(k2,1e-9); z=c2+d2*k; grown*=k; par+=1.0; continue; }
       break;
     }
-    if(pass==0){ f.back=z*R; f.order=clamp(edge/L.p1.w,0.0,1.0); f.calm=smoothstep(9.0,32.0,grown); }
+    if(pass==0){ f.back=z*R; f.backSize=grown*R; f.order=clamp(edge/L.p1.w,0.0,1.0); f.calm=smoothstep(9.0,32.0,grown); }
   }
   // straight mirrors through the middle, also only for its own material
   float r=length(z), a=r>0.0 ? atan(z.y,z.x) : 0.0;
   a=abs(mod(a+0.5*turn,turn)-0.5*turn);
-  f.q=r*vec2(cos(a),sin(a));
+  f.q=r*vec2(cos(a),sin(a)); f.size=grown;
   f.edge=max(edge,0.0);
   f.fade=1.0-smoothstep(9.0,32.0,grown);
   // every other reflection is brighter, so bubbles stand out from what they float in, and each has a ring of light
   f.tint=mix(0.9, 0.68+0.4*mod(par,2.0), f.fade);
-  f.rimDist=f.fade>0.0 ? f.edge*14.0/max(f.fade*f.fade,1e-3) : 1e3;
+  f.rimDist=f.fade>0.0 ? f.edge*RIM/max(f.fade*f.fade,1e-3) : 1e3;
   return f;
 }
 

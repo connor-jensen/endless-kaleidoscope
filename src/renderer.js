@@ -72,7 +72,7 @@ export async function createRenderer(canvas) {
     res: at('uRes'), time: at('uTime'), arrival: at('uArrival'), morph: at('uMorph'), band: at('uBand'), calm: at('uCalm'),
     palette: at('uPal'),
     layers: [0, 1].map((i) => fields(`uLayer[${i}]`, ['family', 'recipe', 'p0', 'p1', 'cam', 'mat', 'anim', 'knobs', 'lines'])),
-    styles: [0, 1].map((i) => fields(`uStyle[${i}]`, ['stops', 'soft', 'accent', 'pivot', 'spread'])),
+    styles: [0, 1].map((i) => fields(`uStyle[${i}]`, ['stops', 'soft', 'accent', 'pivot', 'spread', 'average', 'averageAccent'])),
   };
 
   // ---------- drawing size ----------
@@ -127,6 +127,8 @@ export async function createRenderer(canvas) {
       gl.uniform4fv(s.accent, style.accent);
       gl.uniform1f(s.pivot, style.pivot);
       gl.uniform1f(s.spread, style.spread);
+      gl.uniform4fv(s.average, style.average.slice(0, 4));
+      gl.uniform1f(s.averageAccent, style.average[4]);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

@@ -102,7 +102,7 @@ lines say how to run it. Run it after changing a layout or the pacing.
 
 The rest follows the same rule:
 
-- **Lines** (mirror lines, frost, seams, the disc's rim) are never mixed. Each scene draws its own at a width in
+- **Lines** (mirror lines, frost, seams, the rings round bubbles) are never mixed. Each scene draws its own at a width in
   proportion to how much of the pixel is its, so lines leave by thinning and arrive by thickening.
 - **Colours** travel round the hue wheel from one palette to the next, so a pixel half-way there is a vivid
   in-between hue and not grey.
@@ -110,6 +110,9 @@ The rest follows the same rule:
   so they cannot travel in from outside. Instead the change into it is a change out of it run backwards: the fractal
   waits underneath, whole and still, while the scene before it draws back to its own mirror lines and those travel
   away. How many folds it has, and so how many dots, is fixed for each appearance (`FRACTAL_LEVELS` in `scenes.js`).
+- **The disc's edge** is drawn as far as pixels allow. Its tiles shrink to nothing there, so near it each pixel looks at
+  up to 36 points instead of one (`FINEST` in `main.glsl`). The thin line that is left takes the texture's own average
+  colour (`average` in `materials.js`), so it hardly shows. A new texture needs that colour measured.
 - **The morph spreads as a narrow wave** that enters along the arriving scene's mirror lines and closes in on the
   middle of each cell, so the last of the old pattern is a window in every cell. It waits until the new mirrors
   are on screen, because it has nothing to follow before then.

@@ -10,7 +10,8 @@ void paletteAt(float w, out vec3 P[5]){
 }
 
 Style mixStyle(Style a, Style b, float w){
-  return Style(mix(a.stops,b.stops,w), mix(a.soft,b.soft,w), mix(a.accent,b.accent,w), mix(a.pivot,b.pivot,w), mix(a.spread,b.spread,w));
+  return Style(mix(a.stops,b.stops,w), mix(a.soft,b.soft,w), mix(a.accent,b.accent,w), mix(a.pivot,b.pivot,w), mix(a.spread,b.spread,w),
+               mix(a.average,b.average,w), mix(a.averageAccent,b.averageAccent,w));
 }
 
 // A pixel that is w of the way from scene a to scene b. This is the morph: the two scenes' numbers are mixed
@@ -28,6 +29,7 @@ Fields mixFields(Fields a, Style sa, Fields b, Style sb, float w){
   F.light=mix(a.light,b.light,w);
   F.glow=mix(a.glow,b.glow,w);
   F.wash=mix(a.wash,b.wash,w);
+  F.blend=mix(a.blend,b.blend,w);
   F.sink=mix(a.sink,b.sink,w);
   F.bright=over(a.bright,b.bright);   // lines were already thinned by each scene's presence
   F.dark=over(a.dark,b.dark);
@@ -44,7 +46,9 @@ vec3 shade(Fields F, Style st, vec3 P[5]){
   col=mix(col, P[4], accent*(1.0-st.accent.w));            // an ungated one paints over everything
   col*=F.light;
   col+=P[3]*F.glow;
-  col=mix(col, 0.5*(P[1]+P[2]), F.wash);
+  vec4 a=st.average;
+  vec3 average=sqrt(a.x*P[0]*P[0]+a.y*P[1]*P[1]+a.z*P[2]*P[2]+a.w*P[3]*P[3]+st.averageAccent*P[4]*P[4]);   // in squares, as light adds up
+  col=mix(col, mix(0.5*(P[1]+P[2]),average,F.blend), F.wash);
   col=mix(col, P[3], F.bright);
   col=mix(col, P[0]*0.8, F.dark);
   col=mix(col, P[0], F.sink);

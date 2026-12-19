@@ -49,7 +49,7 @@ function write(out, width, height) {
     slot([l.family, l.recipe]);
     slot(l.p0); slot(l.p1); slot(l.cam); slot(l.mat); slot(l.anim); slot(l.knobs); slot(l.lines);
   }
-  for (const s of f.styles) { slot(s.stops); slot(s.soft); slot(s.accent); slot([s.pivot, s.spread]); }
+  for (const s of f.styles) { slot(s.stops); slot(s.soft); slot(s.accent); slot([s.pivot, s.spread, s.average[4]]); slot(s.average); }
   for (let i = 0; i < f.palette.length; i += 3) slot([f.palette[i], f.palette[i + 1], f.palette[i + 2]]);
 }
 

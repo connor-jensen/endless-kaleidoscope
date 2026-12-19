@@ -4,8 +4,8 @@ import Foundation
 import JavaScriptCore
 
 final class Director {
-    /// How many floats director.js packs for one frame: 46 slots of four.
-    static let floats = 46 * 4
+    /// How many floats director.js packs for one frame: 48 slots of four.
+    static let floats = 48 * 4
 
     /// The packed frame. The script writes straight into this memory, so nothing is converted or copied.
     let frame = UnsafeMutablePointer<Float>.allocate(capacity: Director.floats)

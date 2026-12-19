@@ -18,17 +18,20 @@ export const RECIPE = {
  *              gate 0 paints it over everything; gate 1 only tints what the tone has already lit.
  * pivot:       the texture's typical tone. Contrast is restored around it while two textures are mixed.
  * spread:      1 for a texture, 0 for the void, which has no contrast to restore.
+ * average:     the colour the texture comes to when it is too small to make out: how much there is of each palette colour,
+ *              dark base, deep, mid, bright, accent. Measured from the texture itself, as shares of light (colours squared), a little
+ *              darkened for the shading of the disc's tiles. The disc's edge settles to it.
  */
 const STYLES = {
-  [RECIPE.RIBBONS]:  { stops: [0.15, 0.50, 1.40],  soft: [0.15, 0.30, 0.50],   accent: [0.38, 0.60, 1.00, 1], pivot: 0.40, spread: 1 },
-  [RECIPE.CRYSTALS]: { stops: [-0.10, 0.375, 0.75], soft: [0.10, 0.225, 0.20],  accent: [0.78, 1.00, 0.45, 0], pivot: 0.60, spread: 1 },
-  [RECIPE.STRATA]:   { stops: [0.165, 0.50, 0.83], soft: [0.10, 0.10, 0.10],   accent: [0.00, 1.00, 1.00, 0], pivot: 0.50, spread: 1 },
-  [RECIPE.FOLIAGE]:  { stops: [0.35, 0.565, 0.77], soft: [0.15, 0.115, 0.11],  accent: [0.70, 0.82, 0.85, 0], pivot: 0.50, spread: 1 },
-  [RECIPE.POLYPS]:   { stops: [0.20, 0.45, 0.85],  soft: [0.20, 0.10, 0.10],   accent: [0.00, 1.00, 1.00, 0], pivot: 0.45, spread: 1 },
-  [RECIPE.SILK]:     { stops: [0.15, 0.44, 0.95],  soft: [0.17, 0.26, 0.30],   accent: [0.00, 1.00, 0.78, 0], pivot: 0.45, spread: 1 },
-  [RECIPE.LABYRINTH]: { stops: [0.209, 0.495, 0.871], soft: [0.065, 0.065, 0.065], accent: [0.48, 0.52, 1.00, 1], pivot: 0.50, spread: 1 },
-  [RECIPE.FEATHERS]: { stops: [0.22, 0.48, 0.85],  soft: [0.16, 0.14, 0.12],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.45, spread: 1 },
-  [RECIPE.FILIGREE]: { stops: [0.30, 0.70, 1.00],  soft: [0.25, 0.20, 0.15],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.25, spread: 1 },
+  [RECIPE.RIBBONS]:  { stops: [0.15, 0.50, 1.40],  soft: [0.15, 0.30, 0.50],   accent: [0.38, 0.60, 1.00, 1], pivot: 0.40, spread: 1, average: [0.25, 0.27, 0.24, 0.05, 0.1] },
+  [RECIPE.CRYSTALS]: { stops: [-0.10, 0.375, 0.75], soft: [0.10, 0.225, 0.20],  accent: [0.78, 1.00, 0.45, 0], pivot: 0.60, spread: 1, average: [0, 0.1, 0.51, 0.15, 0.05] },
+  [RECIPE.STRATA]:   { stops: [0.165, 0.50, 0.83], soft: [0.10, 0.10, 0.10],   accent: [0.00, 1.00, 1.00, 0], pivot: 0.50, spread: 1, average: [0.35, 0.21, 0.1, 0.06, 0.13] },
+  [RECIPE.FOLIAGE]:  { stops: [0.35, 0.565, 0.77], soft: [0.15, 0.115, 0.11],  accent: [0.70, 0.82, 0.85, 0], pivot: 0.50, spread: 1, average: [0.23, 0.45, 0.21, 0.01, 0.02] },
+  [RECIPE.POLYPS]:   { stops: [0.20, 0.45, 0.85],  soft: [0.20, 0.10, 0.10],   accent: [0.00, 1.00, 1.00, 0], pivot: 0.45, spread: 1, average: [0.05, 0.15, 0.14, 0.07, 0.14] },
+  [RECIPE.SILK]:     { stops: [0.15, 0.44, 0.95],  soft: [0.17, 0.26, 0.30],   accent: [0.00, 1.00, 0.78, 0], pivot: 0.45, spread: 1, average: [0.01, 0.12, 0.4, 0.15, 0.06] },
+  [RECIPE.LABYRINTH]: { stops: [0.209, 0.495, 0.871], soft: [0.065, 0.065, 0.065], accent: [0.48, 0.52, 1.00, 1], pivot: 0.50, spread: 1, average: [0.14, 0.15, 0.15, 0.14, 0.15] },
+  [RECIPE.FEATHERS]: { stops: [0.22, 0.48, 0.85],  soft: [0.16, 0.14, 0.12],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.45, spread: 1, average: [0.06, 0.11, 0.27, 0.01, 0.05] },
+  [RECIPE.FILIGREE]: { stops: [0.30, 0.70, 1.00],  soft: [0.25, 0.20, 0.15],   accent: [0.15, 0.85, 1.00, 0], pivot: 0.25, spread: 1, average: [0.65, 0.15, 0, 0.1, 0] },
 };
 
 /**

@@ -13,14 +13,15 @@ struct Fields {
   float accent;   // how strongly this spot calls for the accent colour (thresholded later, by the style)
   float light;    // shading: multiplies the colour, 1 is neutral
   float glow;     // highlights: adds the bright colour
-  float wash;     // 1 where detail is finer than a pixel and should settle to its average
+  float wash;     // 1 where detail is finer than a pixel and should settle to one colour
+  float blend;    // which colour: 0 a plain mix of deep and mid, 1 the texture's true average, which hides the disc's edge
   float sink;     // 1 where the picture should sink to the base colour
   float bright;   // bright lines: frost on cell borders, bright mirror lines
   float dark;     // dark lines: seams between bands, veins along mirrors
-  float rim;      // the ring of light on the disc's boundary, which lies over everything
+  float rim;      // rings of light round bubbles, which lie over everything
 };
 
-Fields emptyFields(){ return Fields(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
+Fields emptyFields(){ return Fields(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
 
 // Lays one line layer over another.
 float over(float a, float b){ return 1.0-(1.0-a)*(1.0-b); }
@@ -56,11 +57,11 @@ void crystals(vec2 s, float pm, float presence, inout Fields F){
 // 2. Strata: bands of flat colour, cut by dark seams. The bands cycle deep, mid, bright, accent, base, half accent.
 float bandTone(float h){ return h<0.5 ? 0.33 : h<1.5 ? 0.66 : h<2.5 ? 1.0 : h<3.5 ? 0.66 : h<4.5 ? 0.0 : 0.66; }
 float bandAccent(float h){ return h<2.5 ? 0.0 : h<3.5 ? 1.0 : h<4.5 ? 0.0 : 0.5; }
-void strata(vec2 s, vec4 knobs, float presence, inout Fields F){
-  float w=fbm(s*0.9);
-  float v=fbm(vec2(s.x*0.7,s.y*2.1)+w*2.3);
-  float bands=v*knobs.x;
-  float bw=min(fwidth(bands),4.0);               // one pixel, measured in bands
+void strata(vec2 s, float pm, vec4 knobs, float presence, inout Fields F){
+  vec3 w=fbmSlope(s*0.9), v=fbmSlope(vec2(s.x*0.7,s.y*2.1)+w.x*2.3);
+  float bands=v.x*knobs.x;
+  vec2 slope=knobs.x*(v.yz*vec2(0.7,2.1)+(v.y+v.z)*2.3*0.9*w.yz);
+  float bw=min(1.18*pm*length(slope),4.0);       // one pixel, measured in bands
   float fb=fract(bands);
   float h=mod(floor(bands),6.0);
   float d=min(fb,1.0-fb);                        // distance to the nearest seam
@@ -397,8 +398,9 @@ void filigree(Layer L, Fold f, vec2 s, float pq, float presence, inout Fields F)
 }
 
 // One scene's fields at a folded point: its material, then its mirror lines laid on top.
+// px is the size of a pixel where the point was before it was folded. Every edge is blended over at least that much.
 // presence is how much of this pixel belongs to this scene, 0 to 1.
-Fields fields(Layer L, Style st, Fold f, float rad, float presence){
+Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   Fields F=emptyFields();
   if(isVoid(L)){
     // The void: a tone just under the bottom of the ramp, so it is the base colour whatever style it borrowed.
@@ -407,12 +409,12 @@ Fields fields(Layer L, Style st, Fold f, float rad, float presence){
     return F;
   }
 
-  float pq=pixelSize(f.q);
+  float pq=min(px*f.size,1.0);
   float pm=pq*L.mat.w;
   vec2 s=rot(L.mat.z)*(f.q*L.mat.w)+L.mat.xy;     // the material's own pan, zoom and rotation, inside the mirrors
   if(L.recipe<0.5) ribbons(s,rad,L.knobs,F);
   else if(L.recipe<1.5) crystals(s,pm,presence,F);
-  else if(L.recipe<2.5) strata(s,L.knobs,presence,F);
+  else if(L.recipe<2.5) strata(s,pm,L.knobs,presence,F);
   else if(L.recipe<3.5) foliage(s,F);
   else if(L.recipe<4.5) polyps(s,pm,F);
   else if(L.recipe<6.5) silk(s,-(rot(L.mat.z)*(f.q*L.mat.w)),pm,F);
@@ -427,10 +429,12 @@ Fields fields(Layer L, Style st, Fold f, float rad, float presence){
   // mirror lines, drawn over the material
   float vein=smoothstep(0.0, max(2.0*L.lines.z,2.0*pq), f.edge);
   if(L.recipe>5.5 && L.recipe<7.5) vein=1.0;       // silk and labyrinths run on across a mirror, so no line is drawn there
+  float lined=1.0;
+  if(isDisc(L)){ F.blend=1.0; lined=1.0-F.wash; }  // where the disc's tiles are too small to see, so are its lines
   F.light*=mix(0.91, f.tint, vein);
-  F.bright=over(F.bright, line(f.edge-0.5*pq, L.lines.z, 1.5*pq, presence)*L.lines.x);
-  F.dark=over(F.dark, line(f.edge, 2.0*L.lines.z, 2.0*pq, presence)*L.lines.y);
-  F.rim=line(f.rimDist, 0.16, 1.5*fwidth(f.rimDist), presence)*0.9*L.lines.w*min(1.0,2.0*presence);   // (it is wide, so where little of its scene is left it dims too, or it would leave slivers)
+  F.bright=over(F.bright, line(f.edge-0.5*pq, L.lines.z, 1.5*pq, presence)*L.lines.x*lined);
+  F.dark=over(F.dark, line(f.edge, 2.0*L.lines.z, 2.0*pq, presence)*L.lines.y*lined);
+  if(f.rimDist<999.0) F.rim=line(f.rimDist, 0.16, 1.5*RIM*pq/max(f.fade*f.fade,1e-3), presence)*0.9*L.lines.w*min(1.0,2.0*presence);   // (it is wide, so where little of its scene is left it dims too, or it would leave slivers)
 
   if(isBubbles(L)) F.wash=max(F.wash,1.0-f.fade);   // its tiles are everywhere: were they to sink, the picture would be full of dark specks
   else F.sink=1.0-f.fade;
