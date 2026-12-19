@@ -11,8 +11,8 @@ const VERTEX = '#version 300 es\nin vec2 a;\nvoid main(){ gl_Position = vec4(a, 
 /** Whether this is a phone. Its screen is small and held close, with pixels far too fine to see. */
 const PHONE = Math.min(screen.width, screen.height) < 600 && devicePixelRatio > 1.5;
 
-/** Drawing sizes, as a share of CSS pixels, tried from sharpest to cheapest. A phone has few CSS pixels, so it needs more to each, and can afford them. */
-const SCALES = PHONE ? [2, 1.7, 1.4, 1.2, 1, 0.8] : [1.5, 1.25, 1, 0.8, 0.65, 0.5];
+/** Drawing sizes, as shares of the screen's own resolution, sharpest first. See pace.js for when each is used. */
+const SHARES = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35];
 
 /** How many builds of the shader to keep: the scenes around the one on screen need about nine. */
 const BUILDS_KEPT = 24;
@@ -171,10 +171,10 @@ export async function createRenderer(canvas, opening) {
   }
 
   // ---------- drawing size ----------
-  const pace = createPace(SCALES.length, resize);
+  const pace = createPace(SHARES, resize);
 
   function resize() {
-    const scale = Math.min(devicePixelRatio || 1, SCALES[pace.size]);
+    const density = devicePixelRatio || 1, scale = Math.max(pace.share * density, Math.min(density, 0.5));
     const w = Math.max(2, Math.round(canvas.clientWidth * scale)), h = Math.max(2, Math.round(canvas.clientHeight * scale));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;

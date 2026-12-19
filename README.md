@@ -194,10 +194,10 @@ src/
   seeds.js            the sunflower: where its seeds are, and the piece of it a scene starts in
   motion.js           each live scene's drifting camera and material
   frame.js            turns a position in the journey into the shader's inputs
-  renderer.js         WebGL: builds each moment's shader ahead of time, draws, adapts the drawing size to the frame rate
+  renderer.js         WebGL: builds each moment's shader ahead of time, draws
   labyrinth.js        grows the labyrinth texture's channels, once, when the page opens
   scroll.js           endless scrolling
-  pace.js             decides how large to draw, and tells a slow GPU from a browser that hands out few frames
+  pace.js             decides how large to draw and how often: full size first, then 60 to 30 frames a second, then fewer pixels
   shaders/
     common.glsl       inputs, noise, helpers
     folds.glsl        the thirty-one layouts
