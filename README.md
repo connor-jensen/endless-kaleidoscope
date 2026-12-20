@@ -107,8 +107,14 @@ Two things happen, and neither is a fade.
 screen, a room too large to see the walls of) and travel in. While they do, they reflect the whole of the scene
 before them, mirrors and all, so the geometry is two folds deep and never tears.
 
-Half the changes run the other way: the old scene's mirrors travel out and uncover the new scene, whole and still
+Other changes run the opposite way: the old scene's mirrors travel out and uncover the new scene, whole and still
 beneath them. `opensOut` in `scenes.js` decides which.
+
+**No change is like the one before it.** Layouts are sorted by how their mirrors travel (`TRAVELS` in `scenes.js`): a burst of
+mirrors from one side, a point from one side, walls from all round, round mirrors, or rows. The same kind never comes twice
+running, and hardly ever with only one change between, nor do two in a row come from one side. Nor does a scene leave the way it
+came: mirrors travel either in or out, not both, except in one room in about every nine scenes, whose walls close in from all round
+one way and like curtains, a pair at a time, the other. `turnOf` in `scenes.js` says why that one is needed. A new layout has to be added to `TRAVELS`.
 
 **The pattern morphs.** Both scenes' textures are measured, and their *numbers* are mixed before `shade` runs.
 Because the mixing comes before the colouring, there is only ever one picture, with one set of edges, and those

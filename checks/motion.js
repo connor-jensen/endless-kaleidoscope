@@ -19,6 +19,9 @@ const W = 72, H = 48, VIEW_X = 1.78, VIEW_Y = 1.2, STEP = 2.5e-4, TICK = 0.025, 
 // (TICK is short because a point that passes from one pane of a rose window to the next lands elsewhere in the picture. Over a longer step more of them do, and it reads as speed.)
 const LAYOUTS = Object.keys(FAMILY).map((name) => name.toLowerCase());
 
+// One build that can draw any layout: -1 leaves the choice open. See main.glsl.
+const OPEN = ['STAGE', 'FAMILY_A', 'RECIPE_A', 'FAMILY_B', 'RECIPE_B'].map((name) => `#define ${name} -1`).join('\n');
+
 const MAIN = `
 uniform vec2 uGrid, uSpan, uShift;
 uniform float uOver;
@@ -43,7 +46,7 @@ async function build() {
   const [common, folds] = await Promise.all(['common', 'folds'].map((n) => fetch(new URL(`../src/shaders/${n}.glsl`, import.meta.url)).then((r) => r.text())));
   const program = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, '#version 300 es\nin vec2 a;\nvoid main(){ gl_Position=vec4(a,0.0,1.0); }'],
-                             [gl.FRAGMENT_SHADER, `#version 300 es\n${common}\n${folds}\n${MAIN}`]]) {
+                             [gl.FRAGMENT_SHADER, `#version 300 es\n${OPEN}\n${common}\n${folds}\n${MAIN}`]]) {
     const s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
@@ -77,13 +80,14 @@ async function build() {
 }
 
 /**
- * @param {{from?: number, to?: number, every?: number}} options which scenes, and how far apart the moments checked are;
+ * @param {{from?: number, to?: number, scenes?: number[], every?: number}} options which scenes, from one to another or a list of them, and
+ *   how far apart the moments checked are;
  *   `trace` is called with (position, speed, stretch) at every moment, to see when something happens
  * @returns one row per scene: the worst share of the screen over each limit, and when (as a ?journey= position)
  */
-export async function check({ from = 0, to = 40, every = 0.02, trace = null } = {}) {
+export async function check({ from = 0, to = 40, scenes = Array.from({ length: to - from }, (_, i) => from + i), every = 0.02, trace = null } = {}) {
   const sample = await build(), rows = [];
-  for (let n = from; n < to; n++) {
+  for (const n of scenes) {
     const row = { change: `${n} ${LAYOUTS[scene(n).fam]} > ${LAYOUTS[scene(n + 1).fam]}`, fast: 0, fastAt: 0, speed: 0, stretched: 0, stretchedAt: 0, stretch: 0 };
     let next = n + every / 2;
     const ticks = SCENE_SECONDS / TICK;

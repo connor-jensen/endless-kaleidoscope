@@ -15,8 +15,8 @@ export const FAMILY = { WEDGE: 0, ROOM: 1, DISC: 2, SPIRAL: 3, FRACTAL: 4, SPHER
   SUNFLOWER: 25, ROSETTE: 26, SNOWFLAKE: 27, BLOCKS: 28, ROSE: 29, SWELL: 30 };
 
 // ---------- the rules that keep neighbouring scenes different ----------
-// Layout, hue and brightness are chained from one scene to the next: never the same layout twice running,
-// always a clear jump in hue, never the same brightness twice running.
+// Hue and brightness are chained from one scene to the next: always a clear jump in hue, never the same brightness twice
+// running. Layouts are chosen so that neither neighbouring scenes nor the changes between them are alike.
 /** The layouts that take turns. The fractal is dealt out separately, below. */
 const TURNS = Object.values(FAMILY).filter((fam) => fam !== FAMILY.FRACTAL);
 /** Layouts that look alike, and so never come next to each other. */
@@ -32,9 +32,8 @@ const KIN = [
   [FAMILY.GASKET, FAMILY.BUBBLES, FAMILY.COAST, FAMILY.PORTHOLES, FAMILY.LAGOONS, FAMILY.DISC, FAMILY.COIL, FAMILY.QUILT],
 ];
 const clash = (a, b) => a === b || KIN.some((kin) => kin.includes(a) && kin.includes(b));
-/** The layouts that may come next to this one, as places in TURNS. */
-const besides = (turn) => TURNS.map((_, i) => i).filter((i) => !clash(TURNS[i], TURNS[turn]));
-const chain = new Map([[0, { turn: 0, hue: 165, key: 0 }]]);
+
+const chain = new Map([[0, { hue: 165, key: 0 }]]);
 const hueStep = (n) => (70 + rnd(n, 2) * 110) * (rnd(n, 4) < 0.5 ? -1 : 1);
 
 function link(n) {
@@ -42,26 +41,109 @@ function link(n) {
   if (c) return c;
   if (n > 0) {
     const p = link(n - 1);
-    c = {
-      turn: pick(besides(p.turn), rnd(n, 1)),
-      hue: (p.hue + hueStep(n) + 720) % 360,
-      key: (p.key + 1 + Math.floor(rnd(n, 3) * 2)) % 3,
-    };
+    c = { hue: (p.hue + hueStep(n) + 720) % 360, key: (p.key + 1 + Math.floor(rnd(n, 3) * 2)) % 3 };
   } else {
     const q = link(n + 1);
-    c = {
-      turn: pick(besides(q.turn), rnd(n + 1, 1)),
-      hue: (q.hue - hueStep(n + 1) + 720) % 360,
-      key: (q.key - 1 - Math.floor(rnd(n + 1, 3) * 2) + 6) % 3,
-    };
+    c = { hue: (q.hue - hueStep(n + 1) + 720) % 360, key: (q.key - 1 - Math.floor(rnd(n + 1, 3) * 2) + 6) % 3 };
   }
   chain.set(n, c);
   return c;
 }
 
-// The fractal is a rarer guest: about one scene in six, and never close to another.
-const fractalRoll = (n) => rnd(n, 50) < 0.16;
-const isFractal = (n) => family(n) === FAMILY.FRACTAL;
+/**
+ * Which way changes go. A change either has the next scene's mirrors close in, or this scene's own open out and uncover the
+ * next. A scene that closed in and then opened out would show the same change twice, the second time backwards. So now and
+ * then there is a still scene, whose mirrors never travel: it is uncovered, and then covered up again. After it changes all
+ * close in, until a scene somewhere before the next still one, and from there they all open out. Only that one scene does
+ * both. It is always a room with four walls, which can come one way and go another: see `curtains` below.
+ */
+const STRIDE = 9;                                           // one still scene in every nine, 4 to 14 apart
+const stillIn = (stretch) => stretch * STRIDE + 1 + Math.floor(rnd(stretch, 50) * (STRIDE - 3));
+const stillAt = (n) => stillIn(Math.floor(n / STRIDE)) === n;
+/** Most still scenes are fractals, whose mirrors cross in the middle of the screen and cannot travel. */
+const fractalAt = (n) => stillAt(n) && rnd(n, 54) < 0.9;
+
+/** The scene where changes turn round, in the stretch between still scenes that n is in, or that starts at n. Never next to a still one. */
+function turnOf(n) {
+  const own = Math.floor(n / STRIDE), stretch = stillIn(own) <= n ? own : own - 1;
+  const from = stillIn(stretch) + 2, to = stillIn(stretch + 1) - 2;
+  const turn = from + Math.floor(rnd(stretch, 51) * (to - from + 1));
+  return turn !== 0 ? turn : from < 0 ? -1 : 1;             // scene 0 is always a wedge
+}
+const turnsHere = (n) => turnOf(n) === n;
+
+/**
+ * How a layout's mirrors travel, which is what a change looks like. STAR: a burst of straight mirrors sweeps in from one side.
+ * EYE: so does a point that everything winds or crowds round. WALLS: straight ones close in from all round. RINGS: round ones do.
+ * ROWS: pairs or rows of points draw together.
+ */
+export const TRAVEL = { STAR: 0, EYE: 1, WALLS: 2, RINGS: 3, ROWS: 4 };
+const TRAVELS = [
+  [FAMILY.WEDGE, FAMILY.ORIGAMI, FAMILY.PENROSE, FAMILY.TWELVEFOLD, FAMILY.ROSE],
+  [FAMILY.SPIRAL, FAMILY.COIL, FAMILY.INSIDEOUT, FAMILY.ROSETTE],
+  [FAMILY.ROOM, FAMILY.INTERLOCK, FAMILY.LIMIT, FAMILY.VORTEX, FAMILY.BLOCKS, FAMILY.SWELL, FAMILY.TRACERY, FAMILY.SUNFLOWER],
+  [FAMILY.DISC, FAMILY.SPHERE, FAMILY.BUBBLES, FAMILY.GASKET, FAMILY.COAST, FAMILY.PORTHOLES, FAMILY.LAGOONS, FAMILY.QUILT],
+  [FAMILY.BAND, FAMILY.TWINS, FAMILY.EYEROWS],
+];
+/** The same for a layout in scene n: moons and snowflakes come in a wedge or in a room. */
+export function travelOf(n, fam) {
+  const kind = fam === FAMILY.MOONS ? moonsOf(n) : fam === FAMILY.SNOWFLAKE ? pick(SNOWFLAKES, rnd(n, 10)) : null;
+  return kind ? (kind.count ? TRAVEL.STAR : TRAVEL.WALLS) : TRAVELS.findIndex((travel) => travel.includes(fam));
+}
+const sideways = (travel) => travel === TRAVEL.STAR || travel === TRAVEL.EYE;
+
+/** How many scenes a layout stays away for, and how many changes a way of travelling does. */
+const LAYOUT_RESTS = 6, TRAVEL_RESTS = 2;
+
+/**
+ * How readily a scene takes each layout, against 1 for the rest, so that all are seen about equally often. Rooms and moons also
+ * have every place where the changes turn round, which leaves fewer for the others with walls; and there are few with rows.
+ */
+const LAYOUT_ODDS = {
+  [FAMILY.ROOM]: 0.5, [FAMILY.MOONS]: 0.5, [FAMILY.BAND]: 0.6, [FAMILY.TWINS]: 0.7, [FAMILY.EYEROWS]: 0.7,
+  [FAMILY.INTERLOCK]: 2, [FAMILY.LIMIT]: 2.5, [FAMILY.VORTEX]: 2.5, [FAMILY.BLOCKS]: 2, [FAMILY.SWELL]: 2.5, [FAMILY.TRACERY]: 2, [FAMILY.SUNFLOWER]: 2,
+};
+
+/** Up to `count` scenes whose mirrors travel, from n on in steps of `way`, nearest first, and not past scene 0 coming from above. */
+function movers(n, way, count) {
+  const list = [];
+  for (let i = n + way; list.length < count && (n < 0 || i >= 0); i += way) if (!stillAt(i)) list.push(i);
+  return list;
+}
+
+// Every scene but a still one has its mirrors travel once, or twice where the changes turn round, and in the order of the scenes.
+// So changes differ as long as the scenes on either side of this one do, leaving still ones out.
+const layouts = new Map();
+function layoutOf(n) {
+  let fam = layouts.get(n);
+  if (fam === undefined) layouts.set(n, fam = chooseLayout(n));
+  return fam;
+}
+
+function chooseLayout(n) {
+  if (n === 0) return FAMILY.WEDGE;                         // the opening scene
+  if (fractalAt(n)) return FAMILY.FRACTAL;
+  if (turnsHere(n)) return rnd(n, 52) < 0.5 ? FAMILY.ROOM : FAMILY.MOONS;
+
+  const back = n > 0 ? -1 : 1;                              // scenes are chained outwards from scene 0
+  // Of the scenes still to come, only those where the changes turn round are known.
+  const recent = Array.from({ length: LAYOUT_RESTS }, (_, i) => n + back * (i + 1)).filter((i) => n < 0 || i >= 0).map(layoutOf);
+  const beside = [layoutOf(n + back), ...(turnsHere(n - back) ? [layoutOf(n - back)] : [])];
+  const travels = (way) => (stillAt(n) ? [] : movers(n, way, TRAVEL_RESTS).map((i) => (way === back || turnsHere(i) ? travelOf(i, layoutOf(i)) : null)));
+  const around = [travels(back), travels(-back)];
+
+  const fresh = (travel, changes) => around.every((list) => !list.slice(0, changes).includes(travel)
+    && !(sideways(travel) && list.length && sideways(list[0])));       // nor two in a row from one side, whatever they are
+  // In a tight spot, a layout that was seen a little sooner will do, and then a way of travelling that was. But never the same one twice running.
+  for (let changes = TRAVEL_RESTS; changes > 0; changes--) {
+    const fits = TURNS.filter((turn) => !beside.some((other) => clash(turn, other)) && fresh(travelOf(n, turn), changes));
+    for (let rests = LAYOUT_RESTS; rests > 0; rests--) {
+      const choice = fits.filter((turn) => !recent.slice(0, rests).includes(turn));
+      if (choice.length) return pickByOdds(choice, LAYOUT_ODDS, rnd(n, 1));
+    }
+  }
+  throw new Error(`no layout fits scene ${n}`);
+}
 
 // For trying things out: a layout, texture or both that every odd-numbered scene is given. See main.js.
 let pinned = {};
@@ -69,23 +151,23 @@ export function pin(choice) { pinned = choice; scenes.clear(); textures.clear();
 const isPinned = (n) => Math.abs(n % 2) === 1;
 
 function family(n) {
-  const turn = link(n).turn;
-  if (pinned.layout === undefined) return n !== 0 && fractalRoll(n) && !fractalRoll(n - 1) && !fractalRoll(n - 2) ? FAMILY.FRACTAL : TURNS[turn];
+  const fam = layoutOf(n);
+  if (pinned.layout === undefined) return fam;
   if (isPinned(n)) return pinned.layout;
-  return TURNS[turn] === pinned.layout ? TURNS[(turn + 1) % TURNS.length] : TURNS[turn];
+  return fam === pinned.layout || fam === FAMILY.FRACTAL ? pick(TURNS.filter((turn) => turn !== pinned.layout), rnd(n, 1)) : fam;
 }
+const isFractal = (n) => family(n) === FAMILY.FRACTAL;
 
 /**
  * Which way the change out of scene n goes. False: the next scene's mirrors close in over this one. True: this scene's
- * mirrors open out and uncover the next, which is the same change run backwards. Of every two changes one goes each
- * way, in either order, so neither direction runs on. The fractal has no choice: its mirrors cross in the middle of the
- * screen and cannot travel, so it is always the one underneath.
+ * mirrors open out and uncover the next, which is the same change run backwards. The fractal has no choice: it is
+ * always the one underneath.
  */
 export function opensOut(n) {
   if (isFractal(n + 1)) return true;
   if (isFractal(n)) return false;
-  const pair = Math.floor(n / 2), first = rnd(pair, 51) < 0.5;
-  return n - pair * 2 === 0 ? first : !first;
+  if (pinned.layout !== undefined) return rnd(n, 51) < 0.5;       // to see it come and go
+  return n >= turnOf(n);
 }
 
 // Textures that suit each brightness, dark, medium and light: ribbons, foliage and filigree need a dark ground, crystals a light one.
@@ -243,6 +325,9 @@ const MOONS = [
   { count: 4, moon: 6, out: 0.7, moonlet: 5, out2: 0.28 }, { count: 7, moon: 4, out: 0.75 },
   { moon: 7, four: true, size: 1.05 }, { moon: 5, four: false, size: 1.0 }, { moon: 10, four: false, size: 1.2 }, { moon: 8, four: true, size: 1.15 }, { moon: 9, four: true, size: 1.2 },
 ];
+
+/** The moons in scene n. Where the changes turn round they have to be in a room with four walls. */
+const moonsOf = (n) => pick(turnsHere(n) ? MOONS.filter((moons) => moons.four) : MOONS, rnd(n, 10));
 
 /** Ways to fold paper: the wedge it starts from, then how many creases, how far out the first is, the angle between two, and how much nearer each one is than the last. */
 const ORIGAMI = [[6, 5, 0.55, 1.05, 0.62], [5, 7, 0.5, 2.1, 0.75], [8, 4, 0.6, 0.79, 0.5], [3, 8, 0.6, 1.26, 0.7], [4, 6, 0.45, 1.57, 0.6], [7, 5, 0.5, 1.4, 0.7]];
@@ -452,6 +537,12 @@ function knobsOf(n, texture, fam, key, look) {
 const scenes = new Map();
 
 /**
+ * Four walls can close in from all round, or like curtains, one pair and then the other. A room does one of them on its way in
+ * and the other on its way out, so that where the changes turn round, it does not go as it came.
+ */
+const curtainsOf = (n) => (rnd(n, 53) < 0.5 ? 'in' : 'out');
+
+/**
  * Everything fixed about scene n: its mirror layout and that layout's dimensions, its texture and colours,
  * and the rates of its slow motions. What changes over time lives in motion.js.
  */
@@ -476,11 +567,13 @@ export function scene(n) {
     cell = 1.6;
   } else if (fam === FAMILY.ROOM) {
     const piece = between(0.3, 0.55, rnd(n, 10));           // rough size of the smallest piece between mirrors
-    sc.four = rnd(n, 12) < 0.5;                             // four walls, or three
-    sc.across = rnd(n, 11) < 0.65;                          // mirrors across each cell too, for rounder patterns
-    // Half of those with four are narrower one way. Filigree's circles need a square.
-    sc.narrow = sc.four && texture !== RECIPE.FILIGREE && rnd(n, 14) < 0.5 ? between(0.42, 0.8, rnd(n, 16)) : 1;
+    const turning = turnsHere(n), square = texture === RECIPE.FILIGREE;       // filigree's circles need a square
+    sc.four = turning || rnd(n, 12) < 0.5;                  // four walls, or three
+    sc.across = rnd(n, 11) < 0.65 && !(turning && square);  // mirrors across each cell too, for rounder patterns
+    // Half of those with four are narrower one way.
+    sc.narrow = sc.four && !square && (rnd(n, 14) < 0.5 || (turning && sc.across)) ? between(0.42, 0.8, rnd(n, 16)) : 1;
     sc.L1 = piece * (sc.across ? 2 : 1.25) / Math.sqrt(sc.narrow);   // those cut a cell into small pieces, so it has to be bigger
+    if (sc.four && !(sc.across && sc.narrow === 1)) sc.curtains = curtainsOf(n);      // (a square's slanting mirrors have no place in a cell that is not one)
     cell = 2 * piece;
   } else if (fam === FAMILY.DISC) {
     const pq = pick(DISCS, rnd(n, 10)), al = Math.PI / pq[0];
@@ -561,8 +654,9 @@ export function scene(n) {
     sc.walkRate = between(0.02, 0.04, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 0.8;
   } else if (fam === FAMILY.MOONS) {
-    const { count = 0, moon, out = 0, moonlet = 0, out2 = 0, four = false, size = 0 } = pick(MOONS, rnd(n, 10));
+    const { count = 0, moon, out = 0, moonlet = 0, out2 = 0, four = false, size = 0 } = moonsOf(n);
     Object.assign(sc, { count, moon, out, moonlet, out2, four, turn: rnd(n, 11) * 6.283, L1: size * between(0.85, 1.15, rnd(n, 12)) });
+    if (four) sc.curtains = curtainsOf(n);
     cell = 0.75;
   } else if (fam === FAMILY.INSIDEOUT) {
     sc.four = rnd(n, 12) < 0.5;

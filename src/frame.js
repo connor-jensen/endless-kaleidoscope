@@ -71,6 +71,16 @@ function layer(n, arrival, clock, leaving, reach) {
     const far = reach / Math.sin(Math.PI / sc.count / 2), near = 0.45 * reach;
     return [sc.count, (near + far) * Math.pow(near / (near + far), x) - near, 0, 0];
   };
+  // a room: its walls start far off all round the screen and close in. 0.4714 is from the middle of the triangle to its walls, for a
+  // room of size 1 (the square has a little more, a narrow room less). Or, like curtains, the nearer pair closes in first, into
+  // one long strip, and then the pair across it; on the way out they go in the opposite order
+  const walls = (size, narrow = 1) => {
+    if (sc.curtains !== (leaving ? 'out' : 'in')) return [shrink(reach / (0.4714 * narrow), size, x), narrow];
+    // one pair slows down as the other speeds up, a quarter of the way round a circle, so that together they are always equally fast
+    const far = reach / 0.4714, turn = x * Math.PI / 2;
+    const tall = shrink(far, size * narrow, Math.sin(turn)), wide = shrink(1.1 * far, size, 1 - Math.cos(turn));
+    return [wide, tall / wide];
+  };
   // layouts that unroll the plane round an eye start with it so far away, or so large, that this much of their first tile holds the screen
   const faraway = (tile) => reach / (1 - Math.exp(-tile)), near = 0.45;   // near: closer than this, they no longer shrink
   // A spiral on its way out flows on to the end of its step, where its tiles line up with where they started, except that
@@ -83,9 +93,8 @@ function layer(n, arrival, clock, leaving, reach) {
   if (sc.fam === FAMILY.WEDGE) {
     p0 = wedge();
   } else if (room) {
-    // the room starts huge and shrinks around the screen. 0.4714 is from the middle of the triangle to its walls, for
-    // a room of size 1 (the square has a little more, a narrow room less)
-    p0 = [shrink(reach / (0.4714 * sc.narrow), sc.L1, x), sc.four ? 1 : 0, sc.across ? 1 : 0, sc.narrow];
+    const [size, narrow] = walls(sc.L1, sc.narrow);
+    p0 = [size, sc.four ? 1 : 0, sc.across ? 1 : 0, narrow];
   } else if (sc.fam === FAMILY.DISC) {
     // the disc starts so large that one tile covers the screen, then shrinks onto it and begins to walk
     const keep = 1 - smooth(0.65, 1, a);                    // it centres itself late, when that is only a short way to go
@@ -151,7 +160,8 @@ function layer(n, arrival, clock, leaving, reach) {
     p1 = [sc.chain[2], sc.chain[3], 0, open];
     anim = [walk * Math.cos(st.walkAngle), walk * Math.sin(st.walkAngle), 0, 0];
   } else if (sc.fam === FAMILY.MOONS) {
-    p0 = sc.count ? wedge() : [shrink(reach / 0.4714, sc.L1, x), sc.four ? 1 : 0, 0, 1];
+    const [size, narrow] = sc.count ? [] : walls(sc.L1);
+    p0 = sc.count ? wedge() : [size, sc.four ? 1 : 0, 0, narrow];
     p1 = [sc.count ? 0 : 1, sc.moon, sc.out, sc.turn];
     anim = [sc.moonlet, sc.out2, 0, 0];
   } else if (sc.fam === FAMILY.INSIDEOUT) {
