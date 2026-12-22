@@ -4,6 +4,7 @@
 import { frameAt, buildFor, buildsOf } from '../src/frame.js';
 import { placeOf, journeyAt, secondsAt, openingFrom } from '../src/timeline.js';
 import { lookAhead } from '../src/series.js';
+import { planAhead } from '../src/changes/index.js';
 
 /** The clock. The picture follows from it and from nothing else: see timeline.js. */
 let seconds = 0;
@@ -18,6 +19,7 @@ function open(n) { start(openingFrom(n)); }
 function advance(dt) {
   seconds += dt;
   lookAhead(placeOf(seconds).n + 6);
+  planAhead(placeOf(seconds).n);
 }
 
 /**

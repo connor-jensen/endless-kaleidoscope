@@ -114,11 +114,13 @@ function viewOf(sc, seconds) {
   if (sc.fam === F.DISC && v.glide) own = [v.glide[0], times(v.glide[1], unit)];
   if (sc.fam === F.BAND) own = [[1, 0], [0, 0]];            // see fixed(): a strip slides so far that its whole steps have to be taken away first
   if (sc.fam === F.SPHERE) own = [[v.ball[3], v.ball[2]], times([v.ball[1], -v.ball[0]], unit)];
+  // the limit's eyes go off to two sides, and a quarter turn, which it looks the same after, makes those the other two
+  if (sc.fam === F.LIMIT && sc.way === 2 && rnd(sc.n, 3040) < 0.5) return { pan: [-pan[1], pan[0]], zoom: v.zoom, turn: v.turn - Math.PI / 2, flow: v.flow, own };
   return { pan, zoom: v.zoom, turn: v.turn, flow: v.flow, own };
 }
 
 /** What stays the same for a layer all through a change: which of all its like tiles is the one to go by, and which cell of its floor. */
-function fixed(sc, seconds) {
+function fixed(sc, seconds, until) {
   const v = viewOf(sc, seconds), F = FAMILY, piece = pieceOf(sc), hold = { cell: [0, 0], flow: 0, odd: 0 };
   if (sc.fam === F.ROOM) hold.cell = alike(v.pan, sc.L1, sc.narrow, sc.four, false);
   if (sc.fam === F.QUILT) hold.cell = alike(v.pan, sc.R1 * (sc.four ? 1 : 0.61237244), 1, sc.four, false);
@@ -126,6 +128,12 @@ function fixed(sc, seconds) {
   if (sc.fam === F.LIMIT) {                                 // (and its cells are mirror images of each other)
     hold.cell = alike(v.pan, sc.L1, sc.narrow, true, true);
     hold.signs = [hold.cell[0] / sc.L1, hold.cell[1] / (sc.L1 * sc.narrow)].map((n) => (Math.abs(Math.round(n)) % 2 ? -1 : 1));
+  }
+  if (sc.fam === F.LIMIT && sc.way === 2) {                 // goes by the nearest wall between two rows of eyes, and by the whole step of its flow that is nearest once its sides are straight
+    const across = Math.round(v.pan[0] / sc.L1), up = Math.round(v.pan[1] / sc.L1 - 0.5);
+    hold.cell = [across * sc.L1, (up + 0.5) * sc.L1];
+    hold.signs = [across, up + 1].map((n) => (Math.abs(n) % 2 ? -1 : 1));
+    hold.flow = Math.round(viewOf(sc, lerp(seconds, until, STRAIGHT)).flow);
   }
   if (sc.fam === F.BAND) hold.flow = 2 * sc.band.step * Math.round((v.flow + sc.band.anchor[0]) / (2 * sc.band.step));
   if (sc.fam === F.QUILT) hold.flow = 2 * Math.PI / sc.sides * Math.round(v.flow * sc.sides / (2 * Math.PI));
@@ -160,15 +168,19 @@ const part = (plan, i, s) => { const [from, to] = plan.windows[i]; return ease(f
 // Its tiles get smaller towards the walls, so before it can be one triangle it has to come to lie in rows that are all alike. New rows of the largest tiles come out
 // of the middle of each cell, along the lines where its halves (or quarters) meet, and push the others and the walls outwards until only new ones show. Its sides are
 // straightened first: a half cut off by a mirror fits the other half only if it is the same in it.
+// Where they shrink towards the middle instead, it is the walls that new rows come out of, and only the ones above and below: they push the eyes away, row by row, while the
+// walls to the left and right stay, which are mirrors of the new floor too. For that the endless flow has to come to rest on a whole step while the sides are straightened.
 /** Until when that goes on, and by when the sides are straight. */
 const ROWS = 0.45, STRAIGHT = 0.14;
 /** The limit at s: half a cell's height, against what it is at rest, how much of the bend is left, and from the triangle's plane to the cell. null once it is a floor like any other. */
-function rowsAt(plan, s, corner, pan, zoom) {
+function rowsAt(plan, s, corner, flow) {
   const { a: sc, A } = plan;
   if (sc.fam !== FAMILY.LIMIT || s >= ROWS) return null;
-  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * (1.25 * corner * Math.exp(Math.max(0, zoom)) + size(plus(pan, A.hold.middle ?? [0, 0]))) * across + 2.5) / 2);
+  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * ((1.03 * corner * plan.seen.wide + plan.seen.off) * across + 1.05)) / 2);
+  // how far the walls of an eye are from it, in the numbers its tiles go by
+  const still = 1 - ease(0, STRAIGHT, s), eye = sc.way === 2 ? 2 ** ((A.hold.flow - flow) * still) : 0;
   // (it ends on a whole row, as then the lines where the halves meet are mirrors of the floor itself. The last bit past the screen's corner may be of either kind)
-  return { half: 1 + (plan.rows ??= last, plan.rows - 1) * ease(STRAIGHT, ROWS, s), last: plan.rows, bent: 1 - ease(0, STRAIGHT, s), across, home: back(A.to), signs: A.hold.signs, ends: sc.way === 1 ? 1 / sc.narrow : 0 };
+  return { half: (eye || 1) + (last - 1) * ease(STRAIGHT, ROWS, s), last, bent: still, eye, across, home: back(A.to), signs: A.hold.signs, ends: eye || (sc.way === 1 ? 1 / sc.narrow : 0) };
 }
 
 /** The shape at s, and the view that goes with it. a, b: the views of both, as held() gives them. */
@@ -189,12 +201,12 @@ function shapeAt(plan, s, a, b, corner = 2.1) {
   const pan = mix(a.pan, b.pan);
   let cell = null;                                          // the swelling cloth's own floor: all its balls but the one in the middle move away
   for (const [i, X] of [A, B].entries()) if ([plan.a, plan.b][i].fam === FAMILY.SWELL) {
-    const { L1, four } = [plan.a, plan.b][i], gone = ease(0, 1, i ? 1 - s : s), { middle } = X.hold, far = (1.1 * corner + size(plus(pan, middle))) / 0.4714;
-    cell = { four, size: L1 * Math.exp(Math.log(Math.max(1, far / L1)) * gone), off: times(middle, 1 - gone) };      // (off: from the point that space bends round to the middle of the cell)
+    const sc = [plan.a, plan.b][i], { L1, four } = sc, gone = ease(0, 1, i ? 1 - s : s), { middle } = X.hold, far = (1.1 * corner + size(plus(pan, middle))) / 0.4714;
+    cell = { four, size: L1 * Math.exp(Math.log(Math.max(1, far / L1)) * gone), off: times(middle, 1 - gone), reach: sc.rim * sc.L1, deep: 0.96 * sc.swell * (1 - ease(0, 0.8, i ? 1 - s : s)) };      // (off: from the point that space bends round to the middle of the cell)
   }
   const zoom = lerp(a.zoom, b.zoom, t);
   return {
-    rows: rowsAt(plan, s, corner, pan, Math.max(a.zoom, b.zoom)),
+    rows: rowsAt(plan, s, corner, a.flow),
     angle, c, third, k, way, four: plan.four, cell, pan,
     c4: cut > 1e-7 ? 2 * r / (1 + k * r * r) : 0,
     zoom, turn: lerp(a.turn, b.turn + plan.round, t),
@@ -249,13 +261,20 @@ function quiltedAt(y, { k, quilt, four }, word, making) {
   const found = map(z), beside = map([z[0] + 1e-6, z[1]]);
   return { z: found, grown: n * Math.hypot(found[0] - beside[0], found[1] - beside[1]) * 1e6 };
 }
+/** The cloth's own floor and balls: z in the cell in the middle, and how much larger a small step becomes. On top of a ball everything is up to three times larger than it is below, and as much faster. */
+function clothed(y, { cell }, word, making) {
+  if (!cell) return { z: y, grown: 1 };
+  const { off, four, size: wide, reach, deep } = cell, d = floored(plus(y, off), four, wide * (four ? 0.5 : 0.47140452), word.cell, making), t = size(d) / reach, up = t < 1 ? deep * (1 - t * t) : 0;
+  return { z: plus(times(d, 1 - up), times(off, -1)), grown: t < 1 ? 1 - up + deep * t * t : 1 };
+}
 /** Follows a point of the screen into the triangle. `word` is the list of mirrors it met: given one it goes by that, and else it makes it. */
 function folded(shape, p, word, making) {
-  const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), cloth = shape.cell ? plus(floored(plus(y, shape.cell.off), shape.cell.four, shape.cell.size * (shape.cell.four ? 0.5 : 0.47140452), word.cell, making), times(shape.cell.off, -1)) : y, strip = unrolledAt(cloth, shape), patch = quiltedAt(strip.z, shape, word, making), first = patch.z, grown = strip.grown * patch.grown;
+  const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), cloth = clothed(y, shape, word, making), strip = unrolledAt(cloth.z, shape), patch = quiltedAt(strip.z, shape, word, making), first = patch.z, grown = cloth.grown * strip.grown * patch.grown;
   const edge = 1 + k * (first[0] ** 2 + first[1] ** 2);
   let z = moved(k, move, edge < 0 ? times(first, 1 / (1 - edge)) : first), step = 0;
   if (shape.rows) {                                         // in the limit: how far along its row it is, and how far from the wall
-    const { half, across, home, signs, ends } = shape.rows, high = 2 * half, wide = 2 * (ends || half), q = times(moved(0, home, z), across), cell = making ? (word.cell = [Math.round(q[0] / wide), Math.round(q[1] / high)]) : word.cell;
+    const { half, across, home, signs, ends, eye } = shape.rows, high = 2 * half, wide = 2 * (ends || half), q = times(moved(0, home, z), across * (eye || 1)), cell = making ? (word.cell = [Math.round(q[0] / wide), eye ? Math.floor(q[1] / high) : Math.round(q[1] / high)]) : word.cell;
+    if (eye) return { z: times([q[0] - cell[0] * wide, q[1] - (cell[1] + 0.5) * high], 1 / across), grown: w * grown * eye, whole: true };      // from the eye that it goes with
     const x = q[0] - cell[0] * wide, u = q[1] - cell[1] * high;
     if (making) word.upright = ends > 0 || Math.abs(u) >= Math.abs(x);
     return { z: times(word.upright ? [x, half - Math.abs(u)] : [u, half - Math.abs(x)], 1 / across), grown: w * grown, whole: signs !== null };
@@ -286,14 +305,15 @@ const FEW = LOOKS.filter((_, i) => i % 6 === 0), MANY = [];
 for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) MANY.push([(i + 0.5) * 0.2 - 1.6, (j + 0.5) * 0.2 - 1]);
 
 /** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. along: where the shape is, if not at s. */
-function pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
+function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
   const far = [];
   for (let i = 0; i < steps; i++) {
-    const s = (i + 0.5) / steps, h = 1e-4, [a, b] = views(s), here = shapeAt(plan, along(s - h), a, b), next = shapeAt(plan, along(s + h), a, b), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
+    const h = 1e-4, half = (i + 0.5) / steps, s = half + (along(half - h) < ROWS && along(half + h) >= ROWS ? 2 * h : 0), here = shapeAt(plan, along(s - h), ...views(s - h)), next = shapeAt(plan, along(s + h), ...views(s + h)), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
     const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0] * grew, q.z[1] - r.z[1] * grew) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
-    const top = seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about)
+    const top = here.rows ? seen.slice(Math.floor(looks.length * 0.95), Math.floor(looks.length * 0.99)) : seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
+    yield;
   }
   return far;
 }
@@ -322,18 +342,48 @@ function tilesNear(piece, view, many) {
 }
 
 const plans = new Map();
-/** Everything about the change from a to b that stays the same all through it. first: the number of the scene on screen first. */
-function planFor(a, b, way) {
-  const first = way > 0 ? a.n : b.n, key = `${first},${way}`, known = plans.get(key);
+/** The plan of the change from a to b, as far as it has been worked out: { a, b, work, plan }. */
+function planned(a, b, way) {
+  const key = `${way > 0 ? a.n : b.n},${way}`, known = plans.get(key);
   if (known && known.a === a && known.b === b) return known;
+  const made = { a, b, work: planning(a, b, way), plan: null };
+  plans.set(key, made);
+  if (plans.size > 6) plans.delete(plans.keys().next().value);
+  return made;
+}
+/** Goes on with it a little. True once it is done. */
+function further(made) {
+  if (made.plan) return true;
+  const { done, value } = made.work.next();
+  if (done) made.plan = value;
+  return done;
+}
+/** Everything about the change from a to b that stays the same all through it. */
+function planFor(a, b, way) {
+  const made = planned(a, b, way);
+  while (!further(made));
+  return made.plan;
+}
+/** Works that out, a little between one yield and the next. It takes some 20 ms in all, which would be a frame or two left out. */
+function* planning(a, b, way) {
+  const first = way > 0 ? a.n : b.n;                        // the number of the scene on screen first
   const { change, end } = spanOf(first), [ta, tb] = way > 0 ? [change, end] : [end, change], r = (salt) => rnd(first, 3000 + salt);
-  const ends = [[a, ta], [b, tb]].map(([sc, t]) => { const hold = fixed(sc, t); return { hold, piece: hold.piece, view: held(sc, hold, t) }; });
+  const ends = [[a, ta], [b, tb]].map(([sc, t]) => { const hold = fixed(sc, t, t === ta ? tb : ta); return { hold, piece: hold.piece, view: held(sc, hold, t) }; });
   // A flat floor has no middle of its own to bend round, so it takes the other's
   for (const [i, sc] of [[0, a], [1, b]]) if (pieceOf(sc).k === 0) {
     const { hold, view } = ends[i], there = ends[1 - i].view;
     const { k } = ends[1 - i].piece, near = k < 0 ? Math.min(1, NEAR / Math.sqrt(-k) / Math.max(1e-9, size(there.pan))) : 1;      // (and not far out in a disc: it would be a long way round)
     hold.middle = plus(view.pan, times(mul(there.pan, at(view.turn * -1 + there.turn)), -near));
     ends[i].view = held(sc, hold, i ? tb : ta);
+  }
+  // how much of the limit is ever seen while its rows come: how far from the middle of the new ones the screen's gets, and how large it is
+  const glimpse = { off: 0, wide: 0 };
+  if (a.fam === FAMILY.LIMIT) for (let i = 0; i <= 12; i++) {
+    const { hold } = ends[0], t = lerp(ta, tb, 0.06 * i), v = held(a, hold, t), next = held(b, ends[1].hold, t);
+    for (const by of [0, ease(0, 1, ROWS)]) {               // (by then the camera is that much of the way to the next scene's)
+      const p = plus([lerp(v.pan[0], next.pan[0], by), lerp(v.pan[1], next.pan[1], by)], hold.middle ?? [0, 0]);
+      glimpse.off = Math.max(glimpse.off, a.way ? Math.abs(p[1]) : size(p)); glimpse.wide = Math.max(glimpse.wide, Math.exp(lerp(v.zoom, next.zoom, by)));
+    }
   }
   const round = 2 * Math.PI * Math.round((ends[0].view.turn - ends[1].view.turn) / (2 * Math.PI));
   const windows = Array.from({ length: 6 }, (_, i) => (i === 4 ? [0, 1] : [0.1 * r(i), 1 - 0.1 * r(10 + i)]));
@@ -354,35 +404,47 @@ function planFor(a, b, way) {
     return tries.sort((x, y) => x.cost - y.cost).slice(0, many);
   };
   const seen = new Set(), twice = ({ la, lb }) => { const mark = [la, lb].map(({ to, way: { corner, next } }) => [corner, next, ...to.flat().map((x) => Math.round(x * 100))].join()).join(); return seen.has(mark) || !seen.add(mark); };
-  const tries = [...nearest(ends.map(({ view }) => view), 30), ...nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
+  yield;
+  const near = nearest(ends.map(({ view }) => view), 30);
+  yield;
+  const tries = [...near, ...nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
   // (when it will be that far is not known yet, but near enough: a layout goes on moving by itself meanwhile)
+  yield;
   const seenAt = (when) => (s) => { const t = lerp(ta, tb, when(s)); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); };
   const steps = (count) => { const views = Array.from({ length: count }, (_, i) => seenAt((s) => s)((i + 0.5) / count)); return (s) => views[Math.floor(s * count)]; }, few = steps(4), dozen = steps(12);
-  const judged = (plan, views, count, looks) => { plan.path = pathOf(plan, views, count, looks); plan.length = plan.path.reduce((x, y) => x + y, 0) + 3 * Math.max(...plan.path) * 14 / count; return plan; };
+  const judged = function* (plan, views, count, looks) { plan.path = yield* pathOf(plan, views, count, looks); plan.length = plan.path.reduce((x, y) => x + y, 0) + 3 * Math.max(...plan.path) * 14 / count; return plan; };
   const shorter = (x, y) => x.length - y.length;
-  const made = tries.map(({ la: A, lb: B }) => {
+  let made = [];
+  for (const { la: A, lb: B } of tries) {
     // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
     const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
     const later = a.fam === FAMILY.LIMIT ? (x) => ROWS + (1 - ROWS) * x : (x) => x;
-    const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 4 ? w : (i === 3 ? [w[0] + late, w[1] - early] : w).map(later))), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
+    const plan = { a, b, A, B, round, seen: glimpse, windows: windows.map((w, i) => (i === 4 ? w : (i === 3 ? [w[0] + late, w[1] - early] : w).map(later))), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
-    return judged(plan, few, 4, FEW);
-  }).sort(shorter).slice(0, 4).map((plan) => judged(plan, dozen, 12, LOOKS)).sort(shorter);
-  const good = made.filter((p) => p.length < 1.2 * made[0].length), plan = good[Math.floor(good.length * r(20))];
+    made.push(yield* judged(plan, few, 4, FEW));
+  }
+  made = made.sort(shorter).slice(0, 8);
+  for (const plan of made) yield* judged(plan, dozen, 12, LOOKS);
+  made.sort(shorter);
+  const good = made.filter((p) => p === made[0] || p.length < Math.min(1.2 * made[0].length, 0.1 * Math.abs(tb - ta))),      // (one of the shorter ones, but the shortest where time is short)
+     plan = good[Math.floor(good.length * r(20))];
 
   // Evenly paced: `course` is how far the shape has come after each 48th of the time, so that the picture always moves about equally fast
   const STEPS = 48, total = (list) => { const sums = [0]; for (const v of list) sums.push(sums[sums.length - 1] + v); return sums; };
   const rough = total(plan.path.map((v) => Math.max(v, 0.25 * plan.path.reduce((x, y) => x + y, 0) / 12)));      // which tells well enough when it will be how far
-  const far = pathOf(plan, seenAt((s) => { const i = Math.min(11, Math.floor(s * 12)); return lerp(rough[i], rough[i + 1], s * 12 - i) / rough[12]; }), STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
+  const far = yield* pathOf(plan, seenAt((s) => { const i = Math.min(11, Math.floor(s * 12)); return lerp(rough[i], rough[i + 1], s * 12 - i) / rough[12]; }), STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
   const smooth = (list, by) => list.map((_, i) => { let sum = 0, all = 0; for (let j = -by; j <= by; j++) { const v = list[Math.min(STEPS - 1, Math.max(0, i + j))], w = by + 1 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * list[i]); });
   /** Where to be after each part of the time, so that equal times take equal parts of a way that is this long over each of its steps. */
   const even = (list) => { const sums = total(list); return Array.from({ length: STEPS + 1 }, (_, j) => { const goal = j / STEPS * sums[STEPS]; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / list[i]) / STEPS); }); };
-  const steady = (list) => [-list[1], ...list, 2 - list[STEPS - 1]], guess = steady(even(smooth(slow, 4)));
-  // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast
-  const along = (u) => Math.min(1, Math.max(0, spline(guess, 1 + STEPS * u)));
-  const again = pathOf(plan, (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); }, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v) => Math.max(v, least)), 2);
-  plan.far = total(left)[STEPS];
-  plan.course = steady(even(left).map(along));
+  const steady = (list) => [-list[1], ...list, 2 - list[STEPS - 1]], during = (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); };
+  plan.course = steady(even(smooth(slow, 4)));
+  // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast. And once more
+  for (let i = 0; i < 2; i++) {
+    const before = plan.course, along = (u) => Math.min(1, Math.max(0, spline(before, 1 + STEPS * u)));
+    const again = yield* pathOf(plan, during, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v, i) => Math.max(least, ...again.slice(Math.max(0, i - 2), i + 3))), 2);      // (what is fast comes and goes within a few steps)
+    plan.far = total(left)[STEPS];
+    plan.course = steady(even(left).map(along));
+  }
   plan.order = Math.floor(r(21) * 3);
   plan.spread = 0.5 * r(22) - 0.25;                         // the middle of the screen first, or its corners, by this much
   for (const X of [plan.A, plan.B]) {
@@ -392,8 +454,6 @@ function planFor(a, b, way) {
     const wall = corner === 0 ? 2 : X.way.next === 0 ? 1 : 0;
     X.wall = wall + 4 * ((walls + (wall === 0 && turned !== flip ? 1 : 0)) % 2);
   }
-  plans.set(key, plan);
-  if (plans.size > 6) plans.delete(plans.keys().next().value);
   return plan;
 }
 
@@ -413,7 +473,7 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
       const { rows } = shape, { signs } = X.hold;
       L.p0 = [X.piece.side, rows ? rows.half : 0, rows ? rows.ends : 0, rows ? 2 * rows.last + (signs[0] * signs[1] < 0 ? 1 : 0) : 0];
       L.p1 = [L.p1[0] * (rows?.bent ?? 0), L.p1[1] * (rows?.bent ?? 0), L.p1[2], L.p1[3]];
-      L.anim = [L.anim[0], 0, ...signs];
+      L.anim = [L.anim[0], rows?.eye || 1, ...signs];
       L.cam = rows ? [mul(rows.home[0], rows.home[0]), over(rows.home[1], conj(rows.home[0]))].flat() : [1, 0, 0, 0];
     }
     if (sc.fam === FAMILY.QUILT) L.anim = [1 - ease(0, 0.3, gone), 0, 0, 0];      // how thin the lines are along the mirrors where it has none
@@ -427,22 +487,28 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
     }
     return L;
   });
+  // how far every second tile's own light and dark have drawn back, up to a half, and the new ones' have spread: see swapped() in round.glsl. (A limit's do while its last rows come.)
+  const swaps = 0.5 * (glide((s - (a.fam === FAMILY.LIMIT ? 0.33 : 0)) / 0.24) + glide((s - 0.68) / 0.31));
   const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order;
   const spin = at(-turn);
   return {
     stage: 20, layers: mine, morph: a.fam === FAMILY.LIMIT ? glide((s - ROWS) / (0.96 - ROWS)) : glide((share - 0.08) / 0.84),
     move: [...pan, ...times(spin, w), k, shape.band * Math.sqrt(Math.abs(k)), shape.quilt * Math.sqrt(Math.abs(k)) / steep, plan.A.way.c / c, ...move[0], ...move[1], ...along, ...third,
-      c, c4, inside(shape), flags + 0.5 + plan.spread, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall + 8 * plan.B.wall, plan.B.way.c / c, ...plan.A.texture, ...plan.B.texture],
+      c, c4, inside(shape), flags + 0.5 + plan.spread, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall + 8 * plan.B.wall + 0.999 * swaps, plan.B.way.c / c, ...plan.A.texture, ...plan.B.texture],
   };
 }
 
 // ---------- the transformations ----------
 const { DISC, BAND, QUILT, ROOM, SPHERE, SWELL, LIMIT } = FAMILY;
+/** How many seconds the change between two scenes takes, and how many some need for not going too fast: the limit's rows have a long way to go before anything else can start. */
+const lasts = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); return end - change; };
+const needs = (a, b) => (a.fam === LIMIT ? (b.fam === SPHERE ? 92 : 84) : a.fam === SWELL && b.fam === BAND ? 76 : 0);
 const make = (kind, from, to) => ({
   kind, stages: [20, 20],
-  fits: (a, b) => a.fam !== b.fam && a.way !== 2 && from.includes(a.fam) && to.includes(b.fam),
+  fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b),
   // near the middle of its layout while it changes, and otherwise as it likes
   wish: (a, b, way) => { const near = (sc, by) => (sc.fam === SPHERE ? { spot: {}, by } : 'home'); return { from: near(way > 0 ? a : b, 0), to: near(way > 0 ? b : a, 1) }; },
+  plan: (a, b, way) => { const made = planned(a, b, way); return { step: () => further(made) }; },
   frame,
 });
 
@@ -452,7 +518,7 @@ export const CHANGES = [
   make('flatten', [DISC, BAND, QUILT], [ROOM]),
   make('ball', [SPHERE], [ROOM, DISC, BAND]),
   make('sink', [SWELL], [ROOM, DISC, BAND, SPHERE]),
-  make('rows', [LIMIT], [ROOM, DISC, SPHERE]),       // (not from one whose tiles shrink towards the middle: way 2)
+  make('rows', [LIMIT], [ROOM, DISC, SPHERE]),
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;

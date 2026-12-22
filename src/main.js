@@ -9,6 +9,7 @@ import { createRenderer } from './renderer.js';
 import { frameAt, buildFor, buildsOf } from './frame.js';
 import { placeOf, journeyAt, secondsAt, openingFrom } from './timeline.js';
 import { lookAhead } from './series.js';
+import { planAhead } from './changes/index.js';
 import { createClock } from './clock.js';
 import { scene, pin, FAMILY } from './scenes.js';
 import { RECIPE } from './materials.js';
@@ -146,6 +147,7 @@ function frame(now) {
 
   // A still picture is not redrawn at all.
   if (clock.moving || owed || scrolledWithin(300, now)) {
+    planAhead(placeOf(seconds).n);
     draw();
     drewLastFrame = true;
   }
