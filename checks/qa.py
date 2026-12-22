@@ -172,12 +172,13 @@ class Look:
             if made.returncode:
                 stop(f'look.swift does not build (it needs xcode-select --install):\n{made.stderr}')
         self.process = subprocess.Popen([str(tool), str(shader), str(maze), str(choices), json.dumps(places)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        self.done, self.lock = {}, threading.Lock()
+        self.done, self.lock, self.dead = {}, threading.Lock(), False
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
         for line in self.process.stdout:
             self.done[line.strip()].set()
+        self.dead = True
         for waiting in list(self.done.values()):         # it has died: let nobody wait for ever
             waiting.set()
 
@@ -189,6 +190,8 @@ class Look:
                 self.process.stdin.flush()
             except BrokenPipeError:
                 pass
+        if self.dead:                                    # before it was waited for
+            waiting.set()
         waiting.wait()
         if not Path(f'{base}.seen').exists():
             stop('look.swift stopped: its message is above')
