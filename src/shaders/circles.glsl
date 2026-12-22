@@ -274,6 +274,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     if(dot(d,d)<least){ least=dot(d,d); seed=k+dot(at,F.xy); }
   }
   Around near;
+  int count=8;
   vec2 v;
   float turn=0.0, out3=0.0;
   for(int pass=0;pass<4;pass++){
@@ -294,23 +295,15 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed-apart.x; }
       vec2 then=apart+next; apart=next; next=then;
     }
-    // Close to the middle they change over within a seed or two, and four are not enough. So there a fifth takes the place of what lies most behind another neighbour: the next
-    // number, or the one before, so that the same five are there before a change and after it
-    vec2 fifth=F.y>7.0 ? 2.0*F.xz-F.yw : apart;
-    if(bend<1.0 && F.y<9.0) for(int c=0;c<2;c++){
-      if(c==1) fifth=-fifth;
-      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+fifth.x,soon,inmost),turn+fifth.y,far,bend)-here), h=v-d;
-      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+fifth.x; }
-      float behind=0.0, most=0.0;
-      int slot=0;
-      for(int i=0;i<8;i++){
-        vec2 e=near.to[i];
-        float least2=dot(e,d)/dot(d,d);
-        behind=max(behind,dot(d,e)/dot(e,e));
-        for(int j=0;j<8;j++) if(j!=i) least2=max(least2,dot(e,near.to[j])/dot(near.to[j],near.to[j]));
-        if(least2>most){ most=least2; slot=i; }
-      }
-      if(behind<most) near.to[slot]=d;
+    // Close to the middle they change over within a seed or two, and there a cell can have a short side towards the number before these four, and closer still towards the one after. So
+    // those are asked as well: without them such a side came up all at once
+    count=bend>=1.0 || F.y>14.0 ? 8 : F.y>9.0 ? 10 : 12;
+    for(int c=8;c<count;c++){
+      vec2 more=c<10 ? 2.0*F.xz-F.yw : apart;
+      if(c==9 || c==11) more=-more;
+      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+more.x,soon,inmost),turn+more.y,far,bend)-here), h=v-d;
+      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+more.x; }
+      near.to[c]=d;
     }
     if(better==seed) break;
     seed=better;
@@ -318,7 +311,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float by=floor(0.1*B.p1.y), odd=mod(seed+uMove[2].w,by)<0.5 ? 1.0 : 0.0, open=odd>0.5 ? uMove[6].z : uMove[6].w;
   // how far out it is towards the side of its cell that is nearest: 0 in the middle, 1 at the side
   float out1=0.0, reach=1.0;
-  for(int i=0;i<8;i++){ vec2 d=near.to[i]; float m=2.0*dot(v,d)/dot(d,d); if(m>out1){ out1=m; reach=0.5*length(d); } }
+  for(int i=0;i<count;i++){ vec2 d=near.to[i]; float m=2.0*dot(v,d)/dot(d,d); if(m>out1){ out1=m; reach=0.5*length(d); } }
   float rim=(out1-open)*reach;                     // above 0 in what is left of the seed
   if(rim<0.0 || open>=1.0){
     // the room: its cell, drawn small round its seat
@@ -333,7 +326,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float size=soon>100.0 ? 1.0 : sqrt(1.0-exp(-min(soon*max(out2,1e-7),30.0)));
   if(open>0.0) v*=1.0-0.5*open/out1;               // what is in the seed moves out from its middle with the opening, half as far
   vec2 w=v;
-  f.edge=foldCell(w,near,0.15*smoothstep(0.0,0.15,1.0-uMorph));
+  f.edge=foldCell(w,near,count,0.15*smoothstep(0.0,0.15,1.0-uMorph));
   if(open>0.0) f.edge=min(f.edge,rim/smoothstep(0.0,0.3,open));                // the shade round the opening deepens as that grows
   size/=uMove[7].z;
   f.edge/=size;

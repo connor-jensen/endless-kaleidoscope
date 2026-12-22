@@ -1090,14 +1090,14 @@ Fold foldLagoons(Layer L, vec2 y){
 // Flat folding, for cells of any shape. Given points scattered over the plane, the cell of each is all that lies nearer to it than to the others. Crease
 // the plane along every cell's sides, along the line from its point to each of its corners, and half-way between every two of those lines,
 // and it folds flat like paper: neighbours mirror each other exactly, however unlike they are, and nothing is stretched.
-struct Around { vec2 to[8]; };                    // the way from a cell's point to each of its neighbours'
-// v: the way from the cell's point to here. Comes back as where that lands, with the nearest corner of the cell straight ahead along x, but not yet folded along
+struct Around { vec2 to[12]; };                   // the way from a cell's point to each of its neighbours'
+// count: how many of them there are. v: the way from the cell's point to here. Comes back as where that lands, with the nearest corner of the cell straight ahead along x, but not yet folded along
 // the line to it, which takes an abs(v.y). Returns the distance to the cell's side.
-float foldCell(inout vec2 v, Around near, float round1){
+float foldCell(inout vec2 v, Around near, int count, float round1){
   float r=length(v), least=1e9, edge=1e9;
   vec2 u=r>1e-9 ? v/r : vec2(1.0,0.0);
   int ahead=0;
-  for(int i=0;i<8;i++){                           // the side that lies straight ahead
+  for(int i=0;i<count;i++){                           // the side that lies straight ahead
     vec2 d=near.to[i];
     float mid=0.5*dot(d,d), on=dot(d,u);
     edge=min(edge,(mid-r*on)/sqrt(2.0*mid));
@@ -1108,7 +1108,7 @@ float foldCell(inout vec2 v, Around near, float round1){
   // once, and with it all that hangs from it. While a sunflower straightens that shows, so then this goes by a point a little inside instead, rounded off where the two are close, by
   // round1. The neighbour across the side finds the same one. At rest it has to be 0: seeds.js counts on the corners themselves for the piece that a sunflower's mirrors come in from
   vec2 lo=vec2(1e3), hi=vec2(1e3);
-  for(int i=0;i<8;i++){
+  for(int i=0;i<count;i++){
     if(i==ahead) continue;
     vec2 d=near.to[i];
     float g=dot(d,along), t=(0.5*dot(d,d)-dot(d,m))/abs(g);
@@ -1178,7 +1178,7 @@ Fold foldSunflower(Layer L, vec2 y){
   }
   Fold f=plainFold();
   float size=sqrt(1.0-exp(-ease*out2));           // how large seeds are here: all alike, but for the small ones in the middle
-  f.edge=foldCell(v,near,0.0)/size;
+  f.edge=foldCell(v,near,8,0.0)/size;
   v.y=abs(v.y);
   f.q=v/size; f.size=1.0/(S*size);
   v.y*=L.anim.w;
