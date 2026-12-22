@@ -171,7 +171,7 @@ bool weave(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 // Any three arrows on paper are the edges of a cube seen from somewhere, as long as no two are more than half a turn apart. So all there is to a stack that turns is three arrows:
 // uMove[0].xy, uMove[0].zw and uMove[1].xy, for the axes x, y and z of foldBlocks(). uMove[1].zw: where the corner uMove[2].xyz of a cube is on screen. uMove[2].w: the axis that the
 // faces that close stand across. uMove[3]: the share, 1 once they show the room, and which point of the room that corner becomes. uMove[4]: how long their sides are there, and which
-// way the first runs. uMove[5]: how long the edges are that shrink away, how strong the outlines are, and which way the second side of a face runs, seen along the first.
+// way the first runs, as an angle. uMove[5]: how long the edges are that shrink away, how strong the outlines are, and which way the second side of a face runs, seen along the first.
 // uMove[6]: how much smaller the room still is along either side.
 
 // Where a face shows its picture, from how far u the point is along its edges a and b, seen on screen. Every face shows a square's corner in each of its own, as much of it
@@ -185,6 +185,17 @@ vec2 cornered(vec2 u, vec2 a, vec2 b, out vec2 sides, out vec2 away){
   float narrow=smoothstep(0.55,0.95,abs(c)), slant=sqrt(max(1.0-c*c,0.0));
   away=m.yx*slant;                                         // to the edge along a, and the one along b
   return m.y<m.x ? vec2(m.x+narrow*c*m.y, m.y*mix(1.0,slant,narrow)) : vec2(m.x*mix(1.0,slant,narrow), m.y+narrow*c*m.x);
+}
+// Where in a room a face shows it, seen from the room's point that corner 0 of the lattice of such faces becomes, and with the first side of the face along x. on: the place in the lattice,
+// a and b: the sides of the face on screen, long2: how long those are in the room, wide: how large the room is on the face. triangles: the face is two of them, with the second side along next
+vec2 landed(vec2 on, vec2 a, vec2 b, vec2 long2, vec2 wide, bool triangles, vec2 next){
+  vec2 sides, away, u=fract(on), q=cornered(u,a,b,sides,away), corner=floor(on)+step(0.5,u);
+  if(!triangles) return corner*long2+sides*q*wide;
+  // what shows is as far from the nearest side of the face, and as far along it, as it is in the room
+  vec2 m=min(u,1.0-u)*vec2(length(a),length(b)), y=corner.x*vec2(long2.x,0.0)+corner.y*long2.y*next;
+  float c=dot(a,b)/max(length(a)*length(b),1e-9)*sides.x*sides.y;
+  if(away.x<away.y) return y+wide.x*vec2(sides.x*(m.x+c*m.y), sides.y*away.x);
+  return y+wide.x*(sides.y*(m.y+c*m.x)*next+sides.x*away.y*vec2(next.y,-next.x));
 }
 bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   vec2 ex=uMove[0].xy, ey=uMove[0].zw, ez=uMove[1].xy;
@@ -221,17 +232,8 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown
   if(first && s.crowding>0.12) return false;
   if(axis==chosen && uMove[3].y>0.5){
     vec3 from3=uMove[2].xyz;
-    vec2 start=axis==0 ? from3.yz : axis==1 ? from3.zx : from3.xy, corner=floor(on)+step(0.5,fract(on))-start, long2=uMove[4].xy;
-    vec2 wide=uMove[6].xy*B.cam.w;                         // while sides are still short of what they will be, the picture on the face is as much smaller
-    vec2 y=corner*long2+sides*q*wide;
-    if(abs(uMove[5].z)>0.1){                               // two triangles, and no square: what shows is as far from the nearest side of the face, and as far along it, as it is in the room
-      vec2 m=min(fract(on),1.0-fract(on))*vec2(length(a),length(b)), next=uMove[5].zw;
-      float c=dot(a,b)/max(length(a)*length(b),1e-9)*sides.x*sides.y;
-      y=corner.x*vec2(long2.x,0.0)+corner.y*long2.y*next;
-      if(away.x<away.y) y+=wide.x*vec2(sides.x*(m.x+c*m.y), sides.y*away.x);
-      else y+=wide.x*(sides.y*(m.y+c*m.x)*next+sides.x*away.y*vec2(next.y,-next.x));
-    }
-    y=uMove[3].zw+vec2(uMove[4].z*y.x-uMove[4].w*y.y, uMove[4].w*y.x+uMove[4].z*y.y);
+    vec2 start=axis==0 ? from3.yz : axis==1 ? from3.zx : from3.xy, wide=uMove[6].xy*B.cam.w;     // while sides are still short of what they will be, the picture on the face is as much smaller
+    vec2 y=uMove[3].zw+rot(-uMove[4].z)*landed(on-start,a,b,uMove[4].xy,wide,abs(uMove[5].z)>0.1,uMove[5].zw);
     s.F=fields(B,uStyle[1],fold(B,y),px*max(wide.x,wide.y),rad,1.0);
     s.style=uStyle[1];
   } else {
@@ -333,10 +335,154 @@ bool pleat(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   return true;
 }
 
+// ---------- 14. Collapse: whole directions of ribbons shrink to nothing, till what is left of a Penrose tiling is a room ----------
+// A Penrose tiling has edges of five directions, and through it run ribbons of tiles, each with one direction of edge all along it. A ribbon can get narrower, as its edges get shorter, and
+// close up in the end, and there is never a gap. Edges may swing round as well, as long as no two change places. So the tiles of one kind fold flat, along with the ribbons they
+// are the crossings of, and open again as cells of the room, while the other three directions shrink away and bring those cells together from all over.
+//
+// Which tiles there are never changes. It is settled by five sets of parallel lines on the ground (de Bruijn's pentagrid): a place between the lines stands for a corner of the tiling, and
+// crossing a line steps over an edge. The place where two lines cross stands for a tile.
+// uMove[0]: the corner that all are counted from, on screen; the share; how far in the mirrors are that make the picture alike on every edge. uMove[1] and [2].x: where that corner's place is
+// between the lines of each set. uMove[2].y: its number, by which edges are told apart. .z: how long an edge is on screen where a tile shows the picture in full size. .w: how strong new outlines
+// are. uMove[3] to [5].xy: the five edges on screen. uMove[5].zw: which two are the sides of the tiles that become the room, plus 10 if it is minus that edge, and plus 100 once they show it.
+// uMove[6]: the point of the room that the corner becomes, which way the first side runs there, and the angle to the second. uMove[7]: how long the sides are there, and how much smaller the room still is.
+
+struct Tile {
+  vec2 a;         // two of its sides, and how far along either the point is, from the corner with the lowest number
+  vec2 b;
+  vec2 u;
+  float l;        // which directions those are
+  float k;
+  vec2 at;        // which lines of the two sets cross here
+  float number;   // of that corner
+};
+vec2 edgeOf(int m){ return m==0 ? uMove[3].xy : m==1 ? uMove[3].zw : m==2 ? uMove[4].xy : m==3 ? uMove[4].zw : uMove[5].xy; }
+Tile tileAt(vec2 r){
+  vec2 v[5], g[5];
+  float off[5], far[5], n[5], way[5];
+  // About where on the ground this is: on average, going so far on the ground steps over so many edges of each kind
+  mat2 M=mat2(0.0,0.0,0.0,0.0);
+  vec2 q=r;
+  for(int m=0;m<5;m++){
+    float a=2.0*PI/5.0*float(m);
+    g[m]=vec2(cos(a),sin(a));
+    v[m]=edgeOf(m);
+    off[m]=m<4 ? uMove[1][m] : uMove[2].x;
+    q-=(0.5-off[m])*v[m];
+    M[0]+=v[m]*g[m].x; M[1]+=v[m]*g[m].y;
+  }
+  vec2 c=vec2(M[1].y*q.x-M[1].x*q.y, M[0].x*q.y-M[0].y*q.x)/(M[0].x*M[1].y-M[0].y*M[1].x);
+  // But the tiles that stay are most of the picture once the ribbons are narrow, and all of such a tile is a single place on the ground
+  int one=int(mod(uMove[5].z,10.0)+0.5), two=int(mod(uMove[5].w,10.0)+0.5);
+  float rest=1e18, D=g[one].x*g[two].y-g[one].y*g[two].x;
+  for(int m=0;m<5;m++) if(m!=one && m!=two) rest=min(rest,length(v[m]));
+  vec2 share=vec2(length(v[one]),length(v[two]));
+  share/=share+1.6*rest;
+  vec2 line=vec2(dot(c,g[one])-off[one],dot(c,g[two])-off[two]), whole=floor(line+0.5), past=line-whole;
+  past=sign(past)*(max(abs(past)-0.5*share,0.0)/(1.0-share)+0.01*abs(past));
+  past=whole+vec2(off[one],off[two])+past;
+  c=vec2(past.x*g[two].y-past.y*g[one].y, past.y*g[one].x-past.x*g[two].x)/D;
+  for(int m=0;m<5;m++){
+    n[m]=ceil(dot(c,g[m])-off[m]);
+    r-=n[m]*v[m];
+  }
+  Tile t=Tile(v[0],v[1],vec2(0.5),0.0,1.0,vec2(0.0),0.0);
+  for(int turn=0;turn<16;turn++){
+    // Seen from this corner, the point lies between two edges next to one another in the order they go round, whether they start here or not. On the ground the order is the same
+    int l=0, k=0;
+    for(int m=0;m<5;m++){
+      way[m]=cross2(r,v[m])>=0.0 ? 1.0 : -1.0;
+      far[m]=way[m]*(n[m]+off[m]-0.5)+0.5;
+      if(way[m]*way[l]*cross2(v[m],v[l])>0.0) l=m;
+      if(way[m]*way[k]*cross2(v[k],v[m])>0.0) k=m;
+    }
+    vec2 w=way[l]*g[l]-way[k]*g[k];
+    // Of all pairs of lines round this place, the two that cross furthest that way: for each that has it in between, the crossing is no nearer than the true one
+    float best=1e18;
+    for(int i=0;i<5;i++) for(int j=0;j<5;j++){
+      vec2 L=way[i]*g[i], R=-way[j]*g[j];
+      float d=cross2(R,L);
+      if(i==j || d<0.1) continue;
+      float here=(cross2(R,w)*far[i]+cross2(w,L)*(1.0-far[j]))/d;
+      if(here<best){ best=here; l=i; k=j; }
+    }
+    vec2 L=way[l]*v[l], R=-way[k]*v[k];
+    float d=cross2(R,L), x=cross2(R,r)/d, y=cross2(r,L)/d;
+    if(max(x,y)<=1.0 || turn==15){
+      vec2 low=vec2(way[l]>0.0 ? 0.0 : -1.0, way[k]>0.0 ? -1.0 : 0.0);
+      t=Tile(v[l],v[k],clamp(vec2(way[l]>0.0 ? x : 1.0-x, way[k]>0.0 ? 1.0-y : y),0.0,1.0),float(l),float(k),vec2(n[l],n[k])+low,n[0]+n[1]+n[2]+n[3]+n[4]+low.x+low.y+uMove[2].y);
+      break;
+    }
+    if(x>=y){ n[l]+=way[l]; r-=L; } else { n[k]-=way[k]; r-=R; }
+  }
+  return t;
+}
+float stepped(float from, float to){ return smoothstep(from,to,uMove[0].w); }
+bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, int styleA, int styleB, inout Shown s){
+  Tile t=tileAt(p-uMove[0].xy);
+  vec2 sides, away, q=cornered(t.u,t.a,t.b,sides,away);
+  float edge=min(away.x,away.y), thin=abs(cross2(t.a,t.b))/max(length(t.a),length(t.b)), unit=uMove[2].z, side=unit*A.cam.w, thinnest=1e3;
+  for(int m=0;m<5;m++) for(int k=0;k<m;k++) thinnest=min(thinnest,abs(cross2(edgeOf(m),edgeOf(k)))/max(length(edgeOf(m)),length(edgeOf(k))));
+  s.w=uMove[0].z;
+  // (Four looks are enough for that here, but for what is a third of a pixel wide. And nobody can see ribbons a tenth of that wide)
+  float ribbon=1e3;
+  for(int m=0;m<5;m++) ribbon=min(ribbon,length(edgeOf(m)));
+  s.crowding=smoothstep(0.05*px,0.3*px,ribbon)*max(min(0.5*px/thin,0.35), 0.23*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,thinnest)));
+  if(first && s.crowding>0.12) return false;
+  vec2 pair=mod(uMove[5].zw,10.0);
+  bool open=uMove[5].z>99.0 && (t.l==pair.x && t.k==pair.y || t.l==pair.y && t.k==pair.x);
+  if(open){
+    bool same=t.l==pair.x;
+    vec2 on=same ? t.at+t.u : (t.at+t.u).yx, a=same ? t.a : t.b, b=same ? t.b : t.a;
+    if(mod(uMove[5].z,100.0)>9.0){ on.x=-on.x; a=-a; }
+    if(uMove[5].w>9.0){ on.y=-on.y; b=-b; }
+    vec2 wide=uMove[7].zw*B.cam.w, y=uMove[6].xy+rot(-uMove[6].z)*landed(on,a,b,uMove[7].xy,wide,abs(uMove[6].w-0.5*PI)>0.1,vec2(cos(uMove[6].w),sin(uMove[6].w)));
+    s.F=fields(B,uStyle[styleB],fold(B,y),px*max(wide.x,wide.y),rad,1.0);
+    s.style=uStyle[styleB];
+  } else {
+    // As foldPenrose() has it: a tile is two triangles with their tips at the corners in the middle, and pressed into one shape. Then c is its end with a number of its own
+    const float HALF=0.589;
+    vec2 n=t.u.y<=t.u.x ? vec2(1.0-t.u.x,t.u.y) : vec2(1.0-t.u.y,t.u.x), along=vec2(cos(HALF),sin(HALF)), v=vec2(0.0);
+    if(t.number>-0.5) n=n.yx;                              // x: how near c this is, and y: how near the other end
+    float come=1.0-stepped(0.0,0.45), swing=stepped(0.45,0.92), narrow=stepped(0.8,1.0);
+    vec2 down=vec2(along.x,-along.y);
+    if(come>0.0){
+      // Not all edges are alike there, and an edge that gets shorter shows less and less, from either end. So first two mirrors come in, and then every edge is the same, there and back
+      float tip=1.0-n.x-n.y, low=-0.5*along.y*come;
+      if(n.y>tip){ float was=n.y; n.y=tip; tip=was; }
+      n.x=min(n.x,tip+come);
+      v=n.x*along+n.y*down;
+      v.y=low+abs(v.y-low);
+    } else {
+      // Now what a tile shows goes by its nearest edge alone, how far along that and how far in. The mirrors across it still run as they did, and swing round to where they are in cornered()
+      vec2 m=vec2(max(n.x,n.y),min(n.x,n.y));
+      m.x=min(m.x,1.0-(1.0-swing)*m.y-m.x);
+      m=vec2(max(m.x,m.y),min(m.x,m.y));
+      float c=dot(t.a,t.b)/(length(t.a)*length(t.b))*sides.x*sides.y, much=stepped(0.45,0.8)*smoothstep(0.55,0.95,abs(c));
+      m=vec2(m.x+much*c*m.y, m.y*mix(1.0,sqrt(max(1.0-c*c,0.0)),much));
+      if(away.x>away.y) q=q.yx;
+      m=mix(m,q/unit,narrow);
+      v=m.x*along+m.y*mix(down,vec2(along.y,-along.x),swing);
+    }
+    float kind=abs(t.l-t.k);
+    Fold f=plainFold();
+    f.q=side*v;
+    f.edge=edge*A.cam.w;
+    f.odd=kind>1.5 && kind<3.5 ? 0.0 : 1.0;                // the thin tiles, and the thick
+    f.tint=mix(1.10,0.80,f.odd);
+    s.F=fields(A,uStyle[styleA],f,px*A.cam.w,rad,1.0);
+    s.style=uStyle[styleA];
+  }
+  s.F.blend=1.0;
+  s.F.dark=over(s.F.dark, uMove[2].w*line(edge,min(0.006,0.1*thin),1.4*px,1.0)*smoothstep(2.0*px,7.0*px,thin));
+  return true;
+}
+
 bool straight(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   if(STAGE==10) return weave(p,px,rad,first,A,B,s);
   if(STAGE==11) return tilt(p,px,rad,first,A,B,s);
   if(STAGE==12) return fan(p,px,rad,first,A,B,s);
   if(STAGE==13) return pleat(p,px,rad,first,A,B,s);
+  if(STAGE==14) return collapse(p,px,rad,first,A,B,0,1,s);
   return true;
 }
