@@ -206,6 +206,18 @@ float swept(float order){
 }
 
 float mostLooks=6.0;                              // how many looks across a pixel it may take, for main(): the quilt is crowded in so many places that more than 3 would be slow, and so would they be where two textures show
+
+// All the mirrors that one look at a pixel met, as a single move, so that the next looks at the same pixel need not meet them one by one. As the moves in uMove, of the
+// point or, if heldTurned, of its mirror image. heldMet: how often it met each of the first three
+bool heldReady=false, heldTurned=false;
+vec2 heldA=vec2(1.0,0.0), heldB=vec2(0.0);
+vec3 heldMet=vec3(0.0);
+vec2 moved(vec2 a, vec2 b, float k, vec2 z){ return cdiv(cmul(a,z)+b, vec2(a.x,-a.y)-k*cmul(vec2(b.x,-b.y),z)); }
+void meet(vec2 p, vec2 q, float k){                // one more mirror: first the mirror image, then the move p, q
+  vec2 a=vec2(heldA.x,-heldA.y), b=vec2(heldB.x,-heldB.y);
+  heldTurned=!heldTurned;
+  heldA=cmul(p,a)-k*cmul(q,vec2(b.x,-b.y)); heldB=cmul(p,b)+cmul(q,vec2(a.x,-a.y));
+}
 bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float k=uMove[1].x, c=uMove[4].x, c4=uMove[4].y, beyond, shade=1.0, size=length(uMove[0].zw);
   vec2 y=cmul(uMove[0].zw,p)+uMove[0].xy, way=uMove[3].xy, third=uMove[3].zw, nrm=vec2(-way.y,way.x);
@@ -229,6 +241,25 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     float grow;
     rowed(A,z,mod(floor(uMove[4].w),2.0)>0.5,uMove[6],tile,tileKind,grow,away);
     size*=grow;
+  }
+  if(!first && c4<=0.0){
+    if(!heldReady){
+      heldReady=true;
+      vec2 at=z;
+      for(int i=0;i<48;i++){
+        bool still=true;
+        if(at.y<0.0){ at.y=-at.y; heldMet.x+=1.0; meet(vec2(1.0,0.0),vec2(0.0),k); still=false; }
+        float dn=dot(at,nrm);
+        if(dn>0.0){ at-=2.0*dn*nrm; heldMet.y+=1.0; meet(way,vec2(0.0),k); still=false; }
+        d3=2.0*dot(third,at)+c*(1.0-k*dot(at,at));
+        if(d3<0.0){ at=(at-d3*third)/(1.0-d3*k*c); heldMet.z+=1.0; meet(vec2(-third.y,third.x),vec2(0.0,c),k); still=false; }
+        if(still) break;
+      }
+    }
+    met=heldMet;
+    if(heldTurned){ z.y=-z.y; lamp.y=-lamp.y; }
+    z=moved(heldA,heldB,k,z);
+    if(lit) lamp=moved(heldA,heldB,k,lamp);
   }
   for(int i=0;i<48;i++){
     bool still=true;
@@ -269,6 +300,18 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   }
   w=w<0.001 ? 0.0 : w>0.999 ? 1.0 : w;
 
+  if(!first){
+    if(w<0.5){
+      Fold f=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,uMove[5].z-8.0*wallB,tile,tileKind);
+      if(dwindles(A)) s.crowding=px*f.size/roomOf(A);
+      s.w=0.0; s.F=fields(A,uStyle[0],f,px,rad,1.0);
+    } else {
+      Fold f=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,tile,tileKind);
+      if(dwindles(B)) s.crowding=px*f.size/roomOf(B);
+      s.w=1.0; s.F=fields(B,uStyle[1],f,px,rad,1.0); s.style=uStyle[1];
+    }
+    return true;
+  }
   Fold fa=plainFold(), fb=plainFold();
   if(w<1.0){
     fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,uMove[5].z-8.0*wallB,tile,tileKind);
