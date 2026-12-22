@@ -160,10 +160,12 @@ function motionOf(n) {
   const turned = travel(between(25, 45, r(83)), (j) => most * hand * (0.55 + 0.45 * rnd(n, 800 + j)));
   const upright = wander(n, 0, between(35, 55, r(83)));      // cubes only look like cubes while they stand upright
 
-  // breathing: over all it can bear if the scene is about that, or else part of it, anywhere in there
-  const [closest, widest] = ZOOM(sc), share = lead === 'breathe' ? between(0.8, 1, r(84)) : lead === 'dive' ? 0.25 : between(0.35, 0.65, r(84));
+  // breathing: every scene swells and shrinks all the time, over most of what it can bear, in two to three minutes. On the main branch that is a good part of what makes it feel alive.
+  // A wave that wanders a little, as a line that only wanders seldom gets far and often all but stops
+  const [closest, widest] = ZOOM(sc), share = lead === 'breathe' ? 1 : between(0.8, 1, r(84));
   const low = lerp(closest, widest - share * (widest - closest), sc.fam === DISC && lead === 'glide' ? 0.15 * r(85) : r(85));
-  const breath = wander(n, 1, lead === 'breathe' ? between(38, 60, r(86)) : between(45, 80, r(86))), atHome = wander(n, 2, 50);
+  const breathing = (channel, period, at) => { const strays = wander(n, channel, 50); return (x) => 0.85 * Math.sin(6.283 * (x / period + at)) + 0.15 * strays(x); };
+  const breath = breathing(1, lead === 'breathe' ? between(90, 125, r(86)) : between(120, 185, r(86)), r(79)), atHome = breathing(2, between(100, 150, r(78)), r(77));
 
   // leaning, and orbits
   const leaning = roaming(n, 4, between(40, 70, r(87))), homely = roaming(n, 6, 32), far = kind.lean * (lead === 'lean' ? 1.15 : lead === 'orbit' ? 0.3 : lead === 'glide' ? 0.5 : between(0.4, 0.8, r(88)));

@@ -1091,8 +1091,25 @@ Fold foldLagoons(Layer L, vec2 y){
 // the plane along every cell's sides, along the line from its point to each of its corners, and half-way between every two of those lines,
 // and it folds flat like paper: neighbours mirror each other exactly, however unlike they are, and nothing is stretched.
 struct Around { vec2 to[12]; };                   // the way from a cell's point to each of its neighbours'
+// The middle of the circle through the cell's point and two others
+vec2 middleOf(vec2 a, vec2 b){ float d=a.x*b.y-a.y*b.x; return 0.5*(dot(a,a)*vec2(b.y,-b.x)-dot(b,b)*vec2(a.y,-a.x))/(abs(d)<1e-6 ? 1e-6 : d); }
+// A corner of a cell, between neighbours s and t. Where four cells all but meet, a short side shrinks to nothing and another one grows across it, and there the corner changes its speed all at once,
+// and with it all that hangs from it. So as a fourth cell comes close, it goes over to a point that belongs to all four alike, and moves evenly through that. All of them find the same one.
+// round1: how close that is, as a share of the way to the corner
+vec2 cornerOf(Around near, int count, int s, int t, float round1){
+  vec2 a=near.to[s], b=near.to[t], c=middleOf(a,b), moved=c;
+  float R=max(length(c),1e-6);
+  for(int i=0;i<count;i++){
+    if(i==s || i==t) continue;
+    vec2 d=near.to[i];
+    float off=length(c-d)/R-1.0;
+    if(off<round1) moved+=(1.0-smoothstep(0.0,round1,off))*(0.25*(c+middleOf(a,d)+middleOf(b,d)+a+middleOf(b-a,d-a))-c);
+  }
+  return moved;
+}
 // count: how many of them there are. v: the way from the cell's point to here. Comes back as where that lands, with the nearest corner of the cell straight ahead along x, but not yet folded along
-// the line to it, which takes an abs(v.y). Returns the distance to the cell's side.
+// the line to it, which takes an abs(v.y). round1: see above. While a sunflower's mirrors come in from afar it has to be 0: seeds.js counts on the corners themselves for the piece that they come in
+// from. Returns the distance to the cell's side.
 float foldCell(inout vec2 v, Around near, int count, float round1){
   float r=length(v), least=1e9, edge=1e9;
   vec2 u=r>1e-9 ? v/r : vec2(1.0,0.0);
@@ -1104,23 +1121,28 @@ float foldCell(inout vec2 v, Around near, int count, float round1){
     if(on>1e-6 && mid<least*on){ least=mid/on; ahead=i; }
   }
   vec2 m=0.5*near.to[ahead], along=vec2(-m.y,m.x);
-  // And its two ends: x is where the first of the others cuts it off, y where the next would. Where four cells meet the two trade places, and the end changes its speed all at
-  // once, and with it all that hangs from it. That shows, the more so from close by, so this goes by a point a little inside instead, rounded off where the two are close, by
-  // round1. The neighbour across the side finds the same one. While a sunflower's mirrors come in from afar it has to be 0: seeds.js counts on the corners themselves for the piece that they come in from
-  vec2 lo=vec2(1e3), hi=vec2(1e3);
+  // and its two ends, where the first of the others cut it off
+  float lo=1e3, hi=1e3;
+  int before=ahead, after=ahead;
   for(int i=0;i<count;i++){
     if(i==ahead) continue;
     vec2 d=near.to[i];
     float g=dot(d,along), t=(0.5*dot(d,d)-dot(d,m))/abs(g);
-    if(g>0.0) hi=t<hi.x ? vec2(t,hi.x) : vec2(hi.x,min(hi.y,t)); else if(g<0.0) lo=t<lo.x ? vec2(t,lo.x) : vec2(lo.x,min(lo.y,t));
+    if(g>0.0 && t<hi){ hi=t; after=i; } else if(g<0.0 && t<lo){ lo=t; before=i; }
   }
-  vec2 cut=max(round1-vec2(lo.y-lo.x,hi.y-hi.x),0.0)/max(round1,1e-6);
-  cut*=cut*cut*round1/6.0;                        // (a cube, so that it does not begin with a push either)
-  vec2 a=normalize(m-(lo.x-cut.x)*along), b=normalize(m+(hi.x-cut.y)*along), corner=m-lo.x*along;
-  if(dot(b,u)>dot(a,u)){ a=b; corner=m+hi.x*along; }
-  // but close to the line to the corner by the corner itself, or the two sides of that line would not meet
-  corner=normalize(corner);
-  a=normalize(mix(corner,a,smoothstep(0.0,0.15,abs(corner.x*u.y-corner.y*u.x))));
+  vec2 one=m-lo*along, two=m+hi*along;
+  if(round1>0.0){
+    if(before!=ahead) one=cornerOf(near,count,ahead,before,round1);
+    if(after!=ahead) two=cornerOf(near,count,ahead,after,round1);
+  }
+  vec2 a=normalize(one), b=normalize(two), corner=one;
+  if(dot(b,u)>dot(a,u)){ a=b; corner=two; }
+  if(round1>0.0){
+    // The cell across the side has to find the same, so there it goes by the point of the side that is nearest to the corner. On the line to the corner it goes by the corner itself, as the next side does
+    float off=a.x*v.y-a.y*v.x, side=max(edge,0.0);
+    vec2 level=normalize(m+along*dot(corner-m,along)/dot(along,along));
+    a=normalize(mix(a,level,off*off/(off*off+side*side+1e-12)));
+  }
   v=vec2(dot(a,v),a.x*v.y-a.y*v.x);
   return max(edge,0.0);
 }

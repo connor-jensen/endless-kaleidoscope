@@ -232,7 +232,7 @@ function layer(n, seconds, arrival, over, leaving, corner) {
     const { here, ray, side, margin, middle } = sc.home, whole = Math.floor(flow), keep = 1 - 0.65 * ease(0.6, 1, a);
     p0 = [shrink(reach / margin, sc.R1, x), ...middle.map((v) => v * keep), flow - whole];
     p1 = [whole, 10 * sc.by + sc.ease, sc.swap, 1];
-    anim = [...here, ray, side * (1 + 0.15 * ease(0.75, 1, a))];          // (how much the corners of the seeds are rounded: see foldCell)
+    anim = [...here, ray, side * (1 + 0.25 * ease(0.75, 1, a))];          // (how much the corners of the seeds are rounded: see foldCell)
   } else if (sc.fam === FAMILY.ROSETTE) {
     // its middle starts far away, as the spiral's does, and its tiles only bend once they are on screen
     p0 = [shrink(faraway(0.146 / Math.hypot(...sc.C)) + close, close, x) - close, rest(flow, 2), sc.puff * ease(0.4, 1, a), sc.rows];

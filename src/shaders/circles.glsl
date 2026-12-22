@@ -328,7 +328,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float size=soon>100.0 ? 1.0 : sqrt(1.0-exp(-min(soon*max(out2,1e-7),30.0)));
   if(open>0.0) v*=1.0-0.5*open/out1;               // what is in the seed moves out from its middle with the opening, half as far
   vec2 w=v;
-  f.edge=foldCell(w,near,12,0.15);
+  f.edge=foldCell(w,near,12,0.25);
   if(open>0.0) f.edge=min(f.edge,rim/smoothstep(0.0,0.3,open));                // the shade round the opening deepens as that grows
   size/=uMove[7].z;
   f.edge/=size;

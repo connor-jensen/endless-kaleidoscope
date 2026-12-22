@@ -59,7 +59,7 @@ const OPENS_OUT = 0.75;
  */
 const DIVES = 0.8;
 /** How often it is the new one, where both do. Mostly: elsewhere it more often can only be the old one, and in all the camera is to come out about as often as it falls in. */
-const RISES = 0.95;
+const RISES = 0.65;
 /** For how long the camera dives with nothing else going on, in seconds: before the next scene's mirrors are to be seen, or after the last one's have gone. The scene rests for that much longer. */
 const DIVE_ALONE = [66, 92];
 /** The same for those with only one kind of transformation: see kindsOf below. */
@@ -68,8 +68,11 @@ const LIKED_ONE_WAY = 0.3;
 const LIKED_NO_WAY = 0.1;
 /** How many scenes a layout stays away for, at least, unless there is no other way on. The room is needed too often for that. */
 const RESTS = 7, RESTS_OF = { [FAMILY.ROOM]: 3 };
-/** How often a scene does not rest at all, or only for a moment, so that two changes run on into one long one; and how long others rest at most, in seconds. */
-const PASSING = 0.25, PASSING_OF = { [FAMILY.ROOM]: 0.65 }, LONGEST_REST = 40;
+/**
+ * How long a scene is there by itself between two changes, in seconds: long enough to be looked at, and none much longer than another. The room comes far more often than the rest, so it
+ * takes less. One that the camera dives in has that to show, and hardly needs any more.
+ */
+const REST = [16, 32], REST_OF = { [FAMILY.ROOM]: [9, 18] }, REST_BESIDE_DIVE = [3, 8];
 
 // ---------- which layouts can become which ----------
 const LAYOUTS = Object.values(FAMILY);
@@ -155,8 +158,7 @@ export function dealer(all) {
     const r = (salt) => rnd(n, 2200 + salt), { pair, layout, change: asked } = pins(), wanted = all.find((c) => c.kind === asked);
     const pinned = pair ? pair[isPinned(n) ? 0 : 1] : layout !== undefined && isPinned(n) ? layout : undefined;
     const restOf = (fam) => {
-      if (r(0) < (PASSING_OF[fam] ?? PASSING)) return 2 * r(1);
-      return 4 + (LONGEST_REST - 4) * r(1) ** 1.5;
+      return between(...(REST_OF[fam] ?? REST), r(1));
     };
     if (n === 0) {
       const fam = pinned ?? FAMILY.WEDGE;                   // the opening scene
@@ -194,7 +196,7 @@ export function dealer(all) {
         const leaving = way > 0 ? beside : entry;
         if (moving) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
-          const [old, next] = way > 0 ? [from, sc] : [sc, from], falls = ENDLESS.includes(old.fam), rises = ENDLESS.includes(next.fam), free = (falls || rises) && r(150 + draw) < DIVES ? (falls && rises ? r(180 + draw) < RISES : rises) : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
+          const [old, next] = way > 0 ? [from, sc] : [sc, from], falls = ENDLESS.includes(old.fam) && !known(old.n)?.rises, rises = ENDLESS.includes(next.fam), free = (falls || rises) && r(150 + draw) < DIVES ? (falls && rises ? r(180 + draw) < RISES : rises) : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
           // (its own mirrors have just come in, or are about to: not out again as well)
           const mine = way > 0 ? past(n - 2) : past(n + 1);
@@ -209,8 +211,10 @@ export function dealer(all) {
         put(n, entry);
         // The scene that is dived into stays for longer. (Before scene 0 only the one that is being put in can: the start of the other is settled.)
         const { opens } = entry.found ?? {}, alone = between(...DIVE_ALONE, r(170));
-        if (moving && !opens && ENDLESS.includes(leaving.fam)) { leaving.falls = alone; leaving.rest += alone; entry.start += way * alone; }
-        if (moving && opens && way > 0 && ENDLESS.includes(fam)) { entry.rises = alone; entry.rest += alone; }
+        // Not one that the camera has just come up out of, or it would be there for twice as long as any other
+        const whole = alone + between(...REST_BESIDE_DIVE, r(171));
+        if (moving && !opens && ENDLESS.includes(leaving.fam) && !leaving.rises) { entry.start += way * (whole - leaving.rest); leaving.falls = alone; leaving.rest = whole; }
+        if (moving && opens && way > 0 && ENDLESS.includes(fam)) { entry.rises = alone; entry.rest = whole; }
         Object.assign(leaving, { long, change: moving ? null : change, way: moving ? (entry.found.opens ? -1 : 1) : side * way, opens: moving && entry.found.opens, travel: moving ? entry.found.travel : undefined });
         delete entry.found;
         return true;
