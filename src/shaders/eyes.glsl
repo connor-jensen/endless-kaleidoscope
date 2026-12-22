@@ -100,6 +100,28 @@ float inRibbons(float x, float open, float wide){
   return clamp(1.01*share-0.005,0.0,1.0);          // so that what a GPU makes of a whole pixel is a whole one
 }
 
+// The windows through which two textures change places: see eyes.js. x, y: a point on the floor, across the arms and along them, with a window round every whole number.
+// size: how large a small step on screen is there. rim: how far from the eye. Comes back as how much of the pixel is in one, and open: how far open they are there.
+float covered(float d, float open, float wide){ return clamp((open*(1.0+wide)-d)/max(wide,1e-6),0.0,1.0); }      // d: 0 in the middle of a window, and 1 where the last of the rest is
+float windowed(float x, float y, float size, float px, float rim, out float open){
+  float kind=uMove[5].x, away=log(1.0+8.0/(size+0.25)), wide=px*size*uMove[6].x, tall=px*size*uMove[6].z, most=max(wide,tall);      // (pixels, on the windows' own scale)
+  open=smoothstep(0.0,1.0,uMove[5].w*(uMove[5].y-away)/uMove[5].z);
+  if(open<=0.0 || open>=1.0) return open;
+  if(kind>3.5){                                    // rings
+    float k=uMove[6].w, r=log(max(rim,1e-6))*k-uMove[7].x;
+    return covered(2.0*abs(r-floor(r+0.5)),open,2.0*k*px/max(rim,1e-6));
+  }
+  x*=uMove[6].x;                                   // several to a tile
+  if(kind<0.5) return covered(2.0*abs(x-floor(x+0.5)),open,2.0*wide);      // arms
+  vec2 cell=floor(vec2(x,y)+0.5), d=abs(vec2(x,y)-cell);
+  if(kind<1.5) return covered(d.x+d.y,open,length(vec2(wide,tall)));
+  if(kind<2.5) return covered(1.41421356*length(d),open,1.41421356*most);
+  // a weave: every other tile opens the other way
+  if(mod(cell.x+cell.y,2.0)>0.5) d=d.yx;
+  float one=covered(2.0*d.x,open,2.0*most), next=covered(2.0*d.y,open,2.0*most), edge=0.5-max(d.x,d.y);
+  return mix(one,next,clamp(0.5-edge/max(most,1e-6),0.0,0.5));
+}
+
 // A pixel on the edge between two tiles: so much of each.
 Fields besides(Fields a, Fields b, float w){
   return Fields(mix(a.tone,b.tone,w), mix(a.accent,b.accent,w), mix(a.light,b.light,w), mix(a.glow,b.glow,w), mix(a.wash,b.wash,w),
@@ -111,13 +133,15 @@ Fields besides(Fields a, Fields b, float w){
 bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float open=uMove[2].w, fit=uMove[1].w, wide=uMove[3].z, unit=uMove[4].z, size;
   bool far=uMove[1].z>0.5;
-vec2 u;
+  vec2 u;
   if(STAGE==31){
     float away;
     u=openFloor(p,uMove[0].xy,uMove[0].zw,uMove[1].xy,far,open,size,away);
     open=mix(smoothstep(0.3,3.0,log(max(away,1e-9))),1.0,open);
   } else u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,far,size);
-  float x=uMove[2].x+u.x, share=inRibbons(x,open,px*size);
+  float x=uMove[2].x+u.x, share;
+  if(STAGE==31 || uMove[5].x<0.0) share=inRibbons(x,open,px*size);
+  else share=windowed(x,uMove[6].y+u.y*uMove[6].z,size,px,length(p-uMove[0].zw+cdiv(vec2(1.0,0.0),uMove[0].xy)),open);
 
   Fold fa=plainFold(), fb=plainFold();
   if(share<1.0){
@@ -145,21 +169,23 @@ vec2 u;
   return true;
 }
 
-// 32. Wind: from one layout with an eye to another. They change places while no eye is to be seen.
+// 32. Wind: from one layout with an eye to another. They change places round one of the two.
 bool wound(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  float open=uMove[2].w, size;
+  float open, size;
   vec2 u;
   if(uMove[1].w<0.5) u=eyeFloor(A,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
   else u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
-  float x=uMove[2].x+u.x, share=inRibbons(x,open,px*size);
+  float x=uMove[2].x+u.x, share=windowed(x,uMove[6].y+u.y*uMove[6].z,size,px,length(p-uMove[0].zw+cdiv(vec2(1.0,0.0),uMove[0].xy)),open);
 
   Fold fa=plainFold(), fb=plainFold();
   if(share<1.0){
-    fa=eyeTile(A,cmul(vec2(x*uMove[3].x+uMove[3].y,(uMove[2].y+u.y)*uMove[3].x),uMove[3].zw),size*uMove[3].x);
+    float fit=uMove[7].y, middle=floor(x)+0.5;     // see curled()
+    fa=eyeTile(A,cmul(vec2((middle+(x-middle)*fit)*uMove[3].x+uMove[3].y,(uMove[2].y+u.y*fit)*uMove[3].x),uMove[3].zw),size*uMove[3].x*fit);
     s.crowding=px*fa.size/roomOf(A);
   }
   if(share>0.0){
-    fb=eyeTile(B,cmul(vec2((x-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y)*uMove[4].x),uMove[4].zw),size*uMove[4].x);
+    float fit=uMove[7].z, middle=floor(x+0.5);
+    fb=eyeTile(B,cmul(vec2((middle+(x-middle)*fit-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y*fit)*uMove[4].x),uMove[4].zw),size*uMove[4].x*fit);
     s.crowding=max(s.crowding,px*fb.size/roomOf(B));
   }
   if(first && s.crowding>TOO_CROWDED) return false;
