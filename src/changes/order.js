@@ -32,7 +32,7 @@ const LIKE = { drift: 'fan' };
 /** Where a kind is not at its best, how readily it is taken between two such scenes, against what it is otherwise. */
 const WEAKER = { drift: (a) => (a.count < 5 ? 0.3 : 1) };        // (stars of three or four mirrors)
 /** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [76, 125], NEEDS = { tilt: [95, 125], stack: [95, 130], wind: [105, 135] };
+const SECONDS = [76, 125], NEEDS = { tilt: [95, 125], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [105, 135], flatten: [105, 135] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
@@ -186,7 +186,9 @@ export function dealer(all) {
       return false;
     }
 
-    const everywhere = [...waysOf(from.fam), ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam) && !(stranded && kindsOf(fam) === 0)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
+    // One that joins two layouts whichever comes first is played as it is written, not backwards. (`wind` can only be played that way)
+    const ways = waysOf(from.fam), forward = ways.filter(({ change, side, fam }) => side === way || !ways.some((o) => o.change === change && o.fam === fam && o.side === way));
+    const everywhere = [...forward, ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam) && !(stranded && kindsOf(fam) === 0)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
     let tries = 0;
     for (const { rests, strict } of [{ rests: 1, strict: true }, { rests: 0.5, strict: true }, { rests: 0, strict: true }, { rests: 0, strict: false }]) {
       const away = (fam) => pinned !== undefined || ago(layouts, fam) > Math.max(2, Math.round(rests * (RESTS_OF[fam] ?? RESTS)));
