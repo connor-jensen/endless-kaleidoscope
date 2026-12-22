@@ -3,11 +3,12 @@
 //
 // All of these find the one real cell first, with mirrors that are on the move, and only then ask which of the two scenes that place in it belongs to. So the
 // line between the two is mirrored like everything else.
+const float CROWDED_ROOM=0.12;                   // CROWDED in main.glsl, which comes after this
 
 // Hands over the fields of one scene. f: where the point is in it. px: the size of a pixel in its layout, before any mirror.
 bool shown(Layer L, Style st, float which, Fold f, float px, float rad, float room, bool first, inout Shown s){
   s.crowding=px*f.size/room;
-  if(first && s.crowding>CROWDED) return false;
+  if(first && s.crowding>CROWDED_ROOM) return false;
   s.F=fields(L,st,f,px,rad,1.0); s.style=st; s.w=which; s.light=f.traps;
   return true;
 }
@@ -69,7 +70,7 @@ bool holes(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   return true;
 }
 
-// 41. Bend: the walls of a room bulge back into round mirrors, and more of those grow from its corners. uMove[0]: how many mirrors there are, plus ten times how many times the same it all
+// 41. Bulge: the walls of a room bend back into round mirrors, and more of those grow from its corners. uMove[0]: how many mirrors there are, plus ten times how many times the same it all
 // lies round the middle, and negative if the new layout is turned by half a step against this; how far all of it has got; and how far the disc has glided. uMove[1]: 1 over the radius of the wall
 // round everything, how far the new texture has filled the cell, how far out that is, and how far out the cell goes. Then the mirrors, one each: direction, nearest point, bend.
 
@@ -275,7 +276,7 @@ bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
     }
     if(inside>0.0){
       bool whole=shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,isFlower(B) || isLagoons(B) ? roomOf(B) : roomIn(B),first,s);
-      s.crowding=min(s.crowding,CROWDED*mix(isFlower(B) || isRose(B) ? 2.0 : 2.9,12.0,smoothstep(0.6,1.0,grown)));       // a flower that is small all over would take too many looks
+      s.crowding=min(s.crowding,CROWDED_ROOM*mix(isFlower(B) || isRose(B) ? 2.0 : 2.9,12.0,smoothstep(0.6,1.0,grown)));       // a flower that is small all over would take too many looks
       return whole;
     }
   }
