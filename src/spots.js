@@ -88,13 +88,13 @@ export function spotOf(sc) {
         const d = [z[0] - sc.c[0], z[1] - sc.c[1]], size = Math.hypot(...d) ** (1 / sc.power), a = Math.atan2(d[1], d[0]) / sc.power;
         z = Array.from({ length: sc.power }, (_, k) => turned(size, a + 2 * Math.PI * k / sc.power)).sort((p, q) => Math.hypot(p[0] - z[0], p[1] - z[1]) - Math.hypot(q[0] - z[0], q[1] - z[1]))[0];
       }
-      return { at: z.map((v) => v * sc.R1), floor: 1.2 };
+      return { at: z.map((v) => v * sc.R1), floor: 2 };
     }
-    case F.SUNFLOWER: return { at: sc.home.middle.map((v) => -0.35 * sc.R1 * v), floor: 2.4 };          // its middle, where every seed is smaller than the last. frame.js keeps it this far off
+    case F.SUNFLOWER: return { at: sc.home.middle.map((v) => -0.35 * sc.R1 * v), floor: 3.4 };          // its middle, where every seed is smaller than the last. frame.js keeps it this far off
     // the middle of a seam, where the tiles of two patches shrink away. The discs in them stop turning on the way there, or the tiles would race along it
-    case F.QUILT: return { at: turned(sc.R1 * (sc.four ? 0.5 : 0.28867513), sc.four ? Math.floor(r * 4) * Math.PI / 2 : Math.PI / 3 + Math.floor(r * 3) * 2 * Math.PI / 3), floor: 2, still: true };
+    case F.QUILT: return { at: turned(sc.R1 * (sc.four ? 0.5 : 0.28867513), sc.four ? Math.floor(r * 4) * Math.PI / 2 : Math.PI / 3 + Math.floor(r * 3) * 2 * Math.PI / 3), floor: 3.2, still: true };
     case F.SNOWFLAKE: return sc.count ? { at: turned(sc.tips, Math.floor(r * sc.count) * 2 * Math.PI / sc.count), floor: 0.8 } : null;
-    case F.FRACTAL: return { at: finestOf(sc), floor: 1.3 };
+    case F.FRACTAL: return { at: finestOf(sc), floor: 2.6 };
     default: return null;
   }
 }

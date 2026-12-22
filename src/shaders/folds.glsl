@@ -1105,8 +1105,8 @@ float foldCell(inout vec2 v, Around near, int count, float round1){
   }
   vec2 m=0.5*near.to[ahead], along=vec2(-m.y,m.x);
   // And its two ends: x is where the first of the others cuts it off, y where the next would. Where four cells meet the two trade places, and the end changes its speed all at
-  // once, and with it all that hangs from it. While a sunflower straightens that shows, so then this goes by a point a little inside instead, rounded off where the two are close, by
-  // round1. The neighbour across the side finds the same one. At rest it has to be 0: seeds.js counts on the corners themselves for the piece that a sunflower's mirrors come in from
+  // once, and with it all that hangs from it. That shows, the more so from close by, so this goes by a point a little inside instead, rounded off where the two are close, by
+  // round1. The neighbour across the side finds the same one. While a sunflower's mirrors come in from afar it has to be 0: seeds.js counts on the corners themselves for the piece that they come in from
   vec2 lo=vec2(1e3), hi=vec2(1e3);
   for(int i=0;i<count;i++){
     if(i==ahead) continue;
@@ -1144,11 +1144,13 @@ vec4 spirals(float out2, float ease){
 float goldenTurn(float k){ float a=fract(k*0.3818359375)+k*0.0001300738; return 2.0*PI*(a-floor(a+0.5)); }
 Fold foldSunflower(Layer L, vec2 y){
   float S=L.p0.x, young=L.p0.w, ease=fract(L.p1.y), by=floor(0.1*L.p1.y);
-  vec2 w=rot(L.p1.x)*(y/S+L.p0.yz);
+  // Seeds are numbered from the middle, so every time a new one has come all of them count one more. What must not notice goes by the number
+  // that they keep, seed-L.p1.x. And nothing that steps on with them may be packed into one number with `ease`: that rounded it anew each time, and from close by the whole flower twitched
+  vec2 w=y/S+L.p0.yz;
   float out2=max(dot(w,w),1e-7), full=1.0-exp(-ease*out2);
   vec4 F=spirals(out2,ease);
   // The seeds near here lie on a grid, if one goes by their numbers and their angles. Find the corners of the square of it that this is in, and the nearest of those.
-  float age=out2+log(full)/ease-young, k=floor(age), da=age-k, dt=atan(w.y,w.x)-goldenTurn(k), det=F.x*F.w-F.y*F.z, steep=0.5*full/out2, least=1e9, seed=k;
+  float age=out2+log(full)/ease-young, k=floor(age), da=age-k, dt=atan(w.y,w.x)-goldenTurn(k-L.p1.x), det=F.x*F.w-F.y*F.z, steep=0.5*full/out2, least=1e9, seed=k;
   dt-=2.0*PI*floor(dt/(2.0*PI)+0.5);
   vec2 low=floor(vec2(da*F.w-F.y*dt, F.x*dt-F.z*da)/det);
   for(int c=0;c<4;c++){
@@ -1158,7 +1160,7 @@ Fold foldSunflower(Layer L, vec2 y){
   Around near;
   vec2 v;
   for(int pass=0;pass<4;pass++){                  // the grid is bent a little, so a neighbour may turn out to be nearer still
-    float grown=exp(ease*(seed+young)), far=seedOut(grown,ease,seed+young), a=goldenTurn(seed);
+    float grown=exp(ease*(seed+young)), far=seedOut(grown,ease,seed+young), a=goldenTurn(seed-L.p1.x);
     vec2 ray=vec2(cos(a),sin(a));
     v=w-far*ray;
     F=spirals(far*far,ease);
@@ -1178,15 +1180,16 @@ Fold foldSunflower(Layer L, vec2 y){
   }
   Fold f=plainFold();
   float size=sqrt(1.0-exp(-ease*out2));           // how large seeds are here: all alike, but for the small ones in the middle
-  f.edge=foldCell(v,near,8,0.0)/size;
+  float round1=abs(L.anim.w)-1.0;                 // see foldCell
+  f.edge=foldCell(v,near,8,round1)/size;
   v.y=abs(v.y);
   f.q=v/size; f.size=1.0/(S*size);
-  v.y*=L.anim.w;
+  v.y*=sign(L.anim.w);
   f.back=S*(L.anim.xy-L.p0.yz+cmul(v,vec2(cos(L.anim.z),sin(L.anim.z))));
   // In the piece the scene starts in nothing has been folded. What rounding makes of that is off by a tenth of a pixel, and all of the scene behind would move by that much when this one is gone
   if(dot(f.back-y,f.back-y)<4e-10*S*S) f.back=y;
   f.order=clamp(1.1*f.edge,0.0,1.0);
-  f.odd=mod(seed+floor(mod(L.p1.y,10.0)),by)<0.5 ? 1.0 : 0.0;       // every second or third seed is of the other kind, which brings out one family of spirals
+  f.odd=mod(seed-L.p1.x,by)<0.5 ? 1.0 : 0.0;       // every second or third seed is of the other kind, which brings out one family of spirals
   f.tint=mix(0.86,1.1,f.odd)*mix(0.62,1.05,smoothstep(0.0,0.6,f.edge));      // and each is rounded, so that it stands out from its neighbours
   return f;
 }

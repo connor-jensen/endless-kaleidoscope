@@ -47,8 +47,13 @@ const LIKED = { [FAMILY.ROOM]: 0.3 };
 const LIKED_BY_MIRRORS = { [FAMILY.ROOM]: 12 };
 /** How often mirrors open out rather than close in, where they could do either. More than half: those that have just closed in may not open again, so many of these fall through. */
 const OPENS_OUT = 0.75;
-/** How often a scene that shrinks away without end (see spots.js) has the next one's mirrors close in over it, rather than its own open out. Then the camera can dive into it. */
-const DIVES = 0.75;
+/**
+ * How often mirrors go the way that has the camera dive, where one of the two scenes shrinks away without end (see spots.js). If that is the old one, the next one's mirrors close in over it
+ * while the camera falls into it. If it is the new one, the old one's open out, and the camera is deep in the new one and comes out.
+ */
+const DIVES = 0.8;
+/** For how long the camera dives with nothing else going on, in seconds: before the next scene's mirrors are to be seen, or after the last one's have gone. The scene rests for that much longer. */
+const DIVE_ALONE = [66, 92];
 /** The same for those with only one kind of transformation: see kindsOf below. */
 const LIKED_ONE_WAY = 0.3;
 /** And for those with none, which take two arrivals of mirrors each time. */
@@ -181,7 +186,7 @@ export function dealer(all) {
         const leaving = way > 0 ? beside : entry;
         if (moving) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
-          const [old, next] = way > 0 ? [from, sc] : [sc, from], free = ENDLESS.includes(old.fam) && r(150 + draw) < DIVES ? false : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
+          const [old, next] = way > 0 ? [from, sc] : [sc, from], falls = ENDLESS.includes(old.fam), rises = ENDLESS.includes(next.fam), free = (falls || rises) && r(150 + draw) < DIVES ? (falls && rises ? r(180 + draw) < 0.5 : rises) : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
           // (its own mirrors have just come in, or are about to: not out again as well)
           const mine = way > 0 ? past(n - 2) : past(n + 1);
@@ -194,6 +199,10 @@ export function dealer(all) {
         }
         if (strict && !(yield* leads(sc, n + way, barred([likeOf(change.kind), lastKinds[0]]), [from.fam, fam], ahead))) continue;
         put(n, entry);
+        // The scene that is dived into stays for longer. (Before scene 0 only the one that is being put in can: the start of the other is settled.)
+        const { opens } = entry.found ?? {}, alone = between(...DIVE_ALONE, r(170));
+        if (moving && !opens && ENDLESS.includes(leaving.fam)) { leaving.falls = alone; leaving.rest += alone; entry.start += way * alone; }
+        if (moving && opens && way > 0 && ENDLESS.includes(fam)) { entry.rises = alone; entry.rest += alone; }
         Object.assign(leaving, { long, change: moving ? null : change, way: moving ? (entry.found.opens ? -1 : 1) : side * way, opens: moving && entry.found.opens, travel: moving ? entry.found.travel : undefined });
         delete entry.found;
         return true;

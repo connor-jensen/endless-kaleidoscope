@@ -8,7 +8,6 @@ import { scene, FAMILY } from './scenes.js';
 import { cameraAt, panOf } from './camera.js';
 import { transformOf, opensOut } from './changes/index.js';
 import { nearHome, walkOf } from './disc.js';
-import { GOLDEN_TURN } from './seeds.js';
 import { rnd } from './random.js';
 import { styleFor, RECIPE } from './materials.js';
 import { paletteRamp } from './palette.js';
@@ -232,8 +231,8 @@ function layer(n, seconds, arrival, over, leaving, corner) {
     // have to hurry. As it grows, every seed moves on to where the next one was
     const { here, ray, side, margin, middle } = sc.home, whole = Math.floor(flow), keep = 1 - 0.65 * ease(0.6, 1, a);
     p0 = [shrink(reach / margin, sc.R1, x), ...middle.map((v) => v * keep), flow - whole];
-    p1 = [-rest(whole * GOLDEN_TURN, FULL), 10 * sc.by + rest(-whole, sc.by) + sc.ease, sc.swap, 1];
-    anim = [...here, ray, side];
+    p1 = [whole, 10 * sc.by + sc.ease, sc.swap, 1];
+    anim = [...here, ray, side * (1 + 0.15 * ease(0.75, 1, a))];          // (how much the corners of the seeds are rounded: see foldCell)
   } else if (sc.fam === FAMILY.ROSETTE) {
     // its middle starts far away, as the spiral's does, and its tiles only bend once they are on screen
     p0 = [shrink(faraway(0.146 / Math.hypot(...sc.C)) + close, close, x) - close, rest(flow, 2), sc.puff * ease(0.4, 1, a), sc.rows];

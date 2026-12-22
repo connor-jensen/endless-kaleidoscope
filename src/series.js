@@ -7,6 +7,7 @@
 //   draw                which draw of its shape settings it has: see shapeOf in scenes.js
 //   start, rest, long   when it comes to rest, how long it does, and how long the change out of it takes, in seconds
 //   change, way         that change: a transformation as in changes/index.js, and which way it runs. change is null where the next scene's mirrors arrive as on main
+//   falls, rises        for how many seconds of its rest the camera dives, at the end of it or from the start, if it does: see camera.js
 //   opens               for those: whether they are this scene's own, which open out, and not the next one's, which close in
 
 let entries = new Map(), first = 0, last = 0, choose = null, underway = null;
