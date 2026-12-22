@@ -378,7 +378,10 @@ bool settle(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   }
   if(out1<open){
     // What opens in a small light is drawn larger than that is itself, or it would be too fine to see. As the folds come to be a room all lights become as large as each other, and this stops by itself
-    vec2 grown=(three ? vec2(length(uMove[2].xy)/wide) : uMove[2].xy/c)*pow(size0/held,0.8)/sqrt(open);
+    // But never so much smaller that a small opening shows many tiles at once, as they would be mere shards
+    float more=pow(size0/held,0.8)/sqrt(open);
+    more/=1.0+2.0*(1.0-open)*open*more;
+    vec2 grown=(three ? vec2(length(uMove[2].xy)/wide) : uMove[2].xy/c)*more;
     Fold f=foldRoom(A,uMove[1].zw+seat*uMove[2].xy+at*grown);
     float larger=min(grown.x,grown.y);
     f.size=held*max(grown.x,grown.y);
