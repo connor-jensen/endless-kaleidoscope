@@ -4,7 +4,7 @@ import { FAMILY } from '../scenes.js';
 import { cameraAt, panOf } from '../camera.js';
 import { spanOf } from '../timeline.js';
 import { ease, glide, lerp } from '../math.js';
-import { rnd, between } from '../random.js';
+import { rnd, between, pick } from '../random.js';
 
 const FULL = 2 * Math.PI;
 
@@ -99,6 +99,23 @@ const polar = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
 const shown = (view, y) => spun([(y[0] - view.pan[0]) / view.zoom, (y[1] - view.pan[1]) / view.zoom], view.turn);
 /** And the other way. */
 const under = (view, p) => spun(p, -view.turn).map((v, i) => v * view.zoom + view.pan[i]);
+/**
+ * How tiles come to be the cells of room b, whose camera is at `to`: starts is where the middle between two sides of one points on screen, and `at` a corner. They will be cells of a square or
+ * two triangles, with that angle in the corner, sides so long, the first of them that way, and that corner at `place`. turning: by how much they have to turn.
+ */
+function landing(b, to, starts, at) {
+  const off = (x, step) => Math.abs(x - nearest(x, step));
+  if (!b.four) {
+    // wide open or half as wide, whichever takes less turning. (The sides turn while it opens, too)
+    const turning = (angle) => starts - to.turn - angle / 2 - Math.PI / 6, effort = (angle) => off(turning(angle), Math.PI / 3) + (Math.PI - angle) / 2;
+    const angle = effort(Math.PI / 3) < effort(2 * Math.PI / 3) ? Math.PI / 3 : 2 * Math.PI / 3, side = 1.1547005 * Math.SQRT2 * b.L1;
+    return { angle, way: Math.PI / 6 + nearest(turning(angle), Math.PI / 3), long: [side, side], place: cornerOf(b, under(to, at)), turning: off(turning(angle), Math.PI / 3) };
+  }
+  const turning = starts - to.turn - Math.PI / 4, k = Math.round(turning / (Math.PI / 2)), step = [b.L1, b.L1 * (b.narrow ?? 1)].map((v) => (b.across ? v / 2 : v)), first = b.across ? 0 : 0.5;
+  return { angle: Math.PI / 2, way: k * Math.PI / 2, long: k % 2 ? [step[1], step[0]] : step, place: under(to, at).map((v, i) => (Math.round(v / step[i] - first) + first) * step[i]), turning: off(turning, Math.PI / 2) };
+}
+/** Which way the middle between two sides of a cube's face points, for the faces that stand across an axis. */
+const faced = (axis) => 5 * Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1);
 const tilts = new WeakMap();
 /** What is settled for the whole change: which faces go, and which corner of a cube becomes which corner of the room. */
 function tiltOf(a, b) {
@@ -106,21 +123,7 @@ function tiltOf(a, b) {
   if (plan?.b === b) return plan;
   const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)];
   const axis = Math.floor(3 * rnd(n, 121)), { origin, corner } = cubeAt(a, from.pan);
-  const starts = -Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + from.turn;
-  if (!b.four) {
-    // a face becomes two triangles of the room, wide open or half as wide, whichever takes less turning. (Its sides turn while it opens, too)
-    const turning = (angle) => starts - to.turn - angle / 2 - Math.PI / 6, effort = (angle) => Math.abs(turning(angle) - nearest(turning(angle), Math.PI / 3)) + (Math.PI - angle) / 2;
-    const angle = effort(Math.PI / 3) < effort(2 * Math.PI / 3) ? Math.PI / 3 : 2 * Math.PI / 3;
-    const k = Math.round(turning(angle) / (Math.PI / 3)), heart = cornerOf(b, under(to, shown(from, placeIn(a, origin, corner))));
-    const side = 1.1547005 * Math.SQRT2 * b.L1;
-    plan = { b, axis, origin, corner, angle, way: Math.PI / 6 + k * Math.PI / 3, long: [side, side], place: heart };
-    tilts.set(a, plan);
-    return plan;
-  }
-  const k = Math.round((starts - to.turn - Math.PI / 4) / (Math.PI / 2));
-  const step = [b.L1, b.L1 * (b.narrow ?? 1)].map((v) => (b.across ? v / 2 : v)), off = b.across ? 0 : 0.5;
-  const place = under(to, shown(from, placeIn(a, origin, corner))).map((v, i) => (Math.round(v / step[i] - off) + off) * step[i]);
-  plan = { b, axis, origin, corner, angle: Math.PI / 2, way: k * Math.PI / 2, long: k % 2 ? [step[1], step[0]] : step, place };
+  plan = { b, axis, origin, corner, ...landing(b, to, faced(axis) + from.turn, shown(from, placeIn(a, origin, corner))) };
   tilts.set(a, plan);
   return plan;
 }
@@ -134,7 +137,7 @@ const tilt = {
     // an interlocking floor is a room whose walls are bent, and they only bend once there is nothing left between its tiles
     const bends = b.fam === FAMILY.INTERLOCK, share = bends ? Math.min(1, whole / BENT) : whole;
     const { axis, origin, corner, angle, way, long, place } = tiltOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share);
-    const facing = lerp(-Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + now.turn, then.turn + way + angle / 2, over);
+    const facing = lerp(faced(axis) + now.turn, then.turn + way + angle / 2, over);
     const apart = share < CLOSED ? Math.PI * (2 + ease(0, CLOSED, share)) / 3 : lerp(Math.PI, angle, ease(CLOSED, 1, share)), grown = over, unit = a.side / now.zoom;
     const last = unit * (1 - ease(0.1, 1, share)), edges = [], full = long.map((v) => v / then.zoom), sides = full.map((v) => unit * (v / unit) ** grown);
     edges[axis] = polar(last, facing + Math.PI);
@@ -144,7 +147,7 @@ const tilt = {
     return {
       stage: 11, morph: t,
       move: [...edges.flat(), lerp(p[0], q[0], over), lerp(p[1], q[1], over),  ...corner, axis,  t, share >= CLOSED ? 1 : 0, ...place,
-        ...long, Math.cos(way), Math.sin(way),  last, share < CLOSED ? 0 : ease(0, 0.35, Math.sin(apart)), Math.cos(angle), Math.sin(angle),  full[0] / sides[0], full[1] / sides[1]],
+        ...long, way, 0,  last, share < CLOSED ? 0 : ease(0, 0.35, Math.sin(apart)), Math.cos(angle), Math.sin(angle),  full[0] / sides[0], full[1] / sides[1]],
       layers: bends ? [layers[0], straightened(layers[1], ease(BENT - 0.06, 1, whole))] : layers,
     };
   },
@@ -274,4 +277,127 @@ const pleat = {
   },
 };
 
-export const CHANGES = [weave, tilt, fan, pleat];
+// ---------- 14. Collapse: whole directions of ribbons shrink to nothing, till what is left of a Penrose tiling is a room ----------
+/** The lines on the ground that stand for the Penrose tiling of folds.glsl: five ways, a fifth of a turn apart, and this far from its middle. */
+const FIVE = [0, 1, 2, 3, 4].map((m) => polar(1, m * FULL / 5)), OFF = 0.4;
+/** When the tiles that go are flat. */
+const FLAT = 0.4;
+/** Edges that have gone are still so long, as nobody could say on which side of an edge of no length a point is. */
+const LEAST = 1e-6;
+/** How tiles come to be the faces of cubes that stand across an axis: as landing(). */
+function stacking(b, to, starts, at, axis) {
+  const facing = faced(axis), { origin, corner } = cubeAt(b, under(to, at)), off = starts - to.turn - facing, round = nearest(off, FULL);
+  return { axis, corner3: corner, place: placeIn(b, origin, corner), way: facing + round - Math.PI / 3, angle: 2 * Math.PI / 3, long: [b.side, b.side], turning: Math.abs(off - round) };
+}
+const collapses = new WeakMap();
+/** What is settled for the whole change: which tiles become the cells of the room, and which corner of theirs is where. */
+function collapseOf(a, b) {
+  const cubes = b.fam === FAMILY.BLOCKS;
+  let plan = collapses.get(a);
+  if (plan?.b === b) return plan;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)];
+  // the corner nearest to the middle of the screen, more or less
+  const ground = from.pan.map((v) => v / a.tile * 0.4), lines = FIVE.map((g) => Math.ceil(g[0] * ground[0] + g[1] * ground[1] - OFF)), between2 = FIVE.map((g, m) => lines[m] + OFF - g[0] * ground[0] - g[1] * ground[1]);
+  const corner = [0, 1].map((i) => a.tile * FIVE.reduce((sum, g, m) => sum + lines[m] * g[i], 0)), at = shown(from, corner);
+  // Thin tiles go, of the kind that has to turn least. Their sides are one edge, and another taken the other way round
+  let best = null;
+  for (let i = 0; i < 5; i++) for (const back of [0, 1]) {
+    const facing = i * FULL / 5 - Math.PI / 10 + back * Math.PI;
+    for (const land of cubes ? [0, 1, 2].map((axis) => stacking(b, to, facing + from.turn, at, axis)) : [landing(b, to, facing + from.turn, at)]) if (!best || land.turning < best.turning - 1e-6) best = { ...land, facing, pair: back ? [(i + 2) % 5, i + 10] : [(i + 2) % 5 + 10, i] };
+  }
+  plan = { b, corner, between2, number: lines.reduce((x, y) => x + y), ...best };
+  collapses.set(a, plan);
+  return plan;
+}
+/** The five edges on screen, when the middle between the sides of the tiles that go points along `facing` and the angle between them is `apart`. sides: how long those two are, rest: the others. */
+function edgesOf({ facing: was, pair }, facing, apart, sides, rest) {
+  return FIVE.map((_, m) => {
+    const which = pair.findIndex((v) => v % 10 === m), minus = which >= 0 && pair[which] >= 10;
+    if (which >= 0) return polar(sides[which] * (minus ? -1 : 1), facing + (which ? 0.5 : -0.5) * apart);
+    // the others stay outside those two, one on either side and one square to them
+    const off = m * FULL / 5 - was, turned = nearest(off, Math.PI), wide = 0.35 * ease(1.1, 2.1, apart);
+    return polar(rest * (Math.round(turned / Math.PI) % 2 ? -1 : 1), facing + off - turned + Math.sign(Math.round((off - turned) * 100) % 157) * (Math.abs(off - turned) > 1.5 ? 0 : wide));
+  });
+}
+const collapse = {
+  kind: 'collapse', stages: [14, 14],
+  fits: (a, b) => a.fam === FAMILY.PENROSE && b.fam === FAMILY.ROOM,
+  frame({ a, b, share, seconds, layers }) {
+    const plan = collapseOf(a, b), { corner, between2, number, angle, way, long, place, pair } = plan, [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share);
+    const facing = lerp(plan.facing + now.turn, then.turn + way + angle / 2, over), apart = 0.002 + (share < FLAT ? (Math.PI / 5 - 0.002) * (1 - ease(0, FLAT, share)) : (angle - 0.002) * ease(FLAT, 1, share));
+    const unit = a.tile / now.zoom, full = long.map((v) => v / then.zoom), grown = ease(0.28, 1, share), sides = full.map((v) => unit * (v / unit) ** grown), open = share >= FLAT ? 100 : 0;
+    const [p, q] = [shown(now, corner), shown(then, place)];
+    return {
+      stage: 14, morph: t,
+      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), t, Math.min(1, share / 0.32),  ...between2, number, unit, 0.9 * ease(0, 0.2, share) * (1 - ease(0.9, 1, share)),
+        ...edgesOf(plan, facing, apart, sides, unit * Math.max(LEAST, 1 - ease(0.3, 1, share))).flat(), pair[0] + open, pair[1],  ...place, way, angle,  ...long, full[0] / sides[0], full[1] / sides[1]],
+      layers,
+    };
+  },
+};
+
+/** When the cells stand alone, and the other two kinds of face open up between them. */
+const ALONE = 0.66;
+/** When edges begin to differ in length. By then a tile's picture must go by its nearest edge alone. */
+const BEGIN = 0.21;
+/** And how much larger they are then: with everything between them gone, what is far out would rush in otherwise. */
+const swell = 1.6;
+const stack = {
+  kind: 'stack', stages: [15, 15],
+  fits: (a, b) => a.fam === FAMILY.PENROSE && b.fam === FAMILY.BLOCKS,
+  frame({ a, b, share, seconds, layers }) {
+    const plan = collapseOf(a, b), { corner, corner3, axis, between2, number, way, angle, place, pair } = plan, [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share), flat = 0.3;
+    const facing = lerp(plan.facing + now.turn, then.turn + way + angle / 2, over), apart = 0.002 + (share < flat ? (Math.PI / 5 - 0.002) * (1 - ease(0, flat, share)) : (angle - 0.002) * ease(flat, 1, share));
+    const unit = a.tile / now.zoom, full = b.side / then.zoom, side = unit * (full / unit) ** ease(BEGIN, 1, share) * swell ** (ease(BEGIN, ALONE, share) * (1 - ease(ALONE, 1, share))), [p, q] = [shown(now, corner), shown(then, place)], at = [lerp(p[0], q[0], over), lerp(p[1], q[1], over)];
+    if (share < ALONE) return {
+      stage: 15, morph: t,
+      move: [...at, t, Math.min(1, share / (BEGIN + 0.01)),  ...between2, number, unit, 0.9 * ease(0, 0.2, share) * (1 - ease(0.4, ALONE, share)),
+        ...edgesOf(plan, facing, apart, [side, side], unit * Math.max(LEAST, 1 - ease(BEGIN, ALONE, share))).flat(), pair[0] + (share >= flat ? 100 : 0), pair[1],  axis, 0, 0, 0,  b.side, 0, 0, 0],
+      layers,
+    };
+    const edges = [];
+    edges[axis] = polar(side * Math.max(LEAST, ease(ALONE, 1, share)), facing + Math.PI);
+    edges[(axis + 1) % 3] = polar(side, facing - apart / 2);
+    edges[(axis + 2) % 3] = polar(side, facing + apart / 2);
+    return { stage: 15, morph: t, move: [...edges.flat(), ...at,  ...corner3, axis,  t, 0, 0, 0,  0, 0, 0, 0,  side, 0, 0, 0,  0, 0, side, 0], layers };
+  },
+};
+
+// ---------- 16. Drift: the middle of a star goes off, its mirrors swing until they are parallel, and between them open the walls of a room ----------
+/** How far from the middle the point is that all is told from. When the middle is out of sight for certain: from then on the leaves need not fit round it any more. */
+const NEAR = 0.6, GONE = 0.5;
+const drifts = new WeakMap();
+function driftOf(a, b) {
+  let plan = drifts.get(a);
+  if (plan?.b === b) return plan;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), when = (share) => lerp(change, end, a.n < b.n ? share : 1 - share), half = when(0.5), [from, to] = [viewOf(a, half), viewOf(b, half)];
+  const whole = crossingOf(a, viewOf(a, when(0.15)).pan), A = whole.cuts ? whole : { x: whole.x, count: 2 * whole.count, way: whole.way + Math.PI / (2 * whole.count) };      // (every mirror is the side of a leaf)
+  const h = Math.PI / A.count, last = viewOf(b, when(1)), at = viewOf(b, when(0.8)).pan, walls = wallsOf(b);
+  const corner = walls.tall ? cornerOf(b, at, walls.tall) : [walls.x, walls.y].map((v, i) => (Math.round(at[i] / v - 0.5) + 0.5) * v), ways = [];
+  // which mirror it goes off along, and which way that lies in the room: one of those that take little turning
+  for (let i = 0; i < A.count; i++) for (let k = 0; k < (walls.tall ? 6 : 4); k++) {
+    const wayA = A.way + h + 2 * h * i, wayB = walls.tall ? Math.PI / 2 + k * Math.PI / 3 : k * Math.PI / 2, off = from.turn + wayA - to.turn - wayB, round = nearest(off, FULL);
+    ways.push({ wayA, wayB: wayB + round, k, turning: Math.abs(off - round) });
+  }
+  const least = Math.min(...ways.map((w) => w.turning)), way = pick(ways.filter((w) => w.turning < least + 0.2), rnd(n, 131)), e = [Math.cos(way.wayB), Math.sin(way.wayB)];
+  const wide = walls.tall ?? (way.k % 2 ? walls.x : walls.y), along = (at[0] - corner[0]) * e[0] + (at[1] - corner[1]) * e[1];
+  const off = (w) => Math.abs(Math.log(4 * h * last.zoom / w)), step = [wide, ...(2 * wide / last.zoom < 1.35 ? [2 * wide] : []), ...(b.across && !walls.tall ? [wide / 2] : [])].sort((x, y) => off(x) - off(y))[0], much = off(step);      // (a leaf becomes one of its cells, or half of one, or two if that is not so wide that only a few patches would be left)
+  // even: when the leaves are as wide as the room's cells. The more they have to change, the longer that takes
+  plan = { b, A, h, ...way, place: corner.map((c, i) => c + along * e[i]), wide: step, even: Math.min(1, 0.7 + 0.25 * much) };
+  drifts.set(a, plan);
+  return plan;
+}
+const drift = {
+  kind: 'drift', stages: [16, 16],
+  fits: (a, b) => STARS.includes(a.fam) && b.fam === FAMILY.ROOM,       // (a tracery's cells are so wide that only two or three patches of each would stand on screen)
+  wish: fan.wish,
+  frame({ a, b, share, seconds, layers }) {
+    const { A, h, wayA, wayB, place, wide, even } = driftOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], over = ease(0, 1, share), t = glide(share);
+    const facing = lerp(now.turn + wayA, then.turn + wayB, over), gone = 1.1 * share * share / (share + 0.1), bent = (1 - gone) ** 2 / NEAR, open = ease(0, 1, share);
+    const middle = shown(now, A.x), p = [middle[0] + NEAR * Math.cos(now.turn + wayA), middle[1] + NEAR * Math.sin(now.turn + wayA)], q = shown(then, place), free = ease(GONE, even, share);
+    const pitch = free < 1 ? Math.exp(lerp(Math.log(2 * h / Math.max(bent, 1e-9)), Math.log(wide / then.zoom), free)) : wide / then.zoom;
+    return { stage: 16, morph: t, move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), facing % FULL, t,  bent, 0.5 * pitch * (1 - open), 0.5 * pitch * open, NEAR,  ...A.x, wayA % FULL, h,  ...place, wayB % FULL, wide], layers };
+  },
+};
+
+export const CHANGES = [weave, tilt, collapse, stack, drift, fan, pleat];
