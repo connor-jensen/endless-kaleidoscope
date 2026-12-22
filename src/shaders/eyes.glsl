@@ -100,26 +100,52 @@ float inRibbons(float x, float open, float wide){
   return clamp(1.01*share-0.005,0.0,1.0);          // so that what a GPU makes of a whole pixel is a whole one
 }
 
-// The windows through which two textures change places: see eyes.js. x, y: a point on the floor, across the arms and along them, with a window round every whole number.
-// size: how large a small step on screen is there. rim: how far from the eye. Comes back as how much of the pixel is in one, and open: how far open they are there.
+// The windows through which two textures change places: see eyes.js. x: a point on the floor, across the arms. size: how large a small step on screen is there. to: the way there
+// from the eye. Comes back as how much of the pixel is in one, or -1 where that is for the tiles to say, and open: how far open they are there.
 float covered(float d, float open, float wide){ return clamp((open*(1.0+wide)-d)/max(wide,1e-6),0.0,1.0); }      // d: 0 in the middle of a window, and 1 where the last of the rest is
-float windowed(float x, float y, float size, float px, float rim, out float open){
-  float kind=uMove[5].x, away=log(1.0+8.0/(size+0.25)), wide=px*size*uMove[6].x, tall=px*size*uMove[6].z, most=max(wide,tall);      // (pixels, on the windows' own scale)
+float windowed(float x, float size, float px, vec2 to, out float open){
+  float kind=uMove[5].x, away=log(1.0+8.0/(size+0.25)), middle=uMove[6].w;
+  if(middle>0.0) away=-length(vec2(away-middle,0.15));
   open=smoothstep(0.0,1.0,uMove[5].w*(uMove[5].y-away)/uMove[5].z);
   if(open<=0.0 || open>=1.0) return open;
-  if(kind>3.5){                                    // rings
-    float k=uMove[6].w, r=log(max(rim,1e-6))*k-uMove[7].x;
-    return covered(2.0*abs(r-floor(r+0.5)),open,2.0*k*px/max(rim,1e-6));
+  if(kind>1.5) return -1.0;
+  float wide=px*size*uMove[6].x;
+  x*=uMove[6].x;
+  if(kind>0.5){                                    // rings
+    float rim=max(length(to),1e-6);
+    vec2 pace=vec2(uMove[6].z,uMove[6].y/(2.0*PI));
+    x=log(rim)*pace.x+atan(to.y,to.x)*pace.y-uMove[7].x;
+    wide=px*length(pace)/rim;
   }
-  x*=uMove[6].x;                                   // several to a tile
-  if(kind<0.5) return covered(2.0*abs(x-floor(x+0.5)),open,2.0*wide);      // arms
-  vec2 cell=floor(vec2(x,y)+0.5), d=abs(vec2(x,y)-cell);
-  if(kind<1.5) return covered(d.x+d.y,open,length(vec2(wide,tall)));
-  if(kind<2.5) return covered(1.41421356*length(d),open,1.41421356*most);
-  // a weave: every other tile opens the other way
-  if(mod(cell.x+cell.y,2.0)>0.5) d=d.yx;
-  float one=covered(2.0*d.x,open,2.0*most), next=covered(2.0*d.y,open,2.0*most), edge=0.5-max(d.x,d.y);
-  return mix(one,next,clamp(0.5-edge/max(most,1e-6),0.0,0.5));
+  return covered(2.0*abs(x-floor(x+0.5)),open,2.0*wide);
+}
+
+// How far from its mirrors a tile's point is: from the nearest one, and from the next, where 1 is as far as can be. pace: how fast that changes with f.q.
+vec2 fromMirrors(Layer L, Fold f, out float pace){
+  if(abs(L.family-1.0)<0.5 || isInsideOut(L)){      // a room, as it is or inside out
+    if(L.p0.y>0.5){
+      vec2 a=1.0-2.0*abs(f.back)/(L.p0.x*vec2(1.0,L.p0.w));
+      pace=2.0/(L.p0.x*L.p0.w);
+      return vec2(min(a.x,a.y),max(a.x,a.y));
+    }
+    float tall=1.41421356*L.p0.x;
+    vec3 v=1.0+3.0*vec3(f.back.x,dot(f.back,vec2(-0.5,0.8660254)),dot(f.back,vec2(-0.5,-0.8660254)))/tall;
+    float least=min(v.x,min(v.y,v.z)), most=max(v.x,max(v.y,v.z));
+    pace=3.0/tall;
+    return vec2(least,3.0-least-most);
+  }
+  pace=2.0;
+  vec2 a=isFlower(L) ? 0.70710678*vec2(f.q.x+f.q.y,f.q.x-f.q.y) : abs(f.q-0.5);
+  a=1.0-2.0*abs(a);
+  return vec2(min(a.x,a.y),max(a.x,a.y));
+}
+
+// Windows along all the mirrors of a layout, until they meet in the middles of its tiles. How much of the pixel is in one. (The nearer the next mirror counts, the more they start
+// where two cross.)
+float onMirrors(Layer L, Fold f, float px, float open){
+  float pace;
+  vec2 d=fromMirrors(L,f,pace);
+  return covered(mix(d.x,d.y,uMove[6].z),open,px*pace*f.size);
 }
 
 // A pixel on the edge between two tiles: so much of each.
@@ -128,7 +154,8 @@ Fields besides(Fields a, Fields b, float w){
                 mix(a.blend,b.blend,w), mix(a.bright,b.bright,w), mix(a.dark,b.dark,w), mix(a.rim,b.rim,w));
 }
 
-// 30. Curl: a room to a layout with an eye.
+// 30. Bend: a room to a layout as flat as itself, in ribbons.
+// 33 to 35. Curl: a room to a layout with an eye. First only the room shows, then both, then only the other.
 // 31. Open: the same, but the room lies in the eye. The spiral's ribbons widen from there outwards.
 bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float open=uMove[2].w, fit=uMove[1].w, wide=uMove[3].z, unit=uMove[4].z, size;
@@ -140,19 +167,29 @@ bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     open=mix(smoothstep(0.3,3.0,log(max(away,1e-9))),1.0,open);
   } else u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,far,size);
   float x=uMove[2].x+u.x, share;
-  if(STAGE==31 || uMove[5].x<0.0) share=inRibbons(x,open,px*size);
-  else share=windowed(x,uMove[6].y+u.y*uMove[6].z,size,px,length(p-uMove[0].zw+cdiv(vec2(1.0,0.0),uMove[0].xy)),open);
+  if(STAGE==33) share=open=0.0;
+  else if(STAGE==35) share=open=1.0;
+  else if(STAGE<33) share=inRibbons(x,open,px*size);
+  else share=windowed(x,size,px,p-uMove[0].zw+cdiv(vec2(1.0,0.0),uMove[0].xy),open);
+  bool tiles=share<0.0;
 
+  // Where the windows lie along the mirrors of one of the two, that one is folded first, and the other only where it shows
+  bool asA=tiles && uMove[6].y<0.5, asB=tiles && !asA;
   Fold fa=plainFold(), fb=plainFold();
-  if(share<1.0){
+  if(asB){
+    fb=eyeTile(B,cmul(vec2((x-0.5)*unit+uMove[4].w,(uMove[2].z+u.y)*unit),uMove[4].xy),size*unit);
+    share=onMirrors(B,fb,px,open);
+  }
+  if(asA || share<1.0){
     float middle=floor(x)+0.5;                     // what is in a ribbon grows or shrinks round the line down its middle
     vec2 y=vec2((middle+(x-middle)*fit)*wide+uMove[3].w,(uMove[2].y+u.y*fit)*wide);
     fa=foldRoom(A,cmul(y,uMove[3].xy));
     fa.size=size*wide*fit;
     s.crowding=px*fa.size/min(0.25*wide,(hairlines(A) ? 0.25 : 0.5)/A.mat.w)*smoothstep(0.0,0.1,1.0-open);      // see roomOf
+    if(asA) share=onMirrors(A,fa,px,open);
   }
-  if(share>0.0) fb=eyeTile(B,cmul(vec2((x-0.5)*unit+uMove[4].w,(uMove[2].z+u.y)*unit),uMove[4].xy),size*unit);
-  if(open>0.0) s.crowding=max(s.crowding,px*(share>0.0 ? fb.size : size*unit)/roomOf(B)*smoothstep(0.0,0.1,open));
+  if(!asB && share>0.0) fb=eyeTile(B,cmul(vec2((x-0.5)*unit+uMove[4].w,(uMove[2].z+u.y)*unit),uMove[4].xy),size*unit);
+  if(open>0.0) s.crowding=max(s.crowding,px*(asB || share>0.0 ? fb.size : size*unit)/roomOf(B)*smoothstep(0.0,0.1,open));
   if(first && s.crowding>TOO_CROWDED) return false;
 
   Fields FA=emptyFields(), FB=emptyFields();
@@ -169,24 +206,34 @@ bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   return true;
 }
 
-// 32. Wind: from one layout with an eye to another. They change places round one of the two.
+// 36 to 38. Wind, likewise: from one layout with an eye to another. They change places round one of the two.
 bool wound(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float open, size;
   vec2 u;
   if(uMove[1].w<0.5) u=eyeFloor(A,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
   else u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
-  float x=uMove[2].x+u.x, share=windowed(x,uMove[6].y+u.y*uMove[6].z,size,px,length(p-uMove[0].zw+cdiv(vec2(1.0,0.0),uMove[0].xy)),open);
+  float x=uMove[2].x+u.x, share;
+  if(STAGE==36) share=open=0.0;
+  else if(STAGE==38) share=open=1.0;
+  else share=windowed(x,size,px,p-uMove[0].zw+cdiv(vec2(1.0,0.0),uMove[0].xy),open);
+  bool tiles=share<0.0;
 
+  bool asA=tiles && uMove[6].y<0.5, asB=tiles && !asA;      // see curled()
   Fold fa=plainFold(), fb=plainFold();
-  if(share<1.0){
-    float fit=uMove[7].y, middle=floor(x)+0.5;     // see curled()
-    fa=eyeTile(A,cmul(vec2((middle+(x-middle)*fit)*uMove[3].x+uMove[3].y,(uMove[2].y+u.y*fit)*uMove[3].x),uMove[3].zw),size*uMove[3].x*fit);
-    s.crowding=px*fa.size/roomOf(A);
-  }
-  if(share>0.0){
-    float fit=uMove[7].z, middle=floor(x+0.5);
-    fb=eyeTile(B,cmul(vec2((middle+(x-middle)*fit-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y*fit)*uMove[4].x),uMove[4].zw),size*uMove[4].x*fit);
-    s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+  for(int i=0;i<2;i++){
+    bool own=(i==0)==asB;                          // b first, or a
+    if(own && (asB || share>0.0)){
+      float fit=uMove[7].z, middle=floor(x+0.5);
+      fb=eyeTile(B,cmul(vec2((middle+(x-middle)*fit-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y*fit)*uMove[4].x),uMove[4].zw),size*uMove[4].x*fit);
+      s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+      if(asB) share=onMirrors(B,fb,px,open);
+    }
+    if(!own && (asA || share<1.0)){
+      float fit=uMove[7].y, middle=floor(x)+0.5;
+      fa=eyeTile(A,cmul(vec2((middle+(x-middle)*fit)*uMove[3].x+uMove[3].y,(uMove[2].y+u.y*fit)*uMove[3].x),uMove[3].zw),size*uMove[3].x*fit);
+      s.crowding=max(s.crowding,px*fa.size/roomOf(A));
+      if(asA) share=onMirrors(A,fa,px,open);
+    }
   }
   if(first && s.crowding>TOO_CROWDED) return false;
 
@@ -202,6 +249,6 @@ bool wound(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 }
 
 bool eyes(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  if(STAGE==32) return wound(p,px,rad,first,A,B,s);
+  if(STAGE>=36) return wound(p,px,rad,first,A,B,s);
   return curled(p,px,rad,first,A,B,s);
 }
