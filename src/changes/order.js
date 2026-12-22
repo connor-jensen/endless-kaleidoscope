@@ -5,7 +5,8 @@
 // liked. So a new one takes part as soon as it is in the lists of index.js.
 //
 // The rules:
-//   - no kind of change twice within three changes, and so never one and then its reverse; nor back to the layout just left
+//   - no transformation twice within three changes, and so never one and then its reverse; nor back to the layout just left
+//   - mirrors arrive, as on main, in about every second change. Two running are fine, but not three, and they travel in another way than the last two times
 //   - but a layout that no transformation joins to any other can only have mirrors arrive on both sides of it. Then those of two different scenes travel, in different ways,
 //     and never its own in and out again
 //   - of what is left, what was seen lately is less likely, layouts as well as kinds, and two of one group (they move alike) seldom follow one another
@@ -26,8 +27,10 @@ const ODDS = {
   weave: 2,
   bulge: 0.8,                                               // good, but it takes up to 12 ms to draw at 3456x2234, where 8.3 is the aim
   fan: 0.15, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
-  [MIRRORS]: 1,
+  [MIRRORS]: 5,
 };
+/** How readily mirrors arrive where a transformation could do it too: from such a layout, and to one. At 0 they only fill in where there is none, which left the old style out of sight for a quarter of an hour. */
+const MIRRORS_BY_CHOICE = { from: 1, to: 0.6 };
 /** Kinds that look much like another one, which count as that one wherever none may come again. */
 const LIKE = { drift: 'fan' };
 /** Where a kind is not at its best, how readily it is taken between two such scenes, against what it is otherwise. */
@@ -39,6 +42,10 @@ const SECONDS = [80, 125], NEEDS = { tilt: [112, 138], stack: [105, 135], wind: 
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
+/** And where mirrors arrive. Transformations lead to a room so often that it would hardly ever be its turn here, and its walls closing in are one of the main branch's changes. */
+const LIKED_BY_MIRRORS = { [FAMILY.ROOM]: 12 };
+/** How often mirrors open out rather than close in, where they could do either. More than half: those that have just closed in may not open again, so many of these fall through. */
+const OPENS_OUT = 0.75;
 /** The same for those with only one kind of transformation: see kindsOf below. */
 const LIKED_ONE_WAY = 0.3;
 /** And for those with none, which take two arrivals of mirrors each time. */
@@ -95,6 +102,8 @@ function weighted(list, weight, r) {
   return list[Math.max(0, weights.findIndex((w) => (left -= w) < 0))];
 }
 
+/** Which of the last two changes' kinds, the latest first, may not come next. Mirrors may arrive twice running, as they travel in many ways. */
+const barred = ([last, before]) => (last === MIRRORS && before === MIRRORS ? [MIRRORS] : [last, before].filter((kind) => kind !== MIRRORS));
 const mirrors = { kind: MIRRORS }, likeOf = (kind) => LIKE[kind] ?? kind;
 /** What a change is called, for telling whether two are alike. Where mirrors arrive that goes by how they travel. */
 export const nameOf = ({ change, travel }) => change?.kind ?? `${MIRRORS}, ${Object.keys(TRAVEL)[travel].toLowerCase()}`;
@@ -147,7 +156,7 @@ export function dealer(all) {
       const gone = i > 1 || way < 0 ? known(way > 0 ? n - i : n + i) : null;
       if (gone) { kinds.push(likeOf(gone.change?.kind ?? MIRRORS)); if (!gone.change) travels.push(gone.travel); }
     }
-    const stranded = kindsOf(from.fam) === 0, lastKinds = kinds.slice(0, 2), banned = stranded ? [] : lastKinds, last = way > 0 ? known(n - 2)?.change : known(n + 1)?.change;
+    const stranded = kindsOf(from.fam) === 0, lastKinds = kinds.slice(0, 2), banned = stranded ? [] : barred(lastKinds), last = way > 0 ? known(n - 2)?.change : known(n + 1)?.change;
     // with ?change= every second change is that one, if there is any way
     const must = asked && isPinned(at) ? (wanted ? [wanted.kind] : [MIRRORS]) : pair ? [MIRRORS] : null, ahead = wanted && way > 0 && isPinned(n) ? { change: wanted, fam: pair?.[1] } : null;
 
@@ -155,9 +164,9 @@ export function dealer(all) {
     const wentBy = kinds[layouts.indexOf(from.fam, 1) - 1], cameBy = (fam) => kinds[ago(layouts, fam) - 1];
     /** How long ago these two last stood side by side, whichever came first. The same two should not always meet. */
     const met = layouts.slice(1).map((fam, i) => (fam === from.fam ? layouts[i] : layouts[i] === from.fam ? fam : -1)), fresh = (fam) => { const i = met.indexOf(fam); return i < 0 ? 1 : 0.05 + 0.95 * ((i + 1) / LOOK_BACK) ** 2; };
-    const weightOf = (fam, kind) => likedOf(fam) * ago(layouts, fam) ** 2 * fresh(fam) * (cameBy(fam) === likeOf(kind) ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? 0.2 : 1);
+    const weightOf = (fam, kind) => (kind === MIRRORS && LIKED_BY_MIRRORS[fam] || likedOf(fam)) * ago(layouts, fam) ** 2 * fresh(fam) * (cameBy(fam) === likeOf(kind) ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? MIRRORS_BY_CHOICE.to : 1);
     const weightOfKind = ({ kind, stages }) => (ODDS[kind] ?? USUAL) * Math.min(1, ago(kinds, likeOf(kind)) / 10) * (stages && last && Math.floor(stages[0] / 10) === groupOf(last) ? 0.35 : 1)
-      * (wentBy === likeOf(kind) ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? 0.04 : 1);
+      * (wentBy === likeOf(kind) ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? MIRRORS_BY_CHOICE.from : 1);
 
     /** Tries to have scene n be of a layout, reached by one kind of change. */
     function* settle({ change, side, fam }, strict, anyhow = false) {
@@ -169,7 +178,7 @@ export function dealer(all) {
         const leaving = way > 0 ? beside : entry;
         if (moving) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
-          const [old, next] = way > 0 ? [from, sc] : [sc, from], free = r(120 + draw) < 0.5, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
+          const [old, next] = way > 0 ? [from, sc] : [sc, from], free = r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
           // (its own mirrors have just come in, or are about to: not out again as well)
           const mine = way > 0 ? past(n - 2) : past(n + 1);
@@ -180,7 +189,7 @@ export function dealer(all) {
           yield;
           if (!fits || strict && r(140 + draw) >= readiness(change, ...(side > 0 ? [from, sc] : [sc, from]))) continue;
         }
-        if (strict && !(yield* leads(sc, n + way, [likeOf(change.kind), lastKinds[0]], [from.fam, fam], ahead))) continue;
+        if (strict && !(yield* leads(sc, n + way, barred([likeOf(change.kind), lastKinds[0]]), [from.fam, fam], ahead))) continue;
         put(n, entry);
         Object.assign(leaving, { long, change: moving ? null : change, way: moving ? (entry.found.opens ? -1 : 1) : side * way, opens: moving && entry.found.opens, travel: moving ? entry.found.travel : undefined });
         delete entry.found;
