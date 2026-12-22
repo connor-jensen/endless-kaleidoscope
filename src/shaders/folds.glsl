@@ -1114,8 +1114,8 @@ float foldCell(inout vec2 v, Around near, float round1){
     float g=dot(d,along), t=(0.5*dot(d,d)-dot(d,m))/abs(g);
     if(g>0.0) hi=t<hi.x ? vec2(t,hi.x) : vec2(hi.x,min(hi.y,t)); else if(g<0.0) lo=t<lo.x ? vec2(t,lo.x) : vec2(lo.x,min(lo.y,t));
   }
-  vec2 cut=max(round1-vec2(lo.y-lo.x,hi.y-hi.x),0.0);
-  cut*=cut/max(4.0*round1,1e-6);
+  vec2 cut=max(round1-vec2(lo.y-lo.x,hi.y-hi.x),0.0)/max(round1,1e-6);
+  cut*=cut*cut*round1/6.0;                        // (a cube, so that it does not begin with a push either)
   vec2 a=normalize(m-(lo.x-cut.x)*along), b=normalize(m+(hi.x-cut.y)*along), corner=m-lo.x*along;
   if(dot(b,u)>dot(a,u)){ a=b; corner=m+hi.x*along; }
   // but close to the line to the corner by the corner itself, or the two sides of that line would not meet

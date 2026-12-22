@@ -55,8 +55,11 @@ function together([a, b], way, { carry, scale, turn, at }) {
 const begun = (a, b) => Math.min(a.n, b.n) > 0;
 /** Whether a layout is a room itself, with the same thing in every cell. */
 const roomy = (sc) => (sc.fam === FAMILY.MOONS || sc.fam === FAMILY.SNOWFLAKE) && !sc.count;
-/** What a transformation wishes of the cameras, from its link. */
-const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES && !roomy(b) ? 0.65 : 0 } });
+/**
+ * What a transformation wishes of the cameras, from its link. The new camera lies on the old one's course at 0.65 of the change, about half-way through going over from the one to the other. Any
+ * earlier and it would be well off on a glide of its own by then, and its speed and that of the going over would add up.
+ */
+const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: 0.65 } });
 const rest = (x, full = 2 * Math.PI) => x - full * Math.floor(x / full);
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
@@ -79,7 +82,8 @@ const sizeOf = (sc) => (sc.fam === FAMILY.PORTHOLES ? sc.R1 * (sc.four ? 1 : 0.6
 const HOLES = {
   kind: 'holes',
   stages: [40, 40],
-  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four,
+  // The camera is handed over at the scale of the cells. With cells of very different sizes it would be so far in that everything it does is much too fast
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four && Math.abs(Math.log(sizeOf(b) / sizeOf(a))) < 0.53,
   gives: (seed) => { const four = rnd(seed, 90) < 0.5; return [{ four }, { four }]; },
   wish: carried(ontoHoles),
   frame({ a, b, way, share, layers }) {
@@ -234,7 +238,9 @@ function pointBetween(p, q) {
     return [(p.near * Math.sin(q.angle) - q.near * Math.sin(p.angle)) / c, (q.near * Math.cos(p.angle) - p.near * Math.cos(q.angle)) / c];
   }
   const [a, b] = [p, q].map((m) => turned([m.near + 1 / Math.max(m.bend, 1e-7), 0], m.angle)), [r1, r2] = [p, q].map((m) => 1 / Math.max(m.bend, 1e-7));
-  const to = [b[0] - a[0], b[1] - a[1]], far = Math.hypot(...to), t = (far + (r1 - r2) * (r1 + r2) / far) / 2, h = Math.sqrt(Math.max((r1 - t) * (r1 + t), 0)), at = [0, 1].map((i) => a[i] + to[i] * t / far);
+  const to = [b[0] - a[0], b[1] - a[1]], far = Math.hypot(...to);
+  if (far < 1e-9 * r1) return turned([p.near, 0], p.angle);   // a wall and its own mirror image, one on the other
+  const t = (far + (r1 - r2) * (r1 + r2) / far) / 2, h = Math.sqrt(Math.max((r1 - t) * (r1 + t), 0)), at = [0, 1].map((i) => a[i] + to[i] * t / far);
   if (h === 0) return at;
   const side = (at[0] * -to[1] + at[1] * to[0]) > 0 ? -h / far : h / far;
   return [at[0] - to[1] * side, at[1] + to[0] * side];
