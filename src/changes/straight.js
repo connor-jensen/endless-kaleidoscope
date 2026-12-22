@@ -97,7 +97,7 @@ const weave = {
   },
 };
 
-// ---------- 11. Tilt: a stack of cubes turns till one kind of face closes edge-on, and opens again as the squares of a room ----------
+// ---------- 11. Tilt: a stack of cubes turns till one kind of face closes edge-on, and opens again as the squares of a room, or as pairs of its triangles ----------
 // The three edges of a cube are three arrows on screen. Two of them swing apart till they lie in one line, and the faces between them are closed. Then they
 // swing back together to a square, with the new scene in it, while the third shrinks to nothing and takes the other two kinds of face with it.
 const CLOSED = 0.42;                                        // when the faces are closed
@@ -115,10 +115,21 @@ function tiltOf(a, b) {
   const axis = Math.floor(3 * rnd(n, 121)), origin = [Math.SQRT2 * a.L1 / 1.5, 0], px = (from.pan[0] - origin[0]) / a.side * 0.57735027, py = (from.pan[1]) / a.side;
   const corner = [Math.round(-px - py / 3), Math.round(px - py / 3)];
   corner.push(-corner[0] - corner[1]);
-  const starts = -Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + from.turn, k = Math.round((starts - to.turn - Math.PI / 4) / (Math.PI / 2));
+  const starts = -Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + from.turn;
+  if (!b.four) {
+    // a face becomes two triangles of the room, wide open or half as wide, whichever takes less turning. (Its sides turn while it opens, too)
+    const turning = (angle) => starts - to.turn - angle / 2 - Math.PI / 6, effort = (angle) => Math.abs(turning(angle) - nearest(turning(angle), Math.PI / 3)) + (Math.PI - angle) / 2;
+    const angle = effort(Math.PI / 3) < effort(2 * Math.PI / 3) ? Math.PI / 3 : 2 * Math.PI / 3;
+    const k = Math.round(turning(angle) / (Math.PI / 3)), { heart } = tilingOf(b, 1, under(to, shown(from, placeIn(a, origin, corner))), false, 1);
+    const side = 1.1547005 * Math.SQRT2 * b.L1;
+    plan = { b, axis, origin, corner, angle, way: Math.PI / 6 + k * Math.PI / 3, long: [side, side], place: heart };
+    tilts.set(a, plan);
+    return plan;
+  }
+  const k = Math.round((starts - to.turn - Math.PI / 4) / (Math.PI / 2));
   const step = [b.L1, b.L1 * b.narrow].map((v) => (b.across ? v / 2 : v)), off = b.across ? 0 : 0.5;
   const place = under(to, shown(from, placeIn(a, origin, corner))).map((v, i) => (Math.round(v / step[i] - off) + off) * step[i]);
-  plan = { b, axis, origin, corner, k, long: k % 2 ? [step[1], step[0]] : step, place };
+  plan = { b, axis, origin, corner, angle: Math.PI / 2, way: k * Math.PI / 2, long: k % 2 ? [step[1], step[0]] : step, place };
   tilts.set(a, plan);
   return plan;
 }
@@ -127,20 +138,20 @@ const placeIn = (a, origin, [x, y, z]) => [origin[0] + a.side * 0.8660254 * (y -
 
 const tilt = {
   kind: 'tilt', stages: [11, 11],
-  fits: (a, b) => a.fam === FAMILY.BLOCKS && b.fam === FAMILY.ROOM && b.four,
+  fits: (a, b) => a.fam === FAMILY.BLOCKS && b.fam === FAMILY.ROOM,
   frame({ a, b, share, seconds, layers }) {
-    const { axis, origin, corner, k, long, place } = tiltOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share);
-    const facing = lerp(-Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + now.turn, then.turn + (k + 0.5) * Math.PI / 2, over);
-    const apart = Math.PI * (share < CLOSED ? 2 / 3 + ease(0, CLOSED, share) / 3 : 1 - ease(CLOSED, 1, share) / 2), first = ease(0, CLOSED, share), unit = a.side / now.zoom;
-    const last = unit * (1 - ease(0.1, 1, share)), edges = [];
+    const { axis, origin, corner, angle, way, long, place } = tiltOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share);
+    const facing = lerp(-Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + now.turn, then.turn + way + angle / 2, over);
+    const apart = share < CLOSED ? Math.PI * (2 + ease(0, CLOSED, share)) / 3 : lerp(Math.PI, angle, ease(CLOSED, 1, share)), grown = over, unit = a.side / now.zoom;
+    const last = unit * (1 - ease(0.1, 1, share)), edges = [], full = long.map((v) => v / then.zoom), sides = full.map((v) => unit * (v / unit) ** grown);
     edges[axis] = polar(last, facing + Math.PI);
-    edges[(axis + 1) % 3] = polar(lerp(unit, long[0] / then.zoom, first), facing - apart / 2);
-    edges[(axis + 2) % 3] = polar(lerp(unit, long[1] / then.zoom, first), facing + apart / 2);
-    const [p, q] = [shown(now, placeIn(a, origin, corner)), shown(then, place)], turned = k * Math.PI / 2;
+    edges[(axis + 1) % 3] = polar(sides[0], facing - apart / 2);
+    edges[(axis + 2) % 3] = polar(sides[1], facing + apart / 2);
+    const [p, q] = [shown(now, placeIn(a, origin, corner)), shown(then, place)];
     return {
       stage: 11, morph: t,
       move: [...edges.flat(), lerp(p[0], q[0], over), lerp(p[1], q[1], over),  ...corner, axis,  t, share >= CLOSED ? 1 : 0, ...place,
-        ...long, Math.round(Math.cos(turned)), Math.round(Math.sin(turned)),  last, share < CLOSED ? 0 : ease(0, 0.35, Math.sin(apart))],
+        ...long, Math.cos(way), Math.sin(way),  last, share < CLOSED ? 0 : ease(0, 0.35, Math.sin(apart)), Math.cos(angle), Math.sin(angle),  full[0] / sides[0], full[1] / sides[1]],
       layers,
     };
   },

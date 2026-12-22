@@ -198,7 +198,10 @@ bool weave(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 
 // ---------- 11. Tilt: a stack of cubes turns till one kind of face closes edge-on, and opens again as the squares of a room ----------
 // Any three arrows on paper are the edges of a cube seen from somewhere, as long as no two are more than half a turn apart. So all there is to a stack that turns is three arrows:
-// uMove[0].xy, uMove[0].zw and uMove[1].xy, for the axes x, y and z of foldBlocks(). uMove[1].zw: where the corner uMove[2].xyz of a cube is on screen.
+// uMove[0].xy, uMove[0].zw and uMove[1].xy, for the axes x, y and z of foldBlocks(). uMove[1].zw: where the corner uMove[2].xyz of a cube is on screen. uMove[2].w: the axis that the
+// faces that close stand across. uMove[3]: the share, 1 once they show the room, and which point of the room that corner becomes. uMove[4]: how long their sides are there, and which
+// way the first runs. uMove[5]: how long the edges are that shrink away, how strong the outlines are, and which way the second side of a face runs, seen along the first.
+// uMove[6]: how much smaller the room still is along either side.
 
 // Where a face shows its picture, from how far u the point is along its edges a and b, seen on screen. Every face shows a square's corner in each of its own, as much of it
 // as there is room for, so that faces agree along every edge they share, however narrow they are. narrow: 0 while the square is only pressed into a slant, up to 1 where that would
@@ -212,7 +215,6 @@ vec2 cornered(vec2 u, vec2 a, vec2 b, out vec2 sides, out vec2 away){
   away=m.yx*slant;                                         // to the edge along a, and the one along b
   return m.y<m.x ? vec2(m.x+narrow*c*m.y, m.y*mix(1.0,slant,narrow)) : vec2(m.x*mix(1.0,slant,narrow), m.y+narrow*c*m.x);
 }
-float part3(vec3 v, int i){ return i==0 ? v.x : i==1 ? v.y : v.z; }
 bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   vec2 ex=uMove[0].xy, ey=uMove[0].zw, ez=uMove[1].xy;
   float big=A.p0.y, side=1.6329932*A.p0.x/big, unit=side/A.cam.w;
@@ -244,14 +246,22 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown
   s.w=uMove[3].x;
   // A face thinner than a pixel or two is missed by some pixels it crosses, which makes dots of a line. So whatever lies along an edge while one is that thin takes several looks
   float la=length(ex), lb=length(ey), lc=length(ez), thinnest=all*min(eye.x/max(lb,lc),min(eye.y/max(lc,la),eye.z/max(la,lb)));
-  s.crowding=max(0.5*px/thin, edge<1.5*px && thinnest<3.0*px ? 0.45 : 0.0);
+  s.crowding=max(0.5*px/thin, 0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,thinnest)));
   if(first && s.crowding>0.12) return false;
   if(axis==chosen && uMove[3].y>0.5){
     vec3 from3=uMove[2].xyz;
     vec2 start=axis==0 ? from3.yz : axis==1 ? from3.zx : from3.xy, corner=floor(on)+step(0.5,fract(on))-start, long2=uMove[4].xy;
-    vec2 y=corner*long2+sides*q*B.cam.w;
+    vec2 wide=uMove[6].xy*B.cam.w;                         // while sides are still short of what they will be, the picture on the face is as much smaller
+    vec2 y=corner*long2+sides*q*wide;
+    if(abs(uMove[5].z)>0.1){                               // two triangles, and no square: what shows is as far from the nearest side of the face, and as far along it, as it is in the room
+      vec2 m=min(fract(on),1.0-fract(on))*vec2(length(a),length(b)), next=uMove[5].zw;
+      float c=dot(a,b)/max(length(a)*length(b),1e-9)*sides.x*sides.y;
+      y=corner.x*vec2(long2.x,0.0)+corner.y*long2.y*next;
+      if(away.x<away.y) y+=wide.x*vec2(sides.x*(m.x+c*m.y), sides.y*away.x);
+      else y+=wide.x*(sides.y*(m.y+c*m.x)*next+sides.x*away.y*vec2(next.y,-next.x));
+    }
     y=uMove[3].zw+vec2(uMove[4].z*y.x-uMove[4].w*y.y, uMove[4].w*y.x+uMove[4].z*y.y);
-    s.F=fields(B,uStyle[1],fold(B,y),px*B.cam.w,rad,1.0);
+    s.F=fields(B,uStyle[1],fold(B,y),px*max(wide.x,wide.y),rad,1.0);
     s.style=uStyle[1];
   } else {
     Fold f=plainFold();
@@ -300,7 +310,7 @@ bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown 
   if(isB) L=B;
   vec4 lie=isB ? uMove[4] : uMove[3];
   float whole=isB ? uMove[2].w : uMove[2].z, own=px*L.cam.w;
-  s.crowding=max(other && edge<1.5*px && narrow<3.0*px ? 0.45 : 0.0, 0.5*px/max(2.0*r*half1,1e-6));
+  s.crowding=max(other ? 0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow)) : 0.0, 0.5*px/max(2.0*r*half1,1e-6));
   if(first && s.crowding>0.12) return false;
   // the sides of a leaf keep what they show, and the middle line gives out more of it or takes it in
   float way=lie.z+(lie.w>0.5 ? half1-off : whole-half1+off);
