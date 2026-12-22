@@ -104,13 +104,17 @@ float swollen(Layer L, inout vec2 y, out float shade){
 }
 
 // The limit while new rows of its largest tiles come out of the middle: see "the limit" in round.js. As limitTile in folds.glsl, for a cell that reaches from -half to
-// half, but for tiles further than 1 from the wall: they are all of one size, and of kinds 0 and 1 by turns. odd: 1 to have them the other way about.
-vec2 limitRows(vec2 z, float way, float half0, float odd, out vec2 turn, out float grown, out float kind, out bool fresh){
+// half, but for tiles further than 1 from the wall, or from the middle if they shrink towards that: they are all of one size, and of kinds 0 and 1 by turns. more0: whether
+// there are any of those yet. odd: 1 to have them the other way about.
+vec2 limitRows(vec2 z, float way, float half0, bool more0, float odd, out vec2 turn, out float grown, out float kind, out bool fresh){
   vec2 more;
   turn=vec2(1.0,0.0);
-  if(way<0.5 && abs(z.x)>abs(z.y)){ turn=z.x>0.0 ? vec2(0.0,-1.0) : vec2(0.0,1.0); } else if(z.y>0.0) turn=vec2(-1.0,0.0);
+  fresh=false;
+  if(way>1.5 && (!more0 || max(abs(z.x),abs(z.y))<=1.0)) return limitTile(z,2.0,turn,grown,kind);
+  if((way<0.5 || way>1.5) && abs(z.x)>abs(z.y)){ turn=z.x>0.0 ? vec2(0.0,-1.0) : vec2(0.0,1.0); } else if(z.y>0.0) turn=vec2(-1.0,0.0);
+  if(way>1.5) turn=-turn;
   z=cmul(z,turn);
-  float d=half0+z.y;
+  float d=way>1.5 ? z.y : half0+z.y;
   fresh=d>1.0;
   if(!fresh){
     vec2 t=limitTile(vec2(z.x,min(d-1.0,-1e-7)),1.0,more,grown,kind);
@@ -125,30 +129,37 @@ vec2 limitRows(vec2 z, float way, float half0, float odd, out vec2 turn, out flo
   return v.y>0.0 ? vec2(-v.x,0.5-v.y) : vec2(v.x,v.y+0.5);
 }
 // z: a point of the triangle's plane, which comes back as the one it is like in the triangle. p0: the length of a tile's long side, half the cell's height, half its
-// width where its sides stay where they are, how many half-rows there will be; p1: as in foldLimit; anim: way, -, and which of the two ways about the cell lies;
+// width where its sides stay where they are, how many half-rows there will be; p1: as in foldLimit; anim: way, how much larger all of it is than in the end, and which of the two ways about the cell lies;
 // cam: from the triangle's plane to the cell's. t: where it is in its tile, as from limitTile. grow: how much larger a small step becomes. away: how far it is from
 // the tile's sides.
 void rowed(Layer L, inout vec2 z, bool turned, vec4 m, out vec2 t, out float kind, out float grow, out float away){
   float way=L.anim.x, S=L.p0.x, half0=L.p0.y, grown;
-  bool fresh;
-  vec2 ends=vec2(way>0.5 ? L.p0.z : half0, half0), y=(cmul(L.cam.xy,z)+L.cam.zw)*L.anim.zw*(0.5/S), n=floor(0.5*y/ends+0.5), turn;
-  y-=2.0*n*ends;
+  bool fresh, more0=way>1.5 ? half0>L.p0.z : half0>1.0;
+  vec2 ends=vec2(way>0.5 ? L.p0.z : half0, half0), y=(cmul(L.cam.xy,z)+L.cam.zw)*(0.5*L.anim.y/S), n, turn;
+  if(way>1.5){                                     // from the wall between two rows of eyes to the nearest eye
+    n=floor(0.5*y/ends+vec2(0.5,0.0));
+    y=(y-(2.0*n+vec2(0.0,1.0))*ends)*L.anim.zw;
+  } else {
+    y*=L.anim.zw;
+    n=floor(0.5*y/ends+0.5);
+    y-=2.0*n*ends;
+  }
   y*=1.0-2.0*mod(n,2.0);
-  float odd=L.p0.w+n.x+n.y, seam=way>0.5 ? abs(y.y) : 0.70710678*abs(abs(y.x)-abs(y.y));
+  float odd=L.p0.w+n.x+n.y, seam=way>1.5 ? half0-abs(y.y) : way>0.5 ? abs(y.y) : 0.70710678*abs(abs(y.x)-abs(y.y));
   vec2 p=y;
   if(L.p1.x!=0.0){
-    t=limitRows(p,way,half0,odd,turn,grown,kind,fresh);
+    t=limitRows(p,way,half0,more0,odd,turn,grown,kind,fresh);
     vec3 k=vec3(0.5-t.x-t.y, 0.5+t.x-t.y, 2.0*t.y);
     vec2 w=L.p1.x*(k.x*k.y*(k.x-k.y)*vec2(0.0,-1.0)+0.5*k.y*k.z*(k.y-k.z)*vec2(1.0,1.0)+0.5*k.z*k.x*(k.z-k.x)*vec2(-1.0,1.0));
     p+=cmul(w,vec2(turn.x,-turn.y))/grown;
   }
-  t=limitRows(p,way,half0,odd,turn,grown,kind,fresh);
+  t=limitRows(p,way,half0,more0,odd,turn,grown,kind,fresh);
   if(fresh){ if(kind>0.5) t.x=-t.x; }              // each of the new ones is its neighbour's mirror image
-  else if(way>0.5 && p.y>0.0) kind=mod(kind+1.0,3.0);
+  else if(way>0.5 && way<1.5 && p.y>0.0) kind=mod(kind+1.0,3.0);
   away=min(t.y,0.70710678*min(0.5-t.x-t.y,0.5+t.x-t.y));
-  if(half0>1.0) away=min(away,seam*grown);         // and the lines where the halves meet are drawn like sides, which they are in the end
+  if(more0) away=min(away,seam*grown);         // and the lines where the halves meet are drawn like sides, which they are in the end
   away=max(away,0.0)*S;
-  grow=0.5*grown;
+  grow=0.5*grown*L.anim.y;
   z=cmul(vec2(cos(m.x),-sin(m.x)),(t+vec2(0.5,0.0))*S)-m.yz;
   if(turned) z.y=-z.y;
 }
