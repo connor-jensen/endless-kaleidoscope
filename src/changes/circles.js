@@ -117,10 +117,10 @@ function ringsOf(sc) {
   return count > 6 ? { count, main: [1, r], other: [far, small], spin: 0 } : { count, main: [far, small], other: [1, r], spin: -Math.PI / count };
 }
 const bends = new WeakMap();
-/** Everything about a change of this kind that stays as it is: for each mirror how it starts and how it ends, and which come out of the corner between which two others. */
-function bendOf(a, b, way) {
+/** Everything about a change of this kind that stays as it is: for each mirror how it starts and how it ends, and which come out of the corner between which two others. The rest is worked out by timed(). */
+function bendOf(a, b) {
   let plan = bends.get(b);
-  if (plan?.a === a && (plan.pace || !way)) return plan;
+  if (plan?.a === a) return plan;
   const { count, main, other, spin } = ringsOf(b), cell = CELLS[count], step = TURN / count, wide = b.R1, mirrors = [];
   const even = cell === 'square' ? (count % 4 === 0 ? (a.narrow === 1 ? 4 : 2) : count % 2 === 0 ? 2 : 1) : cell === 'triangle' ? 3 : 6;
   // the walls, as seen from the middle of that cell: how far away, and in which directions
@@ -138,6 +138,11 @@ function bendOf(a, b, way) {
   const at = cell === 'round' ? [0.94280904 * a.L1, 0] : [0, 0], face = cell === 'triangle' ? Math.PI : 0;
   plan = { a, b, ends: main[0] + main[1], count, even, spin, mirrors, chain, link: { scale, turn: face - spin, at }, wall: b.fam !== FAMILY.COAST, half };
   bends.set(b, plan);
+  return plan;
+}
+/** When its mirrors come and how fast it goes, a little between one yield and the next. In all it takes 4 to 11 ms. */
+function* timing(plan, way) {
+  const { mirrors, half } = plan;
   plan.open = 1;
   // A new mirror has left its corner before that comes apart. (Those in the second ring depend on where the others are.)
   for (const second of [false, true]) {
@@ -145,20 +150,29 @@ function bendOf(a, b, way) {
     for (let i = 8; i <= 64 && free.size; i++) {
       const { now } = standing(plan, i / 100);
       for (const m of free) { const [p, q] = m.between.map((k) => now.get(k)); if (!meets(p, q ?? { ...p, angle: 2 * half - p.angle })) { m.by = Math.max(0.3, i / 100 - 0.02); free.delete(m); } }
+      if (i % 8 === 7) yield;
     }
   }
-  for (let i = 0; i <= 160; i++) if (standing(plan, i / 160).open) { plan.open = i / 160; break; }
+  for (let i = 0; i <= 160; i++) {
+    if (standing(plan, i / 160).open) { plan.open = i / 160; break; }
+    if (i % 8 === 7) yield;
+  }
   plan.reach = [standing(plan, 0).reach, standing(plan, plan.open).reach];
-  if (!way) return plan;                                    // only its shape was asked for
-  plan.pace = paceOf(plan, way);
+  const pace = yield* paceOf(plan, screenOn(plan, way), 3);
   let lo = 0, hi = 1;                                       // when it is open, as a share of the change
-  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (bentBy(plan, mid) < plan.open) lo = mid; else hi = mid; }
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (bentBy({ pace }, mid) < plan.open) lo = mid; else hi = mid; }
   plan.filled = hi;
-  return plan;
+  plan.pace = pace;                                         // (last, as that says that it is all there)
 }
+/** Goes on with that a little. True once it is done. */
+function further(plan, way) {
+  if (!plan.pace) { plan.work ??= timing(plan, way); plan.work.next(); }
+  return !!plan.pace;
+}
+function timed(plan, way) { while (!further(plan, way)); return plan; }
 const KNOTS = 14;
 /** How the screen lies on b's layout at some share of the change: a function from a place on screen to one in the layout, in terms of its size, and the way back. */
-function screenOn(plan, way, share) {
+const screenOn = (plan, way) => (share) => {
   const { a, b, link } = plan, [goes, comes] = way > 0 ? [a, b] : [b, a], { change, end } = spanOf(goes.n), t = lerp(change, end, way > 0 ? share : 1 - share);
   const c = cameraAt(comes.n, t), walk = cameraAt(b.n, t).walk ?? [0, 0], { carry } = meet(a, b, way, () => link);
   let at = middleOf(c), turn = c.turn, zoom = Math.exp(c.zoom);
@@ -172,7 +186,7 @@ function screenOn(plan, way, share) {
       back: (z) => turned(panned(turned(z, -plan.spin), [-w[0], -w[1]]).map((v, i) => (v * R - at[i]) / zoom), turn),
     };
   };
-}
+};
 /** How fast the picture moves on screen for a given step of the bending: where some points of it are in the cell, and where those places of the cell are to be seen a moment later. */
 function speedOf(plan, seen, u) {
   const du = 1e-4, [now, next] = [standing(plan, u), standing(plan, u + du)], [here, there] = [seen(u), seen(u + du)], sector = 2 * plan.half;
@@ -205,16 +219,18 @@ function speedOf(plan, seen, u) {
   }
   return (sum / 60) ** 0.125;
 }
-/** The pace at which the walls should bend for the picture to move evenly on the screen. That depends on where the camera is by then, which depends on the pace. */
-function paceOf(plan, way) {
+/** The pace at which the walls should bend for the picture to move evenly on the screen. That depends on where the camera is by then, which depends on the pace, so it goes over it a few times. */
+function* paceOf(plan, screen, times) {
   let pace = { even: Array(KNOTS + 1).fill(1), sums: Array.from({ length: KNOTS + 1 }, (_, i) => i) };
-  for (let round = 0; round < 3; round++) {
-    const raw = Array.from({ length: KNOTS + 1 }, (_, i) => {
+  for (let round = 0; round < times; round++) {
+    const raw = [];
+    for (let i = 0; i <= KNOTS; i++) {
       const u = 0.002 + 0.995 * i / KNOTS;
       let lo = 0, hi = 1;
       for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (bentBy({ pace }, mid) < u) lo = mid; else hi = mid; }
-      return speedOf(plan, screenOn(plan, way, lo), u);
-    });
+      raw.push(speedOf(plan, screen(lo), u));
+      yield;
+    }
     const usual = raw.reduce((x, y) => x + y) / raw.length, even = raw.map((x, i) => (raw[Math.max(i - 1, 0)] + 2 * x + raw[Math.min(i + 1, KNOTS)]) / 4 + 0.1 * usual), sums = [0];
     for (let i = 0; i < KNOTS; i++) sums.push(sums[i] + (even[i] + even[i + 1]) / 2);
     pace = { even, sums };
@@ -291,9 +307,10 @@ const BULGE = {
     const four = rnd(seed, 90) < 0.6;
     return [{ four }, { counts: four ? [4, 5, 8, 10, 7] : [3, 6, 12] }];
   },
+  plan: (a, b, way) => { const plan = bendOf(a, b); return { step: () => further(plan, way) }; },
   wish: carried((a, b) => bendOf(a, b).link),
   frame({ a, b, way, share, layers }) {
-    const plan = bendOf(a, b, way), [A, B] = together(layers, way, meet(a, b, way, () => plan.link)), u = bentBy(plan, share), { mirrors, reach, wall } = standing(plan, u);
+    const plan = timed(bendOf(a, b), way), [A, B] = together(layers, way, meet(a, b, way, () => plan.link)), u = bentBy(plan, share), { mirrors, reach, wall } = standing(plan, u);
     // the new texture has filled the cell when that comes open, and not before
     const filled = Math.min(1, glide(share / plan.filled)), far = filled >= 1 ? 1e3 : filled * lerp(plan.reach[0], plan.reach[1], ease(0, 1, u)) * 1.04;
     const stir = ease(0.2, 1, u);
