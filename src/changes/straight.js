@@ -329,7 +329,7 @@ const collapse = {
     const [p, q] = [shown(now, corner), shown(then, place)];
     return {
       stage: 14, morph: t,
-      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), t, Math.min(1, share / 0.36),  ...between2, number, unit, 0.9 * ease(0, 0.2, share) * (1 - ease(0.9, 1, share)),
+      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), t, Math.min(1, share / 0.32),  ...between2, number, unit, 0.9 * ease(0, 0.2, share) * (1 - ease(0.9, 1, share)),
         ...edgesOf(plan, facing, apart, sides, unit * Math.max(LEAST, 1 - ease(0.3, 1, share))).flat(), pair[0] + open, pair[1],  ...place, way, angle,  ...long, full[0] / sides[0], full[1] / sides[1]],
       layers,
     };
