@@ -4,7 +4,7 @@ import { FAMILY } from '../scenes.js';
 import { cameraAt, panOf } from '../camera.js';
 import { spanOf } from '../timeline.js';
 import { ease, glide, lerp } from '../math.js';
-import { rnd, between } from '../random.js';
+import { rnd, between, pick } from '../random.js';
 
 const FULL = 2 * Math.PI;
 
@@ -363,4 +363,41 @@ const stack = {
   },
 };
 
-export const CHANGES = [weave, tilt, collapse, stack, fan, pleat];
+// ---------- 16. Drift: the middle of a star goes off, its mirrors swing until they are parallel, and between them open the walls of a room ----------
+/** How far from the middle the point is that all is told from. When the middle is out of sight for certain: from then on the leaves need not fit round it any more. */
+const NEAR = 0.6, GONE = 0.5;
+const drifts = new WeakMap();
+function driftOf(a, b) {
+  let plan = drifts.get(a);
+  if (plan?.b === b) return plan;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), when = (share) => lerp(change, end, a.n < b.n ? share : 1 - share), half = when(0.5), [from, to] = [viewOf(a, half), viewOf(b, half)];
+  const whole = crossingOf(a, viewOf(a, when(0.15)).pan), A = whole.cuts ? whole : { x: whole.x, count: 2 * whole.count, way: whole.way + Math.PI / (2 * whole.count) };      // (every mirror is the side of a leaf)
+  const h = Math.PI / A.count, last = viewOf(b, when(1)), at = viewOf(b, when(0.8)).pan, walls = wallsOf(b);
+  const corner = walls.tall ? cornerOf(b, at, walls.tall) : [walls.x, walls.y].map((v, i) => (Math.round(at[i] / v - 0.5) + 0.5) * v), ways = [];
+  // which mirror it goes off along, and which way that lies in the room: one of those that take little turning
+  for (let i = 0; i < A.count; i++) for (let k = 0; k < (walls.tall ? 6 : 4); k++) {
+    const wayA = A.way + h + 2 * h * i, wayB = walls.tall ? Math.PI / 2 + k * Math.PI / 3 : k * Math.PI / 2, off = from.turn + wayA - to.turn - wayB, round = nearest(off, FULL);
+    ways.push({ wayA, wayB: wayB + round, k, turning: Math.abs(off - round) });
+  }
+  const least = Math.min(...ways.map((w) => w.turning)), way = pick(ways.filter((w) => w.turning < least + 0.2), rnd(n, 131)), e = [Math.cos(way.wayB), Math.sin(way.wayB)];
+  const wide = walls.tall ?? (way.k % 2 ? walls.x : walls.y), along = (at[0] - corner[0]) * e[0] + (at[1] - corner[1]) * e[1];
+  const off = (w) => Math.abs(Math.log(4 * h * last.zoom / w)), step = [wide, 2 * wide, ...(b.across && !walls.tall ? [wide / 2] : [])].sort((x, y) => off(x) - off(y))[0], much = off(step);      // (a leaf becomes one of its cells, or two, or half of one)
+  // even: when the leaves are as wide as the room's cells. The more they have to change, the longer that takes
+  plan = { b, A, h, ...way, place: corner.map((c, i) => c + along * e[i]), wide: step, even: Math.min(1, 0.7 + 0.25 * much) };
+  drifts.set(a, plan);
+  return plan;
+}
+const drift = {
+  kind: 'drift', stages: [16, 16],
+  fits: (a, b) => STARS.includes(a.fam) && [FAMILY.ROOM, FAMILY.TRACERY].includes(b.fam),
+  wish: fan.wish,
+  frame({ a, b, share, seconds, layers }) {
+    const { A, h, wayA, wayB, place, wide, even } = driftOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], over = ease(0, 1, share), t = glide(share);
+    const facing = lerp(now.turn + wayA, then.turn + wayB, over), gone = 1.1 * share * share / (share + 0.1), bent = (1 - gone) ** 2 / NEAR, open = ease(0, 1, share);
+    const middle = shown(now, A.x), p = [middle[0] + NEAR * Math.cos(now.turn + wayA), middle[1] + NEAR * Math.sin(now.turn + wayA)], q = shown(then, place), free = ease(GONE, even, share);
+    const pitch = free < 1 ? Math.exp(lerp(Math.log(2 * h / Math.max(bent, 1e-9)), Math.log(wide / then.zoom), free)) : wide / then.zoom;
+    return { stage: 16, morph: t, move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), facing % FULL, t,  bent, 0.5 * pitch * (1 - open), 0.5 * pitch * open, NEAR,  ...A.x, wayA % FULL, h,  ...place, wayB % FULL, wide], layers };
+  },
+};
+
+export const CHANGES = [weave, tilt, collapse, stack, drift, fan, pleat];

@@ -496,12 +496,42 @@ bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout S
   return true;
 }
 
+// ---------- 16. Drift ----------
+// The leaves of a star of mirrors, whose middle goes off until they are parallel. Everything is told from a point on one of its mirrors, x along that and y across.
+// uMove[0]: that point on screen, which way the mirror runs, and the share. uMove[1]: one over how far off the middle is, half of how wide a leaf of A and one of B are as far off as
+// that point, and how far off the middle was at first. uMove[2]: the star's middle in A, the way of the mirror in A, and half the angle of a whole leaf. uMove[3]: the point in B, the way there, and how far apart B's walls are
+bool drift(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  vec2 d=rot(uMove[0].z)*(p-uMove[0].xy);
+  float bent=uMove[1].x, half1=uMove[1].y, half2=uMove[1].z, pitch=2.0*(half1+half2), ahead=1.0+bent*d.x, z=bent*d.y/ahead;
+  float grows=length(vec2(ahead,bent*d.y)), on=(bent*dot(d,d)+2.0*d.x)/(grows+1.0);       // how much further off this is than that point, as a share and as a length
+  float at=bent<0.04 ? d.y/ahead*(1.0-z*z*(1.0/3.0-z*z*0.2)) : atan(bent*d.y,ahead)/bent;
+  float k=floor(at/pitch+0.5), off=at-k*pitch, edge=abs(abs(off)-half2)*grows, narrow=2.0*grows*min(half1,half2);
+  bool isB=abs(off)<half2;
+  s.w=uMove[0].w;
+  s.crowding=max(0.23*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow))*smoothstep(0.05*px,0.3*px,narrow), 0.5*px/max(grows*pitch,1e-6));
+  if(first && s.crowding>0.12) return false;
+  if(isB){                                         // in the middle of every leaf stands a wall
+    vec2 y=uMove[3].xy+rot(-uMove[3].z)*vec2(on*B.cam.w, k*uMove[3].w+off*grows*B.cam.w);
+    s.style=uStyle[1];
+    s.F=fields(B,uStyle[1],fold(B,y),px*B.cam.w,rad,1.0);
+  } else {                                         // (a leaf stays as it is, and only shows less. The middle goes off without it)
+    float j=k+(off>0.0 ? 0.5 : -0.5), past=at-j*pitch, turn=past*bent, low=sin(0.5*turn);
+    vec2 v=vec2(uMove[1].w+on-(bent>0.0 ? 2.0*low*low*grows/bent : 0.0), past*grows*(abs(turn)>1e-3 ? sin(turn)/turn : 1.0));
+    s.style=uStyle[0];
+    s.F=fields(A,uStyle[0],fold(A,uMove[2].xy+rot(-uMove[2].z-2.0*j*uMove[2].w)*v*A.cam.w),px*A.cam.w,rad,1.0);
+  }
+  s.F.blend=1.0;
+  s.F.dark=over(s.F.dark, 0.9*line(edge,min(0.006,0.08*narrow),1.4*px,1.0)*smoothstep(2.0*px,9.0*px,narrow));
+  return true;
+}
+
 bool straight(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   if(STAGE==10) return weave(p,px,rad,first,A,B,s);
   if(STAGE==11) return tilt(p,px,rad,first,A,B,0,s);
   if(STAGE==12) return fan(p,px,rad,first,A,B,s);
   if(STAGE==13) return pleat(p,px,rad,first,A,B,s);
   if(STAGE==14) return collapse(p,px,rad,first,A,B,s);
+  if(STAGE==16) return drift(p,px,rad,first,A,B,s);
   if(STAGE==15){                                   // into cubes: first one kind of their faces is all there is, and then the other two open up between those
     if(uMove[7].x>0.0) return collapse(p,px,rad,first,A,B,s);
     return tilt(p,px,rad,first,B,A,1,s);
