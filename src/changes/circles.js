@@ -517,7 +517,7 @@ function reelOf(a, b) {
   const kept = reels.get(b)?.get(a);
   if (kept) return kept;
   let best;
-  for (const r of [2.15, 2.5, 2.9, 3.4]) { const plan = reelAt(a, b, r); if (!best || plan.short < best.short - 1e-6) best = plan; if (best.short < 1e-6) break; }
+  for (const r of [2.15, 2.5, 2.9, 3.4, 4, 4.7, 5.5]) { const plan = reelAt(a, b, r); if (!best || plan.short < best.short - 1e-6) best = plan; if (best.short < 1e-6) break; }
   if (!reels.has(b)) reels.set(b, new WeakMap());
   reels.get(b).set(a, best);
   return best;
