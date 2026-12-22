@@ -154,7 +154,8 @@ void rowed(Layer L, inout vec2 z, bool turned, vec4 m, out vec2 t, out float kin
     p+=cmul(w,vec2(turn.x,-turn.y))/grown;
   }
   t=limitRows(p,way,half0,more0,odd,turn,grown,kind,fresh);
-  if(fresh){ if(kind>0.5) t.x=-t.x; }              // each of the new ones is its neighbour's mirror image
+  // each of the new ones is its neighbour's mirror image, and a cell that is a mirror image itself has them the other way about
+  if(fresh){ if(mod(kind+n.x+n.y+(L.anim.z*L.anim.w<0.0 ? 1.0 : 0.0),2.0)>0.5) t.x=-t.x; }
   else if(way>0.5 && way<1.5 && p.y>0.0) kind=mod(kind+1.0,3.0);
   away=min(t.y,0.70710678*min(0.5-t.x-t.y,0.5+t.x-t.y));
   if(more0) away=min(away,seam*grown);         // and the lines where the halves meet are drawn like sides, which they are in the end

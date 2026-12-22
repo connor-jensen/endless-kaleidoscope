@@ -379,8 +379,11 @@ function* planning(a, b, way) {
   // how much of the limit is ever seen while its rows come: how far from the middle of the new ones the screen's gets, and how large it is
   const glimpse = { off: 0, wide: 0 };
   if (a.fam === FAMILY.LIMIT) for (let i = 0; i <= 12; i++) {
-    const { hold } = ends[0], v = held(a, hold, lerp(ta, tb, 0.06 * i)), p = plus(v.pan, hold.middle ?? [0, 0]);
-    glimpse.off = Math.max(glimpse.off, a.way ? Math.abs(p[1]) : size(p)); glimpse.wide = Math.max(glimpse.wide, Math.exp(v.zoom));
+    const { hold } = ends[0], t = lerp(ta, tb, 0.06 * i), v = held(a, hold, t), next = held(b, ends[1].hold, t);
+    for (const by of [0, ease(0, 1, ROWS)]) {               // (by then the camera is that much of the way to the next scene's)
+      const p = plus([lerp(v.pan[0], next.pan[0], by), lerp(v.pan[1], next.pan[1], by)], hold.middle ?? [0, 0]);
+      glimpse.off = Math.max(glimpse.off, a.way ? Math.abs(p[1]) : size(p)); glimpse.wide = Math.max(glimpse.wide, Math.exp(lerp(v.zoom, next.zoom, by)));
+    }
   }
   const round = 2 * Math.PI * Math.round((ends[0].view.turn - ends[1].view.turn) / (2 * Math.PI));
   const windows = Array.from({ length: 6 }, (_, i) => (i === 4 ? [0, 1] : [0.1 * r(i), 1 - 0.1 * r(10 + i)]));
