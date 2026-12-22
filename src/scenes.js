@@ -87,7 +87,7 @@ const TRAVELS = [
 ];
 /** The same for a layout in scene n: moons and snowflakes come in a wedge or in a room. */
 export function travelOf(n, fam) {
-  const kind = fam === FAMILY.MOONS ? moonsOf(n) : fam === FAMILY.SNOWFLAKE ? pick(SNOWFLAKES, rnd(n, 10)) : null;
+  const kind = fam === FAMILY.MOONS ? moonsOf(n) : fam === FAMILY.SNOWFLAKE ? snowflakeOf(n) : null;
   return kind ? (kind.count ? TRAVEL.STAR : TRAVEL.WALLS) : TRAVELS.findIndex((travel) => travel.includes(fam));
 }
 const sideways = (travel) => travel === TRAVEL.STAR || travel === TRAVEL.EYE;
@@ -334,7 +334,7 @@ const MOONS = [
 ];
 
 /** The moons in scene n. Where the changes turn round they have to be in a room with four walls. */
-const moonsOf = (n) => pick(turnsHere(n) ? MOONS.filter((moons) => moons.four) : MOONS, rnd(n, 10));
+const moonsOf = (n) => pick(turnsHere(n) ? MOONS.filter((moons) => moons.four) : MOONS.filter((moons) => given(n).four === undefined || moons.count || moons.four === given(n).four), rnd(n, 10));
 
 /** Ways to fold paper: the wedge it starts from, then how many creases, how far out the first is, the angle between two, and how much nearer each one is than the last. */
 const ORIGAMI = [[6, 5, 0.55, 1.05, 0.62], [5, 7, 0.5, 2.1, 0.75], [8, 4, 0.6, 0.79, 0.5], [3, 8, 0.6, 1.26, 0.7], [4, 6, 0.45, 1.57, 0.6], [7, 5, 0.5, 1.4, 0.7]];
@@ -457,6 +457,9 @@ const SNOWFLAKES = [
   { count: 4, tips: 1.1, notch: 0.5, lean: 80, swap: 1 },
   { four: false, size: 1.2, tips: 1, notch: 0.7, lean: 70, swap: 1 },
 ];
+
+/** The snowflake in scene n. One change can only make those that stand alone or in a square. */
+const snowflakeOf = (n) => pick(SNOWFLAKES.filter((kind) => !given(n).starred || kind.count || kind.four), rnd(n, 10));
 
 /**
  * Stacks of blocks: how many small cubes wide a big one is, how many are bitten out of its corner, how large a cube stands in the bite, and
@@ -728,7 +731,7 @@ export function scene(n) {
     sc.flowRate = between(0.02, 0.035, rnd(n, 13));
     cell = 0.7;
   } else if (fam === FAMILY.SNOWFLAKE) {
-    Object.assign(sc, pick(SNOWFLAKES, rnd(n, 10)));
+    Object.assign(sc, snowflakeOf(n));
     cell = 0.6;
   } else if (fam === FAMILY.BLOCKS) {
     const [big, ...stack] = pick(BLOCKS, rnd(n, 10)), side = stack.pop() * between(0.85, 1.15, rnd(n, 11));

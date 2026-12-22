@@ -8,7 +8,7 @@
 bool shown(Layer L, Style st, float which, Fold f, float px, float rad, float room, bool first, inout Shown s){
   s.crowding=px*f.size/room;
   if(first && s.crowding>CROWDED) return false;
-  s.F=fields(L,st,f,px,rad,1.0); s.style=st; s.w=which;
+  s.F=fields(L,st,f,px,rad,1.0); s.style=st; s.w=which; s.light=f.traps;
   return true;
 }
 float roomIn(Layer L){ return min(0.5,0.5/L.mat.w); }        // the size of what there is to see in a room
@@ -226,7 +226,68 @@ bool bend(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown
   return true;
 }
 
+// 42. Bloom: in the middle of every cell of a room a whole new layout grows. uMove[0]: the size of the room, how narrow it is, how large the new layout is drawn, and how far out it goes in
+// terms of its own size. uMove[1]: the shape of its edge (0 round, 1 petals, 2 seeds, 3 a crinkled star), how many petals, seeds or points, how deep they are, and how far all of it has got.
+
+// How far inside the edge of a crinkled star a place is, seen from its middle, with a point straight ahead. h: half the angle from one point to the next. See foldSnowflake.
+float inStar(vec2 v, float h, float size, float inner, float lean){
+  vec2 tip=vec2(size,0.0), notch=inner*size*vec2(cos(h),sin(h)), along=tip-notch;
+  float side=length(along);
+  along/=side;
+  v-=0.5*(tip+notch);
+  v=vec2(dot(v,along),dot(v,vec2(-along.y,along.x)));
+  float piece=0.5/(1.0+cos(lean));
+  vec2 crease=vec2(-cos(0.5*lean),sin(0.5*lean));
+  for(int i=0;i<4;i++){
+    v.x=abs(v.x);
+    float foot=side*(0.5-piece), over=dot(v-vec2(foot,0.0),crease);
+    if(over>0.0) v-=2.0*over*crease;
+    v.x-=foot+0.5*side*piece;
+    side*=piece;
+  }
+  return -v.y;
+}
+
+bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float grown=uMove[0].z, far=uMove[0].w, edge=uMove[1].x, many=uMove[1].y, narrow=uMove[0].y;
+  Layer room=A;
+  room.p0.x=uMove[0].x; room.p0.w=narrow; room.p0.z=0.0;
+  Fold cell=foldRoom(room,camFwd(B,p));
+  vec2 v=cell.back, y=v/grown;
+  float inside=far-length(y);                      // how far it is from the edge of the flower, in its own terms
+  if(edge>2.5){
+    float h=PI/many;
+    vec2 star=y;
+    rosetteFold(star,many,B.anim.z>0.5 ? h : 0.0);
+    inside=inStar(star,h,far,B.p1.x,B.p1.y);
+  } else if(edge>0.5 && edge<1.5){
+    float r=length(y), a=r>0.0 ? atan(y.y,y.x) : 0.0;
+    inside=far*(1.0-uMove[1].z+uMove[1].z*cos(many*a-uMove[1].w*2.0))-r;
+  }
+  if(inside>0.0){
+    Fold f=fold(B,y);
+    f.size/=grown;
+    if(edge>1.5 && edge<2.5){                      // the outer seeds are young ones, that start at nothing in the middle of the room they will have
+      float ripe=clamp((many-nearestSeed-B.p0.w)/(0.26*many+1.0),0.0,1.0), size=max(smoothstep(0.0,1.0,ripe),0.1);
+      f.edge-=0.98*(1.0-ripe);
+      inside=f.edge;
+      f.q/=size; f.size/=size;
+    }
+    if(inside>0.0){
+      bool whole=shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,isFlower(B) || isLagoons(B) ? roomOf(B) : roomIn(B),first,s);
+      s.crowding=min(s.crowding,CROWDED*mix(isFlower(B) || isRose(B) ? 2.0 : 2.9,12.0,smoothstep(0.6,1.0,grown)));       // a flower that is small all over would take too many looks
+      return whole;
+    }
+  }
+  Fold f;
+  room.p0.zw=A.p0.zw;
+  if(A.p0.y>0.5) f=inRoom(room,v,narrow); else f=foldRoom(room,v);
+  f.edge=min(f.edge,abs(inside)*grown);
+  return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s);
+}
+
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==42) return bloom(p,px,rad,first,A,B,s);
   if(STAGE==41) return bend(p,px,rad,first,A,B,s);
   return holes(p,px,rad,first,A,B,s);
 }

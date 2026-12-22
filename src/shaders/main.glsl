@@ -87,12 +87,14 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     }
   }
 
-  settled=isFractal(A) ? 0.0 : F.wash;             // the fractal's lights never settle
+  bool lights=isFractal(A) || STAGE>=10 && isFractal(B);
+  settled=lights ? 0.0 : F.wash;             // the fractal's lights never settle
 
   vec3 P[5];
   paletteAt(w,P);
   vec3 col=shade(F,style,P);
-  if(isFractal(A)){ paletteAt(0.0,P); col+=emission(light,P); }   // light keeps its own scene's colours
+  if(isFractal(A)) paletteAt(0.0,P);
+  if(lights) col+=emission(light,P);   // light keeps its own scene's colours
   return clamp(col,0.0,1.0);
 }
 

@@ -36,7 +36,7 @@ function meet(a, b, way, link) {
     found = { carry: [scale, turn, -scale * to[0], -scale * to[1]], scale, turn, at };
   } else {
     // the holes have a room of their own, which looks the same in many places too. The others have but one middle
-    const like = b.fam === FAMILY.PORTHOLES ? likeMiddle(middle, sizeOf(b), 1, b.four) : [0, 0], to = turned(like, -turn);
+    const like = b.fam === FAMILY.PORTHOLES || roomy(b) ? likeMiddle(middle, sizeOf(b), 1, b.four) : [0, 0], to = turned(like, -turn);
     found = { carry: [1 / scale, -turn, at[0] - to[0] / scale, at[1] - to[1] / scale], scale, turn, at };
   }
   held.set(comes, found);
@@ -50,6 +50,8 @@ function together([a, b], way, { carry, scale, turn, at }) {
   const from = { ...goes, camera: seen, cam: [...here, rest(seen.turn), Math.exp(seen.zoom)] }, to = { ...comes, cam: [c.x, c.y, rest(c.turn), Math.exp(c.zoom)] };
   return way > 0 ? [from, to] : [to, from];
 }
+/** A camera that is handed over depends on the one before, and that on the one before it. There has to be a first. */
+const begun = (a, b) => Math.min(a.n, b.n) > 0;
 /** What a transformation wishes of the cameras, from its link. */
 const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry } });
 const rest = (x) => x - 2 * Math.PI * Math.floor(x / (2 * Math.PI));
@@ -70,11 +72,11 @@ function likeMiddle(y, size, narrow, four) {
 // Where the walls cross, a round mirror opens, and another further out goes ahead of it. Between the two is the new room, inside is all of it again, ring within
 // ring. When the outer ones have met, the last of the old room closes up in the middle of each cell.
 
-const sizeOf = (sc) => (sc.fam === FAMILY.PORTHOLES ? sc.R1 * (sc.four ? 1 : 0.61237244) : sc.L1);
+const sizeOf = (sc) => (sc.fam === FAMILY.PORTHOLES ? sc.R1 * (sc.four ? 1 : 0.61237244) : sc.fam === FAMILY.SNOWFLAKE ? sc.size : sc.L1);
 const HOLES = {
   kind: 'holes',
   stages: [40, 40],
-  fits: (a, b) => a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four,
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four,
   gives: (seed) => { const four = rnd(seed, 90) < 0.5; return [{ four }, { four }]; },
   wish: carried(ontoHoles),
   frame({ a, b, way, share, layers }) {
@@ -273,7 +275,7 @@ function standing(plan, u) {
 const BEND = {
   kind: 'bend',
   stages: [41, 41],
-  fits: (a, b) => a.fam === FAMILY.ROOM && [FAMILY.BUBBLES, FAMILY.GASKET, FAMILY.COAST].includes(b.fam) && a.four === (CELLS[ringsOf(b).count] === 'square') && bendOf(a, b).mirrors.length <= 6,
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && [FAMILY.BUBBLES, FAMILY.GASKET, FAMILY.COAST].includes(b.fam) && a.four === (CELLS[ringsOf(b).count] === 'square') && bendOf(a, b).mirrors.length <= 6,
   gives(seed) {                                             // a room with four walls for some numbers of mirrors, and one with three for others
     const four = rnd(seed, 90) < 0.6;
     return [{ four }, { counts: four ? [4, 5, 8, 10, 7] : [3, 6, 12] }];
@@ -289,4 +291,52 @@ const BEND = {
   },
 };
 
-export const CHANGES = [HOLES, BEND];
+// ---------- 42. bloom: ROOM to MOONS, SNOWFLAKE, ROSE, SUNFLOWER, LAGOONS and FRACTAL ----------
+// In the middle of every cell of the room a flower opens, and it is the whole new layout, drawn small. It grows with all that is in it, out to an edge of a shape that suits
+// it: a ring of the rose window, the last seeds of the sunflower, a larger crinkled star. The walls of the room move apart more slowly, so the flowers fill their cells, and what is left of
+// the old room closes up in the corners. A layout with one middle has the walls go on, till only the one flower is left. One that is a room itself has them stop where its own stand.
+
+/** Whether a layout is a room, with the same thing in every cell. */
+const roomy = (sc) => (sc.fam === FAMILY.MOONS || sc.fam === FAMILY.SNOWFLAKE) && !sc.count;
+const EDGE = { round: 0, petals: 1, seeds: 2, star: 3 };
+/** How far out the rings of a rose window end that lies at least `far` out. See ringEnd in folds.glsl. */
+function ringBeyond({ heart, rings }, far) {
+  let r = heart;
+  for (let i = 0; r < far && i < 12; i++) {
+    const n = i < 4 ? rings[i] : rings[4 + i % 2], shape = Math.floor(n / 1000), g = Math.PI / Math.floor(n % 1000 / 10), s = Math.sin(g), t = Math.tan(g), k = 1.9 * s;
+    r *= shape === 1 ? 1 + Math.min(3.2 * t / Math.max(1 - 1.98 * t, 0.3), 2.2) : shape === 2 || shape === 4 ? (1 + s) / (1 - s) : shape === 3 ? 1 + 2 * Math.min(k / Math.max(1 - k, 0.3), 1.1) : 1 + 2.4 * s;
+  }
+  return r;
+}
+const BLOOM = {
+  kind: 'bloom',
+  stages: [42, 42],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && ([FAMILY.ROSE, FAMILY.SUNFLOWER, FAMILY.LAGOONS, FAMILY.FRACTAL].includes(b.fam)
+    || [FAMILY.MOONS, FAMILY.SNOWFLAKE].includes(b.fam) && (b.count || b.four === a.four && (b.four || b.fam === FAMILY.MOONS))),
+  gives(seed) { const four = rnd(seed, 90) < 0.65; return [{ four }, { four, starred: true }]; },
+  wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
+  frame({ a, b, way, share, seconds, corner, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, BLOOM.link)), n = b.n, u = glide(share), room = roomy(b);
+    // How far out the flower goes in the end. All that can be seen, and in a room the furthest corner of a cell
+    const seen = corner * 1.25 + 0.5, inner = a.four ? 0.5 : 0.4714, walls = room ? sizeOf(b) : seen / inner, corners = walls * (a.four ? 0.7072 : 0.9429);
+    const size = a.L1 * (walls / a.L1) ** ease(0, 1, u), narrow = a.four ? lerp(a.narrow, 1, ease(0, 0.7, u)) : 1;
+    const opened = glide(u / between(0.68, 0.85, rnd(n, 92)));
+    let drawn = size / walls * Math.max(opened, 1e-4), edge = EDGE.round, many = 0, deep = 0, far = corners * 1.02;
+    if (b.fam === FAMILY.ROSE) far = ringBeyond(b, far);
+    else if (b.fam === FAMILY.MOONS) { edge = EDGE.petals; many = b.count || b.moon; deep = between(0.1, 0.2, rnd(n, 91)); far /= 1 - 2 * deep; }
+    else if (b.fam === FAMILY.LAGOONS) { edge = EDGE.petals; many = b.power; deep = 0.06; far /= 1 - 2 * deep; }
+    else if (b.fam === FAMILY.FRACTAL) { edge = EDGE.petals; many = rnd(n, 93) < 0.5 ? 4 : 8; deep = between(0.08, 0.16, rnd(n, 91)); far /= 1 - 2 * deep; }
+    else if (b.fam === FAMILY.SNOWFLAKE) { edge = EDGE.star; many = b.count || 4; far /= 0.9 * b.notch; }
+    else if (b.fam === FAMILY.SUNFLOWER) {
+      const { change, end } = spanOf(way > 0 ? a.n : b.n);
+      edge = EDGE.seeds; far += 0.6;
+      // It starts with few seeds, and more grow round it
+      const share1 = lerp(0.22, 1, opened), young = b.flowRate * (seconds - (way > 0 ? end : change));
+      many = 1.35 * (far / b.R1 * share1) ** 2 + young; drawn /= share1;
+    }
+    return { stage: 42, morph: share, layers: [A, B], move: [size, narrow, drawn, far, edge, many, deep, u] };
+  },
+  link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
+};
+
+export const CHANGES = [HOLES, BEND, BLOOM];
