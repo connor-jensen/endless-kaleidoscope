@@ -240,10 +240,12 @@ bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 //       4   from the grid to the numbers of the seats; 5: from those to the room
 //       6   the middle seat; how far the room has opened in the seeds of one kind, and of the other
 //       7   how large the grid is on screen, and how large it is in the end; how much more of its texture a seed shows as it grows, so that it does not turn plain
-float outTo(float age, float soon){              // the square of how far out the seed of that age is
-  if(soon>100.0 || soon*age>30.0) return age;
+// low: where the middle is, which is 0 in a flower, and further and further in as that is unbent.
+float outTo(float age, float soon, float low){   // the square of how far out the seed of that age is
+  if(soon>100.0 || soon*(age-low)>30.0) return max(age,low);
+  age-=low;
   float g=exp(soon*age);
-  return (g>0.01 ? log(1.0+g) : g*(1.0-0.5*g))/soon;
+  return (g>0.01 ? log(1.0+g) : g*(1.0-0.5*g))/soon+low;
 }
 // Where that seed is, as seen from the middle seat. For a small bend it is closely even.
 vec2 bentTo(float out2, float angle, float far, float bend){
@@ -257,7 +259,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float far=uMove[1].z, bend=uMove[1].w, age0=uMove[2].x, angle0=uMove[2].y, soon=uMove[2].z, scale=uMove[7].x;
   vec2 g=by2(uMove[0],camFwd(B,p))+uMove[1].xy;
   // this point's own age and angle
-  float along=g.x+0.5*bend*dot(g,g)/far, out2=far*far+2.0*far*along, full=soon>100.0 || soon*out2>30.0 ? 1.0 : 1.0-exp(-soon*max(out2,1e-7)), angle;
+  float along=g.x+0.5*bend*dot(g,g)/far, out2=far*far+2.0*far*along, inmost=bend>=1.0 ? 0.0 : -far*far*(1.0-bend)/max(bend,0.05), full=soon>100.0 || soon*(out2-inmost)>30.0 ? 1.0 : 1.0-exp(-soon*max(out2-inmost,1e-7)), angle;
   float aside=far+bend*g.x, z=bend*g.y/aside;
   if(bend>=1.0) angle=atan(g.y,aside);
   else angle=aside>0.0 && abs(z)<0.03 ? g.y/aside*(1.0-z*z/3.0) : atan(bend*g.y,aside)/bend;
@@ -275,7 +277,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   vec2 v;
   float turn=0.0, out3=0.0;
   for(int pass=0;pass<4;pass++){
-    out3=outTo(seed+age0,soon); turn=goldenTurn(seed)+angle0;
+    out3=outTo(seed+age0,soon,inmost); turn=goldenTurn(seed)+angle0;
     if(abs(turn)>PI) turn-=sign(turn)*2.0*PI;
     vec2 here=bentTo(out3,turn,far,bend);
     v=by2(uMove[3],g-here);
@@ -285,12 +287,30 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     vec2 apart=vec2(F.y-F.x,F.w-F.z), next=F.xz;
     float nearer=dot(v,v)-1e-7, better=seed;
     for(int c=0;c<4;c++){
-      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+apart.x,soon),turn+apart.y,far,bend)-here), e=by2(uMove[3],bentTo(outTo(seed+age0-apart.x,soon),turn-apart.y,far,bend)-here), h=v-d;
+      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+apart.x,soon,inmost),turn+apart.y,far,bend)-here), e=by2(uMove[3],bentTo(outTo(seed+age0-apart.x,soon,inmost),turn-apart.y,far,bend)-here), h=v-d;
       near.to[2*c]=d; near.to[2*c+1]=e;
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+apart.x; }
       h=v-e;
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed-apart.x; }
       vec2 then=apart+next; apart=next; next=then;
+    }
+    // Close to the middle they change over within a seed or two, and four are not enough. So there a fifth takes the place of what lies most behind another neighbour: the next
+    // number, or the one before, so that the same five are there before a change and after it
+    vec2 fifth=F.y>7.0 ? 2.0*F.xz-F.yw : apart;
+    if(bend<1.0 && F.y<9.0) for(int c=0;c<2;c++){
+      if(c==1) fifth=-fifth;
+      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+fifth.x,soon,inmost),turn+fifth.y,far,bend)-here), h=v-d;
+      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+fifth.x; }
+      float behind=0.0, most=0.0;
+      int slot=0;
+      for(int i=0;i<8;i++){
+        vec2 e=near.to[i];
+        float least2=dot(e,d)/dot(d,d);
+        behind=max(behind,dot(d,e)/dot(e,e));
+        for(int j=0;j<8;j++) if(j!=i) least2=max(least2,dot(e,near.to[j])/dot(near.to[j],near.to[j]));
+        if(least2>most){ most=least2; slot=i; }
+      }
+      if(behind<most) near.to[slot]=d;
     }
     if(better==seed) break;
     seed=better;

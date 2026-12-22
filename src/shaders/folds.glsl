@@ -1104,15 +1104,23 @@ float foldCell(inout vec2 v, Around near){
     if(on>1e-6 && mid<least*on){ least=mid/on; ahead=i; }
   }
   vec2 m=0.5*near.to[ahead], along=vec2(-m.y,m.x);
-  float lo=-1e3, hi=1e3;
-  for(int i=0;i<8;i++){                           // and its two ends
+  // And its two ends: x is where the first of the others cuts it off, y where the next would. Where four cells meet the two trade places, and the end changes its speed all at
+  // once, and with it all that hangs from it. So this goes by a point a little inside instead, rounded off where the two are close. The neighbour across the side finds the same one
+  vec2 lo=vec2(1e3), hi=vec2(1e3);
+  for(int i=0;i<8;i++){
     if(i==ahead) continue;
     vec2 d=near.to[i];
-    float g=dot(d,along), left=0.5*dot(d,d)-dot(d,m);
-    if(g>0.0) hi=min(hi,left/g); else if(g<0.0) lo=max(lo,left/g);
+    float g=dot(d,along), t=(0.5*dot(d,d)-dot(d,m))/abs(g);
+    if(g>0.0) hi=t<hi.x ? vec2(t,hi.x) : vec2(hi.x,min(hi.y,t)); else if(g<0.0) lo=t<lo.x ? vec2(t,lo.x) : vec2(lo.x,min(lo.y,t));
   }
-  vec2 a=normalize(m+lo*along), b=normalize(m+hi*along);
-  if(dot(b,u)>dot(a,u)) a=b;
+  const float ROUND=0.1;
+  vec2 cut=max(ROUND-vec2(lo.y-lo.x,hi.y-hi.x),0.0);
+  cut*=cut/(4.0*ROUND);
+  vec2 a=normalize(m-(lo.x-cut.x)*along), b=normalize(m+(hi.x-cut.y)*along), corner=m-lo.x*along;
+  if(dot(b,u)>dot(a,u)){ a=b; corner=m+hi.x*along; }
+  // but close to the line to the corner by the corner itself, or the two sides of that line would not meet
+  corner=normalize(corner);
+  a=normalize(mix(corner,a,smoothstep(0.0,0.15,abs(corner.x*u.y-corner.y*u.x))));
   v=vec2(dot(a,v),a.x*v.y-a.y*v.x);
   return max(edge,0.0);
 }

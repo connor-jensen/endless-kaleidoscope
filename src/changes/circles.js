@@ -351,12 +351,12 @@ const UNWIND = {
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
   frame({ a, b, way, share, seconds, layers }) {
     const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), { r, grid, steps, first, whole, seed } = unwindOf(a, b), u = 1 - share, n = Math.min(a.n, b.n);
-    const away = glide(u / 0.5), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
+    const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
     // from the grid to the screen: a turn, and a stretch that is the same each way for the flower
     const long = Math.exp(lerp(size, whole.long, grown)), short = Math.exp(lerp(size, whole.short, grown)), map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), from = back2(map);
     const out = turned([r * B.p0[0], 0], whole.turn), at = first.map((v, i) => lerp(out[i] - B.p0[0] * B.p0[1 + i], v, away)), scale = Math.sqrt(long * short);
-    // where the middle seed is, by number and angle. It glides to its seat
-    const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - seated);
+    // where the middle seed is, by number and angle. It glides to its seat, but does not turn there before what lies behind the flower's middle is off the screen: that is cut open
+    const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - ease(0.52, 0.95, u));
     const late = 0.12 * rnd(n, 95), open = [ease(0.36, 0.88 + late, u), ease(0.46 - late, 1, u)];
     return {
       stage: 43, morph: share, layers: [A, B],
