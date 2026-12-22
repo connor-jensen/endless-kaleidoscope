@@ -18,18 +18,20 @@ function follower(eager, at = 0) {
   };
 }
 
-/** @param {boolean} paused whether it begins paused */
+/** It begins at rest, and gets going by itself. @param {boolean} paused whether it begins paused */
 export function createClock(paused = false) {
   const STEP = 1 / 240;                                     // seconds: it goes in small steps, so that it comes out alike at any frame rate
-  const pace = follower(7, paused ? 0 : 1), scrolled = follower(12);
+  const pace = follower(7), scrolled = follower(12);
   let asked = 0;                                            // how far it has been scrolled since `scrolled` last came to rest, in screens
   return {
     paused,
+    /** Whether the page itself has it stand still for a moment. */
+    held: false,
     /** Whether anything still moves. */
-    get moving() { return !this.paused || pace.value > 0 || asked !== scrolled.value; },
+    get moving() { return !(this.paused || this.held) || pace.value > 0 || asked !== scrolled.value; },
     /** How many seconds of the kaleidoscope go by in dt seconds of real time, if `screens` screens have been scrolled since the last call. */
     take(dt, screens = 0) {
-      const goal = this.paused ? 0 : 1, before = scrolled.value;
+      const goal = this.paused || this.held ? 0 : 1, before = scrolled.value;
       let gone = 0;
       asked += screens;
       for (let t = 0; t < dt - 1e-9; t += STEP) {

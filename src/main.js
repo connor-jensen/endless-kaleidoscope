@@ -132,6 +132,8 @@ function frame(now) {
   if (last && drewLastFrame) pace?.tune(interval, now);
   last = now;
   drewLastFrame = false;
+  if (pace?.asking && !clock.moving) pace.rest();
+  clock.held = !!(pace?.asking || pace?.resting);
   if (pace?.resting && !owed) {                                  // leave this one out, to hear how often the browser hands out frames: see pace.js
     pace.listen(interval, now);
     requestAnimationFrame(frame);

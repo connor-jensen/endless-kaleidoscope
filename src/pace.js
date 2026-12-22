@@ -4,7 +4,7 @@
 //
 // Frames can also come slowly because the browser hands out fewer of them, as phones do to save power and some do for a page inside another
 // page. To tell that from a slow GPU it rests now and then: for a few frames nothing is drawn, so however far apart those come is the
-// browser's own doing. That is the beat, and pictures are drawn on every beat, or every second or third, so that they come evenly.
+// browser's own doing. Before a rest it asks for the picture to come to a stop, or it would freeze on the move. What a rest tells is the beat, and pictures are drawn on every beat, or every second or third, so that they come evenly.
 
 const FASTEST = 1 / 60, SLOWEST = 1 / 30;     // seconds from one picture to the next
 const REST = 10;               // how many frames a rest lasts. They show the last picture, for a sixth of a second as a rule
@@ -18,7 +18,7 @@ const FLOOR = 60000;           // and how long to keep off one that turned out t
  * @param {() => void} changed called when another one is chosen
  */
 export function createPace(shares, changed) {
-  let beat = FASTEST, heard = [], heardAt = -1e9, resting = true;  // it starts with a rest, to know the beat before there is anything to judge
+  let beat = FASTEST, heard = [], heardAt = -1e9, resting = true, asking = false;  // it starts with a rest, to know the beat before there is anything to judge
   let steps = ladder(), step = 0, late = [], slow = 0, quick = 0, early = 0, raisedAt = -1e9, floor = 0, floorUntil = 0;
 
   /** What to try, best first: all the rates at full size, then all the sizes at the slowest rate. `every` counts beats. */
@@ -45,16 +45,16 @@ export function createPace(shares, changed) {
     return next;
   }
 
-  function rest() {
-    heard = [];
-    resting = true;
-  }
+  function rest() { asking = true; }
 
   return {
     /** How large to draw, as a share of the screen's own resolution. */
     get share() { return steps[step].share; },
     /** Whether the next frame is one to leave out, and to tell `listen` about. */
     get resting() { return resting; },
+    /** Whether it would like to rest. Call `rest` once nothing moves any more. */
+    get asking() { return asking; },
+    rest() { heard = []; resting = true; asking = false; },
     /** Whether it is too soon for the next picture, this many seconds after the last one. */
     tooSoon(since) { return since < (steps[step].every - 0.5) * beat; },
 
@@ -76,7 +76,7 @@ export function createPace(shares, changed) {
 
     /** Call with the same for every picture that follows another one. */
     tune(interval, now) {
-      if (interval > 0.25) return;                                  // the page was away, or something else held it up
+      if (asking || interval > 0.25) return;                                  // the page was away, or something else held it up
       const due = steps[step].every * beat;
       // One in ten may come late. More than that shows as a stutter, and fewer frames that come evenly look better.
       if (interval > due + 0.4 * beat) { slow++; late.push(interval); quick = 0; } else { slow = Math.max(0, slow - 0.1); quick++; }
