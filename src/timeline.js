@@ -29,6 +29,12 @@ export function secondsAt(journey) {
   return part <= HOLD ? start + (change - start) * part / HOLD : change + (end - change) * (part - HOLD) / (1 - HOLD);
 }
 
+/** The first scene from n on that rests for long enough to open at: the shaders of the change out of it are only begun then, and take up to a dozen seconds. */
+export function openingFrom(n) {
+  while (changeAfter(n).rest < 15) n++;
+  return n;
+}
+
 /**
  * The time the textures drift by. A GPU's numbers are too coarse for a clock that has run for days, and the textures would begin to judder. So this
  * one runs up and down between 0 and an hour, and takes half a minute over turning round.

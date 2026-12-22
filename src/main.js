@@ -7,7 +7,7 @@
 import { clamp01 } from './math.js';
 import { createRenderer } from './renderer.js';
 import { frameAt, buildFor, buildsOf } from './frame.js';
-import { placeOf, journeyAt, secondsAt } from './timeline.js';
+import { placeOf, journeyAt, secondsAt, openingFrom } from './timeline.js';
 import { lookAhead } from './series.js';
 import { createClock } from './clock.js';
 import { scene, pin, FAMILY } from './scenes.js';
@@ -27,7 +27,7 @@ pin({ change: params.get('change') ?? undefined, layout: named(FAMILY, params.ge
 
 // Every visit opens at a random scene, from as many as the screensaver chooses between.
 const OPENINGS = 400;
-const opening = params.has('journey') ? Number(params.get('journey')) || 0 : 1 + Math.floor(Math.random() * OPENINGS);
+const opening = params.has('journey') ? Number(params.get('journey')) || 0 : openingFrom(1 + Math.floor(Math.random() * OPENINGS));
 
 let seconds = secondsAt(opening);
 let preparedFor = null;          // the scene whose shaders were last asked for

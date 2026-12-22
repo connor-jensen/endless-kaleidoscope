@@ -2,7 +2,7 @@
 // motion and the pacing are the web version's own modules, and this only keeps the clock and packs the result for the GPU.
 
 import { frameAt, buildFor, buildsOf } from '../src/frame.js';
-import { placeOf, journeyAt, secondsAt } from '../src/timeline.js';
+import { placeOf, journeyAt, secondsAt, openingFrom } from '../src/timeline.js';
 import { lookAhead } from '../src/series.js';
 
 /** The clock. The picture follows from it and from nothing else: see timeline.js. */
@@ -10,6 +10,9 @@ let seconds = 0;
 
 /** Jumps to a position in the journey. */
 function start(position) { seconds = secondsAt(position); }
+
+/** Opens at scene n, or the first one after it that rests for long enough. */
+function open(n) { start(openingFrom(n)); }
 
 /** Moves on by dt seconds, and goes on a little with choosing the scenes to come. The camera looks at the ones after the next. */
 function advance(dt) {
@@ -44,4 +47,4 @@ function upcoming(scenes) {
   return Array.from({ length: scenes }, (_, i) => buildsOf(n + i)).flat(2);
 }
 
-globalThis.director = { start, advance, write, upcoming, journey: () => journeyAt(seconds) };
+globalThis.director = { start, open, advance, write, upcoming, journey: () => journeyAt(seconds) };
