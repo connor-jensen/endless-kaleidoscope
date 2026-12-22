@@ -167,11 +167,16 @@ const OUTERMOST = outward(0);
 /** The same where there are two fronts, from the eye and from far away, which meet at `middle`. */
 const fromEnds = (x, middle) => (middle ? -Math.hypot(x - middle, 0.15) : x);
 
-/** Picks one for change n. eyes, unit, quarter: the floor that the windows are on, and which of its cuts the arms run along. from, to: when it happens. scenes: both, a and b. */
-function tradeOf(n, r, { eyes, unit, quarter }, from, to, scenes) {
+const middling = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+/** How many units of the floor there have to be to half a screen, in the middle of the change, for its mirrors to be opened. */
+const SMALL = 1.05;
+
+/** Picks one for change n. mirrors: whether they may be opened. eyes, unit, quarter: the floor that the windows are on, and which of its cuts the arms run along. from, to: when it happens. scenes: both, a and b. */
+function tradeOf(n, r, floor, from, to, scenes, mirrors = true) {
+  const { eyes, unit, quarter } = floor;
   const arms = eyes.period.length ? Math.round(Math.abs(mul(eyes.period[0], polar(1 / unit, -quarter * QUARTER))[0])) : 0, kinds = [WINDOWS.ARMS];
   // (not along a coil's mirrors, as most of its tiles are like dust, nor along the other's then: a coil is slow to draw, and so all of it would be for longer)
-  if (!scenes.some(({ fam }) => fam === F.COIL)) kinds.push(WINDOWS.MIRRORS);
+  if (mirrors && !scenes.some(({ fam }) => fam === F.COIL)) kinds.push(WINDOWS.MIRRORS);
   if (!eyes.size) kinds.push(WINDOWS.RINGS);
   // (the next one along is always of another kind)
   const window = kinds[Math.floor(kinds.length * ((n * 0.618034 + 0.41) % 1))], out = r(30) < 0.5 ? 1 : -1, both = window !== WINDOWS.MIRRORS && r(35) < 0.35;
@@ -180,7 +185,7 @@ function tradeOf(n, r, { eyes, unit, quarter }, from, to, scenes) {
   // More often the mirrors of the scene that comes, so that the last of the other lies in the middles of its tiles
   const comes = scenes[0].n < scenes[1].n ? 1 : 0, whose = r(39) < 0.65 ? comes : 1 - comes;
   return {
-    window, out, both, whose, from, to,
+    window, out, both, whose, from, to, ...(window === WINDOWS.MIRRORS ? { instead: tradeOf(n, r, floor, from, to, scenes, false) } : {}),
     // arms that open from their outer ends do so over the whole screen, or there would be one of them at first, in a corner
     fine: wide && fine === 1 ? 2 : fine, soft: window === WINDOWS.MIRRORS ? between(2.6, 6, r(31)) : both ? between(0.8, 1.5, r(31)) : wide ? between(2, 3.2, r(31)) : between(0.9, 2.6, r(31)),
     turns: pick([0, 1, -1, 2, -2, 3, -3, 5, -5], r(37)), rings: between(2.4, 4.4, r(32)), pointed: between(0, 0.15, r(38)), travel: between(2, 5, r(33)) * (r(34) < 0.5 ? -1 : 1),
@@ -194,7 +199,9 @@ function runs(trade, at, sizeAt, corner) {
   const { from, to, out, soft, both } = trade, track = [], ends = [], points = [[0, 0]], N = 80;
   for (let k = 0; k < 24; k++) for (const share of [0.3, 0.55, 0.8, 1]) points.push(polar(share * corner, k * TURN / 24));
   const seen = at((from + to) / 2);
-  trade.middle = both ? points.map((p) => outward(sizeAt(seen, p))).sort((a, b) => a - b)[points.length >> 1] : 0;
+  // tiles of which only two or three are on screen would be left as so many lone blocks
+  if (trade.instead && middling(points.map((p) => sizeAt(seen, p))) < SMALL) { Object.assign(trade, trade.instead, { instead: null }); return runs(trade, at, sizeAt, corner); }
+  trade.middle = both ? middling(points.map((p) => outward(sizeAt(seen, p)))) : 0;
   for (let i = 0; i <= N; i++) {
     const t = i / N, now = at(Math.min(1 - 1e-4, Math.max(1e-4, t))), there = points.map((p) => fromEnds(outward(sizeAt(now, p)), trade.middle)), least = Math.min(...there), most = Math.max(...there);
     const spare = 0.1 + OUTERMOST * (1 - ease(0.4 * from, from, t) + ease(to, 1 - 0.4 * (1 - to), t)), goal = glide(Math.min(1, Math.max(0, (t - from) / (to - from))));
