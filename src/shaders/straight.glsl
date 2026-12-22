@@ -252,30 +252,31 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown
 }
 
 // ---------- 12. Fan: one star of mirrors folds shut like a fan while another opens between its leaves ----------
-// Every leaf is a pair of mirror images, left and right of its middle line. A's leaves narrow, and what is in them slides into that line; B's come out of theirs. All of them share
-// one centre and always fill the whole turn. uMove[0]: the centre on screen, how far it is turned, and the share. uMove[1]: how many leaves A has and B has, and 1 if a leaf of B lies
-// on the axis that the whole is symmetrical about, or 0 for one of A. uMove[2]: half the angle of a leaf now, of A and of B, and at rest. uMove[3] and [4], for A and for B: the centre in the
-// layout, the direction of a mirror there, and 1 if a leaf's middle line is the other mirror.
+// Most leaves are a pair of mirror images, left and right of their middle line. A's narrow, and what is in them slides into that line; B's come out of theirs. Where too few mirrors cross
+// for that, or none at all, leaves are plain cuts of the picture, which narrow from both sides. All of them share one centre and always fill the whole turn. uMove[0]: the centre on screen,
+// how far it is turned, and the share. uMove[1]: how many leaves A has and B has, and 1 if a leaf of B lies on the axis that all begins from, or 0 for one of A. uMove[2]: half the angle of
+// a leaf now, of A and of B, and at rest. uMove[3] and [4], for A and for B: the centre in the layout, the direction of a mirror there, and 1 if a leaf's middle line is the other mirror;
+// or the direction of the middle of the first leaf, and 2.
 bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   vec2 d=p-uMove[0].xy;
-  float r=length(d), at=r>0.0 ? atan(d.y,d.x)-uMove[0].z : 0.0, a=uMove[2].x, b=uMove[2].y;
-  at=abs(at-2.0*PI*floor(at/(2.0*PI)+0.5));                // it is symmetrical, so half a turn is enough
   bool axisB=uMove[1].z>0.5;
-  float i=0.0, j=0.0, from=0.0, middle=0.0, half1=0.0, nextA=0.0, nextB=0.0;
-  bool isB=false, wasB=axisB;
-  for(int k=0;k<32;k++){                                   // leaf after leaf from the axis on. Those of either kind are spread evenly between the others
+  float r=length(d), a=uMove[2].x, b=uMove[2].y, at=(r>0.0 ? atan(d.y,d.x)-uMove[0].z : 0.0)+(axisB ? b : a);
+  at-=2.0*PI*floor(at/(2.0*PI));
+  float i=0.0, j=0.0, from=0.0, middle=0.0, half1=0.0, nextA=0.0, nextB=0.0, which=0.0;
+  bool isB=false, wasB=false, wrapped=true;
+  for(int k=0;k<40;k++){                                   // leaf after leaf from the axis on. Those of either kind are spread evenly between the others
     nextA=(axisB ? i+0.5 : i)/uMove[1].x; nextB=(axisB ? j : j+0.5)/uMove[1].y;
-    wasB=k==0 ? axisB : isB;
+    wasB=isB; wrapped=k==0;
     isB=nextB<nextA;
     half1=isB ? b : a;
-    middle=k==0 ? 0.0 : from+half1;
+    middle=from+half1;
     from=middle+half1;
-    if(isB) j+=1.0; else i+=1.0;
+    if(isB){ which=j; j+=1.0; } else { which=i; i+=1.0; }
     if(at<=from) break;
   }
   nextA=(axisB ? i+0.5 : i)/uMove[1].x; nextB=(axisB ? j : j+0.5)/uMove[1].y;
   float off=abs(at-middle), narrow=2.0*r*min(a,b);
-  bool other=isB!=(at<middle ? wasB : nextB<nextA);        // whether what lies past the nearer side is of the other kind
+  bool other=isB!=(at<middle && !wrapped ? wasB : nextB<nextA);        // whether what lies past the nearer side is of the other kind. (Both sides of the first leaf are alike)
   float edge=r*sin(clamp(half1-off,0.0,0.5*PI));
   Layer L=A;
   if(isB) L=B;
@@ -284,7 +285,7 @@ bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown 
   s.crowding=max(other ? 0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow)) : 0.0, 0.5*px/max(2.0*r*half1,1e-6));
   if(first && s.crowding>0.12) return false;
   // the sides of a leaf keep what they show, and the middle line gives out more of it or takes it in
-  float way=lie.z+(lie.w>0.5 ? half1-off : whole-half1+off);
+  float way=lie.z+(lie.w>1.5 ? 2.0*whole*which+at-middle : lie.w>0.5 ? half1-off : whole-half1+off);
   s.style=uStyle[0];
   if(isB) s.style=uStyle[1];
   s.F=fields(L,s.style,fold(L,lie.xy+r*L.cam.w*vec2(cos(way),sin(way))),own,rad,1.0);
@@ -294,25 +295,35 @@ bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown 
   return true;
 }
 
-// ---------- 13. Pleat: a floor is folded into pleats along its walls, and another comes out from between them ----------
-// Bands of A and bands of B by turns. A's narrow while B's widen. uMove[0]: the middle of a band of A on screen, which way is across the bands, and the share. For A in uMove[1] and
-// uMove[2], and for B in uMove[3] and uMove[4]: how wide a band is now on screen, how wide at rest in the layout, 1 if it is swallowed by a mirror along its middle and 0 if it goes out of sight
-// at its sides, and which way is across in the layout; then the point in the layout that lies in the middle of the band.
+// ---------- 13. Pleat: a floor is folded into pleats along its walls, both ways, and another comes out from between them ----------
+// Along either of two axes there are bands of A and bands of B by turns. A's narrow while B's widen, and what is in them slides into a mirror along their middle. Where a band of A crosses one of
+// A is a tile of A, and the same goes for B. Where a band of A crosses one of B, either floor goes on from its nearest tile, as far as it is nearer than the other.
+// uMove[0]: the middle of a tile of A on screen, which way the first axis runs, and the share. uMove[1] for the first axis and uMove[2] for the second: how wide a band of A is now on screen, and
+// at rest in the layout, and the same for B. uMove[3]: for A along both axes and for B, 1 if there is a mirror along the middle, and 0 if a band just goes out of sight at its sides.
+// uMove[4] and [5]: for A and for B the point in the layout in the middle of its first tile, and which way the first axis runs there.
+
+// How far along an axis of its layout the floor shown at r is, seen from the middle of the first tile. w and rest: how wide a band is now and at rest, folds: as above. out1: how far past the band this is
+float along(float r, float both, float w, float rest, float folds, float zoom, out float out1){
+  float i=floor(r/both+0.5), x=r-i*both;
+  out1=abs(x)-0.5*w;
+  return i*rest+(folds>0.5 ? (x<0.0 ? -1.0 : 1.0)*(0.5*rest+out1*zoom) : x*zoom);
+}
 bool pleat(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  vec2 r=vec2(dot(p-uMove[0].xy,vec2(cos(uMove[0].z),sin(uMove[0].z))), dot(p-uMove[0].xy,vec2(-sin(uMove[0].z),cos(uMove[0].z))));
-  float wa=uMove[1].x, wb=uMove[3].x, both=wa+wb, i=floor(r.x/both+0.5), x=r.x-i*both;
-  bool isB=abs(x)>0.5*wa;
+  vec2 d=p-uMove[0].xy, u=vec2(cos(uMove[0].z),sin(uMove[0].z)), r=vec2(dot(d,u),dot(d,vec2(-u.y,u.x)));
+  vec2 both=vec2(uMove[1].x+uMove[1].z,uMove[2].x+uMove[2].z), past, pastB;
+  vec2 ya=vec2(along(r.x,both.x,uMove[1].x,uMove[1].y,uMove[3].x,A.cam.w,past.x), along(r.y,both.y,uMove[2].x,uMove[2].y,uMove[3].y,A.cam.w,past.y));
+  vec2 yb=vec2(along(r.x-0.5*both.x,both.x,uMove[1].z,uMove[1].w,uMove[3].z,B.cam.w,pastB.x), along(r.y-0.5*both.y,both.y,uMove[2].z,uMove[2].w,uMove[3].w,B.cam.w,pastB.y));
+  // past is above 0 in the bands of B, and says there how far the next tile of A is; and the other way round in those of A
+  bool isB=past.x+past.y>0.0, strip=past.x*past.y<0.0;
+  float edge=strip ? 0.7071*abs(past.x+past.y) : 1.0, narrow=min(min(uMove[1].x,uMove[1].z),min(uMove[2].x,uMove[2].z));
   Layer L=A;
   if(isB) L=B;
-  vec4 band=uMove[1], lie=uMove[2];
-  if(isB){ band=uMove[3]; lie=uMove[4]; if(x<0.0) i-=1.0; x-=(x<0.0 ? -0.5 : 0.5)*both; }
-  float edge=max(0.5*band.x-abs(x),0.0), narrow=min(wa,wb), zoom=L.cam.w;
-  s.crowding=max(0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow)), 0.5*px/max(band.x,1e-6));
+  vec4 lie=isB ? uMove[5] : uMove[4];
+  vec2 y=isB ? yb : ya;
+  float zoom=L.cam.w;
+  s.crowding=0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow));
   if(first && s.crowding>0.12) return false;
-  if(band.z>0.5) x=(x<0.0 ? -1.0 : 1.0)*(0.5*band.y-edge*zoom);
-  else x*=zoom;
-  vec2 y=vec2(i*band.y+x, r.y*zoom);
-  y=lie.xy+vec2(cos(band.w)*y.x-sin(band.w)*y.y, sin(band.w)*y.x+cos(band.w)*y.y);
+  y=lie.xy+vec2(cos(lie.z)*y.x-sin(lie.z)*y.y, sin(lie.z)*y.x+cos(lie.z)*y.y);
   s.style=uStyle[0];
   if(isB) s.style=uStyle[1];
   s.F=fields(L,s.style,fold(L,y),px*zoom,rad,1.0);
