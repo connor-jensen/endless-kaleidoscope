@@ -37,7 +37,7 @@ function meet(a, b, way, link) {
     found = { carry: [scale, turn, -scale * to[0], -scale * to[1]], scale, turn, at };
   } else {
     // the holes have a room of their own, which looks the same in many places too. The others have but one middle
-    const like = b.fam === FAMILY.PORTHOLES ? likeMiddle(middle, sizeOf(b), 1, b.four) : [0, 0], to = turned(like, -turn);
+    const like = b.fam === FAMILY.PORTHOLES || roomy(b) ? likeMiddle(middle, sizeOf(b), 1, b.four) : [0, 0], to = turned(like, -turn);
     found = { carry: [1 / scale, -turn, at[0] - to[0] / scale, at[1] - to[1] / scale], scale, turn, at };
   }
   held.set(comes, found);
@@ -53,8 +53,10 @@ function together([a, b], way, { carry, scale, turn, at }) {
 }
 /** A camera that is handed over depends on the one before, and that on the one before it. There has to be a first. */
 const begun = (a, b) => Math.min(a.n, b.n) > 0;
+/** Whether a layout is a room itself, with the same thing in every cell. */
+const roomy = (sc) => (sc.fam === FAMILY.MOONS || sc.fam === FAMILY.SNOWFLAKE) && !sc.count;
 /** What a transformation wishes of the cameras, from its link. */
-const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES ? 0.65 : 0 } });
+const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES && !roomy(b) ? 0.65 : 0 } });
 const rest = (x, full = 2 * Math.PI) => x - full * Math.floor(x / full);
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
@@ -351,12 +353,12 @@ const UNWIND = {
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
   frame({ a, b, way, share, seconds, layers }) {
     const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), { r, grid, steps, first, whole, seed } = unwindOf(a, b), u = 1 - share, n = Math.min(a.n, b.n);
-    const away = glide(u / 0.5), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
+    const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
     // from the grid to the screen: a turn, and a stretch that is the same each way for the flower
     const long = Math.exp(lerp(size, whole.long, grown)), short = Math.exp(lerp(size, whole.short, grown)), map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), from = back2(map);
     const out = turned([r * B.p0[0], 0], whole.turn), at = first.map((v, i) => lerp(out[i] - B.p0[0] * B.p0[1 + i], v, away)), scale = Math.sqrt(long * short);
-    // where the middle seed is, by number and angle. It glides to its seat
-    const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - seated);
+    // where the middle seed is, by number and angle. It glides to its seat, but does not turn there before what lies behind the flower's middle is off the screen: that is cut open
+    const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - ease(0.52, 0.95, u));
     const late = 0.12 * rnd(n, 95), open = [ease(0.36, 0.88 + late, u), ease(0.46 - late, 1, u)];
     return {
       stage: 43, morph: share, layers: [A, B],
@@ -454,4 +456,40 @@ const UNREEL = {
   link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
 };
 
-export const CHANGES = [HOLES, BULGE, UNWIND, SETTLE, UNREEL];
+// ---------- a room and moons, or snowflakes, that stand in one ----------
+// Both have the room's own cells, and only what is in those differs. The walls stay and move to where they have to be. Of the many mirrors of a moon every second one opens
+// like a fan, and its wedges come out of there, while the room's own turn on to the nearest of their mirrors and go into that. The edge of a snowflake, with its points laid
+// flat and its star as large as can be, runs along the walls (or, where six triangles meet, along the mirrors across them). So it leaves them, and rises in points
+// as it does, while the room is left along the star's mirrors. (Those with a count have but one middle, and arrive as they always did.)
+
+const sameCells = (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && roomy(b) && b.four === a.four;
+const cellsNow = (A, B, a, far) => [Math.exp(lerp(Math.log(A.p0[0]), Math.log(B.p0[0]), far)), a.four ? lerp(a.narrow, 1, far) : 1];
+const still = () => ({ scale: 1, turn: 0, at: [0, 0] });
+const SLICE = {
+  kind: 'slice',
+  stages: [42, 42],
+  fits: (a, b) => sameCells(a, b) && b.fam === FAMILY.MOONS,
+  gives(seed) { const four = rnd(seed, 90) < 0.6; return [{ four }, { four }]; },
+  wish: carried(still),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, still));
+    return { stage: 42, morph: share, layers: [A, B], move: [...cellsNow(A, B, a, glide(share)), glide(share), ease(0.02, 0.5, share), 0.6 * ease(0.45, 1, share)] };
+  },
+};
+const CRYSTAL = {
+  kind: 'crystal',
+  stages: [46, 46],
+  fits: (a, b) => sameCells(a, b) && b.fam === FAMILY.SNOWFLAKE,
+  gives(seed) { const four = rnd(seed, 90) < 0.5; return [{ four }, four ? { starred: true } : {}]; },
+  wish: carried(still),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, still)), [size, narrow] = cellsNow(A, B, a, glide(share)), [notch, lean, , tips] = B.p1, full = a.four ? Math.SQRT1_2 : 0.81649658;
+    const shaped = glide(share), open = glide(share / 0.94);
+    return {
+      stage: 46, morph: share, layers: [A, B],
+      move: [size, narrow, open, 1 + 0.25 * ease(0, 1, share), size * lerp(full, tips / B.p0[0], shaped), lerp(a.four ? Math.SQRT1_2 : 1.15470054, notch, shaped), lean * ease(0, 0.8, share)],
+    };
+  },
+};
+
+export const CHANGES = [HOLES, BULGE, UNWIND, SETTLE, UNREEL, SLICE, CRYSTAL];
