@@ -33,7 +33,7 @@ const LIKE = { drift: 'fan' };
 /** Where a kind is not at its best, how readily it is taken between two such scenes, against what it is otherwise. */
 const WEAKER = { drift: (a) => (a.count < 5 ? 0.3 : 1) };        // (stars of three or four mirrors)
 /** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [76, 125], NEEDS = { tilt: [95, 125], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [105, 135], flatten: [105, 135], sink: [80, 125] };
+const SECONDS = [76, 125], NEEDS = { tilt: [103, 132], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [105, 135], flatten: [105, 135], sink: [80, 125] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
