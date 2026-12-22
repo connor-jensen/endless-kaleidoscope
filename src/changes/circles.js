@@ -452,29 +452,33 @@ const UNWIND = {
 // Each fold of the fractal mirrors a point in two lines, makes it larger or smaller by how far out it is, within two limits, and moves it by c. Bring those limits together at 1
 // and only the mirrors and the move are left, and folds like that are the walls of a room, c apart. So the fractal's own numbers run until it is one. Its lights are where a
 // point comes back to the middle, and in the room that is where walls cross. Each of them opens into the tile that lies there, the many small ones too.
+// In a room with three walls those cross at sixty degrees, so there the second line of every fold turns by thirty as well, away from being square to the first. A point is still folded
+// along one line and then along the other, and that never tears anything, whatever is between the two.
 
+const side3 = (a) => 1.6329932 * a.L1;                      // how long a wall is in a room with three
 /** How many of the room's cells go to one step of the fractal's, each way: about as many as are as large as that already, and enough for all of its folds to cover the screen. */
 function cellsFor(a, b) {
-  return [a.L1, a.L1 * a.narrow].map((cell, i) => {
+  const steps = (cell, was, across) => {
     let best = 1, least = Infinity;
-    for (let k = 1; k < 8; k++) { const off = Math.abs(Math.log(k * cell * b.ks / b.kc[i])) + (k * cell * b.levels < 2.7 ? 9 : 0); if (off < least) { least = off; best = k; } }
+    for (let k = 1; k < 8; k++) { const off = Math.abs(Math.log(k * cell / was)) + (k * cell * b.levels * across < 2.7 ? 9 : 0); if (off < least) { least = off; best = k; } }
     return best * cell;
-  });
+  };
+  if (!a.four) { const far = steps(side3(a), Math.hypot(...b.kc) / b.ks, 0.866); return [far * 0.8660254, far / 2]; }
+  return [steps(a.L1, b.kc[0] / b.ks, 1), steps(a.L1 * a.narrow, b.kc[1] / b.ks, 1)];
 }
 const SETTLE = {
   kind: 'settle',
   stages: [44, 44],
-  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && a.four && b.fam === FAMILY.FRACTAL,
-  gives: () => [{ four: true }, {}],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.FRACTAL,
   wish: carried((a) => SETTLE.link(a)),
   frame({ a, b, way, share, layers }) {
     const [A, B] = together(layers, way, meet(a, b, way, SETTLE.link)), u = 1 - share, n = Math.min(a.n, b.n), step = cellsFor(a, b), size = B.p0[0], moved = ease(0.2, 1, u), open = ease(0.2, 0.92, u);
     // the two limits close in at times of their own: the small things at the lights' middles grow first, or the wide dark between them fills first
     const [low, high] = [96, 97].map((k) => 1 - glide(u / between(0.76, 0.94, rnd(n, k))));
-    const c = [0, 1].map((i) => lerp(B.p0[1 + i], step[i] * size, moved));
-    return { stage: 44, morph: share, layers: [A, B], move: [...c, size, open, 0.12 ** low, 4 ** high, a.L1 / 2, a.L1 * a.narrow / 2, ...step, Math.max(low, high), ease(0.3, 0.9, open)] };
+    const c = [0, 1].map((i) => lerp(B.p0[1 + i], step[i] * size, moved)), lean = a.four ? 0 : Math.PI / 6 * moved;
+    return { stage: 44, morph: share, layers: [A, B], move: [...c, size, open, 0.12 ** low, 4 ** high, ...SETTLE.link(a).at, ...step, Math.max(low, high), ease(0.3, 0.9, open), Math.sin(lean), Math.cos(lean), a.four ? 0 : 1, 0] };
   },
-  link: (a) => ({ scale: 1, turn: 0, at: [a.L1 / 2, a.L1 * a.narrow / 2] }),
+  link: (a) => ({ scale: 1, turn: 0, at: a.four ? [a.L1 / 2, a.L1 * a.narrow / 2] : [side3(a) * 0.5773503, 0] }),
 };
 
 // ---------- a room and a rose window ----------

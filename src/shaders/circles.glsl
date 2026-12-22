@@ -348,13 +348,17 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
 // uMove[0]  how far each fold moves, and how large the fractal is; how far the lights have opened
 //       1   the two limits of how much a fold makes things larger or smaller; the corner of the room that is the fractal's middle
 //       2   how far apart in the room the places are that one fold moves by; how much the later folds still shine; how far the round openings have become tiles
+//       3   which way the second mirror of a fold faces, straight up in the fractal; whether the room has three walls
 bool settle(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  vec2 c=uMove[0].xy, z=camFwd(B,p)*uMove[0].z, seat=vec2(0.0), at=z;
+  vec2 c=uMove[0].xy, z=camFwd(B,p)*uMove[0].z, up=uMove[3].xy, at=z;
+  bool three=uMove[3].z>0.5;
+  float seat=0.0, wide=length(c);
   float levels=B.p0.w, open=uMove[0].w, size0=uMove[0].z, size=size0, held=size, out1=1e9, m=9.0, g1=0.0, g2=0.0, g3=0.0, keeps=0.4*(1.0-smoothstep(0.15,0.6,uMove[2].z));
   for(int i=0;i<7;i++){                            // as foldFractal does it
     if(float(i)>=levels) break;
     float by=clamp(dot(z,z),uMove[1].x,uMove[1].y);
-    z=abs(z)/by-c; size/=by;
+    z.x=abs(z.x); z-=2.0*min(dot(z,up),0.0)*up;
+    z=z/by-c; size/=by;
     float d=dot(z,z);
     float own=i<2 ? 1.0 : mix(0.4,1.0,uMove[2].z);              // in the room every fold after the second falls on an earlier one, and all their light in one place would be glaring
     g1+=own*exp(-9.0*abs(d-0.3));
@@ -364,17 +368,21 @@ bool settle(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     // How far this is from the light, as a share of the way to where it meets the next ones. The openings are round as the lights are, until they come near each other
     vec2 part=abs(z)/c;
     float away=mix(length(part)*1.2,part.x+part.y,uMove[2].w);
-    // Close to the room every other fold falls almost on the same light, and by turns each would be a little nearer to it, which tears what is drawn there. The first one keeps it
-    float place=i%2==0 ? 1.0 : 0.0;
-    if(away<out1-(place==seat.x && out1<0.98 && i>1 ? keeps : 0.0)){ out1=away; at=z; held=size; seat=vec2(place); }
+    if(three){                                     // each has six round it, and not four
+      vec2 on=vec2(dot(z,c),dot(z,vec2(-c.y,c.x)))/(0.5*wide*wide);
+      away=mix(length(on),max(abs(on.x),0.5*abs(on.x)+0.8660254*abs(on.y)),uMove[2].w);
+    }
+    // Close to the room every other fold (or every third, with three walls) falls almost on the same light, and by turns each would be a little nearer to it, which tears what is drawn there. The first one keeps it
+    float place=mod(float(i)+1.0,three ? 3.0 : 2.0);
+    if(away<out1-(place==seat && out1<0.98 && i>1 ? keeps : 0.0)){ out1=away; at=z; held=size; seat=place; }
   }
   if(out1<open){
     // What opens in a small light is drawn larger than that is itself, or it would be too fine to see. As the folds come to be a room all lights become as large as each other, and this stops by itself
-    vec2 grown=uMove[2].xy/c*pow(size0/held,0.8)/sqrt(open);
+    vec2 grown=(three ? vec2(length(uMove[2].xy)/wide) : uMove[2].xy/c)*pow(size0/held,0.8)/sqrt(open);
     Fold f=foldRoom(A,uMove[1].zw+seat*uMove[2].xy+at*grown);
     float larger=min(grown.x,grown.y);
     f.size=held*max(grown.x,grown.y);
-    if(open<1.0) f.edge=min(f.edge,(open-out1)*min(c.x,c.y)*0.75*larger/(1.0-smoothstep(0.96,1.0,open)));     // (the line along its side is gone when that is)
+    if(open<1.0) f.edge=min(f.edge,(open-out1)*(three ? 0.5*wide : min(c.x,c.y)*0.75)*larger/(1.0-smoothstep(0.96,1.0,open)));     // (the line along its side is gone when that is)
     return shown(A,uStyle[0],0.0,f,px*B.cam.w,rad,roomIn(A),first,s);
   }
   Fold f=plainFold();
