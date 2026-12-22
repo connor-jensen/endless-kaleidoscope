@@ -321,7 +321,7 @@ const BLOOM = {
     const [A, B] = together(layers, way, meet(a, b, way, BLOOM.link)), n = b.n, u = glide(share), room = roomy(b);
     // How far out the flower goes in the end. All that can be seen, and in a room the furthest corner of a cell
     const seen = corner * 1.25 + 0.5, inner = a.four ? 0.5 : 0.4714, walls = room ? sizeOf(b) : seen / inner, corners = walls * (a.four ? 0.7072 : 0.9429);
-    const size = a.L1 * (walls / a.L1) ** ease(0, 1, u), narrow = a.four ? lerp(a.narrow, 1, ease(0, 0.7, u)) : 1;
+    const size = a.L1 * (walls / a.L1) ** u, narrow = a.four ? lerp(a.narrow, 1, ease(0, 0.7, u)) : 1;
     const opened = glide(u / between(0.68, 0.85, rnd(n, 92)));
     let drawn = size / walls * Math.max(opened, 1e-4), edge = EDGE.round, many = 0, deep = 0, far = corners * 1.02;
     if (b.fam === FAMILY.ROSE) far = ringBeyond(b, far);
