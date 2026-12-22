@@ -1,22 +1,29 @@
 // How the piece behaves. Everything a visitor could feel as pacing lives here.
 
-/** Left alone, one scene takes this many seconds to become the next. */
-export const SCENE_SECONDS = 75;
+/** Left alone, one scene takes about this many seconds to become the next. Each has a length of its own, though: see timeline.js. */
+export const SCENE_SECONDS = 105;
+
+/** How far the start of a scene may move from its even place, as a share of the above. Scenes are then between 1 - UNEVEN and 1 + UNEVEN times as long. */
+export const UNEVEN = 0.28;
+
+/** How long a change takes, from and to. No shorter, or mirrors would have to hurry. Whatever is left of a scene is rest, and at least LEAST_REST. */
+export const CHANGE_SECONDS = [73, 125];
+export const LEAST_REST = 4;
 
 /** Scrolling this many screens also moves one scene on (or back). */
 export const SCREENS_PER_SCENE = 3;
 
-/** Scrolling one screen also winds the drifting motion on by this many seconds. */
-export const MOTION_PER_SCREEN = 5;
-
-/** Share of each scene that rests before the next one starts to arrive. */
+/** The share of a journey position's fraction that stands for a scene at rest, however long that is. */
 export const HOLD = 0.1;
 
 /** Keep re-centring the empty page so the scroll never runs out. Turn off once the page has real content. */
 export const ENDLESS_SCROLL = true;
 
-/** The widest the camera ever zooms out, with a little to spare. Mirrors have to start this much further out than the screen's corner. */
-export const WIDEST = 1.28;
+/**
+ * The widest view a camera may have at the moment its scene's mirrors start to come in, or have just gone: zoomed out, or moved over. Mirrors
+ * have to start this much further out than the screen's corner. See HOME in camera.js.
+ */
+export const WIDEST = 1.2;
 
 /**
  * Share of a scene's arrival that passes, mirrors only, before its material starts to morph in.

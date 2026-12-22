@@ -47,9 +47,10 @@ func pixels(_ texture: MTLTexture) -> Data {
     return data
 }
 
+/// The moment `clock` seconds after a position in the journey.
 func moment(_ journey: Double, _ clock: Double, _ width: Int, _ height: Int) -> Director {
     let director = Director(script: script, start: journey)!
-    director.setClock(clock)
+    director.advance(by: clock)
     director.pack(width: width, height: height)
     return director
 }
@@ -114,17 +115,17 @@ func picture() throws {
 
 func longRun() {
     let days = number(1, 10), director = Director(script: script, start: 1)!
-    var longest: Float = 0, restarts = 0, last: Float = 0
+    var longest: Float = 0, turns = 0, last: Float = 0
     for _ in 0..<Int(days * 86400 / 5) {
         director.advance(by: 5)
         director.pack(width: 1728, height: 1117)
         let now = director.frame[2]
-        if now < last { restarts += 1 }
+        if now < last { turns += 1 }
         last = now
         longest = max(longest, now)
         if !(0..<Director.floats).allSatisfy({ director.frame[$0].isFinite }) { print("not a number in the frame"); exit(1) }
     }
-    print(String(format: "%.0f days: the shader's clock started again %d times and never passed %.1f hours", days, restarts, longest / 3600))
+    print(String(format: "%.0f days: the shader's clock ran backwards in %d of the steps and never passed %.1f hours", days, turns, longest / 3600))
 }
 
 switch arguments.first {

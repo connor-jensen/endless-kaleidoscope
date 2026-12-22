@@ -4,8 +4,7 @@
 // The ball is described in its home pose, with the middle of one triangle, the home triangle, dead ahead (along z).
 // Seen from there all three mirrors are equally far away, so they need only that distance and the direction each lies in.
 //
-// How it is turned is a quaternion, [x, y, z, w]. A reflection is half a turn about the mirror's own direction, then
-// everything through the middle to the other side. So a pose with mirrors in it is a quaternion and whether it is `flipped`.
+// How it is turned is a quaternion, [x, y, z, w].
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -19,9 +18,6 @@ export function after(a, b) {
   const c = cross(a, b);
   return [0, 1, 2].map((i) => a[3] * b[i] + b[3] * a[i] + c[i]).concat(a[3] * b[3] - dot(a, b));
 }
-
-/** Where a turn takes the point dead ahead. */
-const ahead = ([x, y, z, w]) => [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
 
 /**
  * @param {number[]} orders how many mirrors cross at each of the triangle's corners
@@ -44,23 +40,4 @@ export function ballOf(orders) {
     return c[2] < 0 ? c.map((x) => -x) : c;
   });
   return { near, around, mirrors, corners };
-}
-
-/**
- * The way home from a pose. Whichever triangle is dead ahead, reflecting it onto the home triangle leaves the picture
- * just as it was; what is left is a short `lean` to bring its middle dead ahead.
- * @returns {{home: number[], flipped: boolean, axis: number[], lean: number}}
- */
-export function wayHome(ball, pose) {
-  let home = [0, 0, 0, 1], flipped = false, v = ahead(pose);
-  for (let i = 0; i < 20; i++) {
-    const m = ball.mirrors.find((q) => dot(v, q) < -1e-9);
-    if (!m) break;
-    const d = dot(v, m);
-    v = v.map((x, k) => x - 2 * d * m[k]);
-    home = after([...m, 0], home);
-    flipped = !flipped;
-  }
-  const across = Math.hypot(v[0], v[1]);
-  return { home, flipped, axis: across > 1e-9 ? [v[1] / across, -v[0] / across, 0] : [1, 0, 0], lean: Math.atan2(across, v[2]) };
 }

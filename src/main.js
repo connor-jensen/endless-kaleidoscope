@@ -1,13 +1,14 @@
 // Entry point: the clock, the pause button, and the frame loop.
 //
-// Two numbers drive everything. `journey` is the position in the endless series of scenes: its whole part is the
-// scene on screen and its fraction is how far the next one has come. `motionTime` is the clock for the slow
-// drifting of cameras and materials. Time moves both forward; scrolling moves both, in either direction.
+// One number drives everything: `seconds`. The picture follows from it and from nothing else. Time moves it forward, and scrolling moves it either way.
+// Where it is in the endless series of scenes can also be said as a `journey` position: its whole part is the scene on screen and
+// its fraction is how far the next one has come. See timeline.js.
 
-import { SCENE_SECONDS, SCREENS_PER_SCENE, MOTION_PER_SCREEN } from './config.js';
 import { clamp01 } from './math.js';
 import { createRenderer } from './renderer.js';
-import { describeFrame, drift, locate, buildFor, buildsOf } from './frame.js';
+import { frameAt, buildFor, buildsOf } from './frame.js';
+import { placeOf, journeyAt, secondsAt } from './timeline.js';
+import { createClock } from './clock.js';
 import { scene, pin, FAMILY } from './scenes.js';
 import { RECIPE } from './materials.js';
 import { startScroll, scrolledScreens, scrolledWithin } from './scroll.js';
@@ -18,26 +19,28 @@ const params = new URLSearchParams(location.search);
 
 // ?layout=disc and ?texture=strata give every odd-numbered scene that layout or texture, to see it in many settings.
 const named = (table, name) => (name === null ? undefined : table[name.toUpperCase()]);
-pin({ layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')) });
+// ?pair=room,disc gives the first to odd-numbered scenes and the second to even ones, so that ?journey=5.6 is on the way from a room to a disc.
+const pair = params.get('pair')?.split(',').map((name) => named(FAMILY, name.trim()));
+pin({ layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')), pair: pair?.length === 2 && !pair.includes(undefined) ? pair : undefined });
 
 // Every visit opens at a random scene, from as many as the screensaver chooses between. Scenes are chained from scene 0,
 // so walk there instead of recursing all the way back.
 const OPENINGS = 400;
-let journey = params.has('journey') ? Number(params.get('journey')) || 0 : 1 + Math.floor(Math.random() * OPENINGS);
-for (let n = 0; n < journey; n++) scene(n);
+const opening = params.has('journey') ? Number(params.get('journey')) || 0 : 1 + Math.floor(Math.random() * OPENINGS);
+for (let n = 0; n < opening; n++) scene(n);
 
-let motionTime = 0;
+let seconds = secondsAt(opening);
 let preparedFor = null;          // the scene whose shaders were last asked for
 let owed = true;                 // a picture is due even if nothing moves: the last one could not be drawn yet, or was wiped
 
 // Some graphics hardware refuses the shader of one scene or another. Then it opens at the next scene that works.
 const TRIES = 8;
-const openings = Array.from({ length: TRIES }, (_, i) => (i ? Math.floor(journey) + i : journey));
+const openings = Array.from({ length: TRIES }, (_, i) => secondsAt(i ? Math.floor(opening) + i : opening));
 const waiting = setTimeout(() => say('Setting up the mirrors…'), 2500);
 let renderer = null;
 try {
-  renderer = await createRenderer(canvas, openings.map((at) => buildFor(describeFrame(at, motionTime, 2))));
-  journey = openings[renderer.opening];
+  renderer = await createRenderer(canvas, openings.map((at) => buildFor(frameAt(at, 2))));
+  seconds = openings[renderer.opening];
   renderer.onrestored = () => { preparedFor = null; owed = true; };
 } catch (err) {
   console.error('The kaleidoscope cannot start:', err);
@@ -66,11 +69,12 @@ function explain(err) {
 
 // ---------- pause ----------
 // With reduced motion on, it holds still until asked to play.
-let paused = matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('paused');
+// Pausing and going on again take a moment, so that the picture never stops dead: see clock.js.
+const clock = createClock(matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('paused'));
 
 function showPaused() {
-  pauseButton.setAttribute('aria-pressed', String(paused));
-  pauseButton.setAttribute('aria-label', paused ? 'Play motion' : 'Pause motion');
+  pauseButton.setAttribute('aria-pressed', String(clock.paused));
+  pauseButton.setAttribute('aria-label', clock.paused ? 'Play motion' : 'Pause motion');
 }
 showPaused();
 
@@ -80,7 +84,7 @@ if (navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mod
   const root = document.documentElement.classList;
   let timer = 0, unseen = false;
   const touched = (event) => {
-    if (event.type === 'pointerdown') unseen = !paused && !root.contains('touched');
+    if (event.type === 'pointerdown') unseen = !clock.paused && !root.contains('touched');
     root.add('touched');
     clearTimeout(timer);
     timer = setTimeout(() => root.remove('touched'), TOUCHED);
@@ -92,40 +96,30 @@ if (navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mod
   pauseButton.addEventListener('click', (event) => { if (unseen && event.detail > 0) event.stopImmediatePropagation(); }, { capture: true });
 }
 
-pauseButton.addEventListener('click', () => { paused = !paused; showPaused(); });
-
-// ---------- clock ----------
-/** Moves on by dt seconds of real time and `screens` screens of scrolling. */
-function advance(dt, screens) {
-  const auto = paused ? 0 : 1;
-  const motion = dt * auto + screens * MOTION_PER_SCREEN;
-  drift(journey, motion, motionTime);
-  motionTime += motion;
-  journey += dt * auto / SCENE_SECONDS + screens / SCREENS_PER_SCENE;
-}
+pauseButton.addEventListener('click', () => { clock.paused = !clock.paused; showPaused(); });
 
 addEventListener('resize', () => { owed = true; });
 
 /** Gets the shaders for this scene and its neighbours on either side under way, each time the scene changes. */
 function prepare() {
-  const { n } = locate(journey);
+  const { n } = placeOf(seconds);
   if (n === preparedFor) return;
   preparedFor = n;
-  renderer.prepare([n, n + 1, n - 1].flatMap((scene) => buildsOf(scene, motionTime)));
+  renderer.prepare([n, n + 1, n - 1].flatMap((scene) => buildsOf(scene)));
 }
 
 function draw() {
   if (!renderer) return;
   prepare();
   const corner = Math.hypot(canvas.clientWidth, canvas.clientHeight) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
-  const picture = describeFrame(journey, motionTime, corner);
+  const picture = frameAt(seconds, corner);
   const build = buildFor(picture);
   owed = !renderer.draw(picture, build, clamp01(parseFloat(document.body.dataset.calm) || 0));
-  if (owed && renderer.broken(build)) journey = Math.floor(journey) + 1;      // this hardware refuses it: on to the next scene
+  if (owed && renderer.broken(build)) seconds = secondsAt(placeOf(seconds).n + 1);      // this hardware refuses it: on to the next scene
 }
 
 // ---------- loop ----------
-let pendingScreens = 0, last = 0, drewLastFrame = false;
+let last = 0, drewLastFrame = false;
 
 function frame(now) {
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0.016;
@@ -143,14 +137,10 @@ function frame(now) {
     return;
   }
 
-  pendingScreens += scrolledScreens(dt, now);
-  const release = pendingScreens * (1 - Math.exp(-dt * 9));      // ease scroll in, so it never jerks
-  pendingScreens -= release;
-  advance(dt, release);
+  seconds += clock.take(dt, scrolledScreens(dt, now));
 
   // A still picture is not redrawn at all.
-  const scrolling = scrolledWithin(300, now) || Math.abs(pendingScreens) > 0.002;
-  if (scrolling || owed || !paused) {
+  if (clock.moving || owed || scrolledWithin(300, now)) {
     draw();
     drewLastFrame = true;
   }
@@ -164,10 +154,15 @@ requestAnimationFrame(frame);
 // ---------- for looking around ----------
 // ?journey=12.6 opens at a position and ?paused holds it still. The same is available from the console:
 // kaleidoscope.seek(12.6) jumps, kaleidoscope.scene(13) shows what a scene is made of.
+// kaleidoscope.seconds is the clock itself, to read or to set, and kaleidoscope.frame() what is drawn now.
 window.kaleidoscope = {
-  get journey() { return journey; },
-  get paused() { return paused; },
-  set paused(value) { paused = !!value; showPaused(); },
-  seek(position) { journey = Number(position) || 0; draw(); },
+  get journey() { return journeyAt(seconds); },
+  get seconds() { return seconds; },
+  set seconds(value) { seconds = Number(value) || 0; draw(); },
+  get paused() { return clock.paused; },
+  set paused(value) { clock.paused = !!value; showPaused(); },
+  seek(position) { seconds = secondsAt(Number(position) || 0); draw(); },
+  frame: (at = seconds, corner = 1.9) => frameAt(at, corner),
+  get owed() { return owed; },                                 // whether that picture is still to come: its shader was not ready
   scene,
 };

@@ -145,12 +145,14 @@ function chooseLayout(n) {
   throw new Error(`no layout fits scene ${n}`);
 }
 
-// For trying things out: a layout, texture or both that every odd-numbered scene is given. See main.js.
+// For trying things out: a layout, texture or both that every odd-numbered scene is given, or a pair of layouts, the first for odd-numbered scenes and the
+// second for even ones, so that the change out of an odd one goes from the first to the second. See main.js.
 let pinned = {};
 export function pin(choice) { pinned = choice; scenes.clear(); textures.clear(); }
 const isPinned = (n) => Math.abs(n % 2) === 1;
 
 function family(n) {
+  if (pinned.pair) return pinned.pair[isPinned(n) ? 0 : 1];
   const fam = layoutOf(n);
   if (pinned.layout === undefined) return fam;
   if (isPinned(n)) return pinned.layout;
@@ -166,7 +168,7 @@ const isFractal = (n) => family(n) === FAMILY.FRACTAL;
 export function opensOut(n) {
   if (isFractal(n + 1)) return true;
   if (isFractal(n)) return false;
-  if (pinned.layout !== undefined) return rnd(n, 51) < 0.5;       // to see it come and go
+  if (pinned.layout !== undefined || pinned.pair) return rnd(n, 51) < 0.5;       // to see it come and go
   return n >= turnOf(n);
 }
 
@@ -544,7 +546,7 @@ const curtainsOf = (n) => (rnd(n, 53) < 0.5 ? 'in' : 'out');
 
 /**
  * Everything fixed about scene n: its mirror layout and that layout's dimensions, its texture and colours,
- * and the rates of its slow motions. What changes over time lives in motion.js.
+ * and the rates of its slow motions. Its camera is in camera.js, and what changes over time in frame.js.
  */
 export function scene(n) {
   let sc = scenes.get(n);
@@ -591,7 +593,6 @@ export function scene(n) {
     sc.inradius = margin * 1.1;                             // about as far from the mirrors as a tile allows
     sc.R1 = between(0.92, 1.2, rnd(n, 11));
     sc.walkSize = between(0.28, 0.42, rnd(n, 12));
-    sc.walkRate = between(0.02, 0.04, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 0.35;
   } else if (fam === FAMILY.SPIRAL) {
     const arms = pick([6, 8, 10, 12, 12, 14, 16, 18, 20], rnd(n, 10)), twist = pick([-6, -4, -2, 2, 2, 4, 6], rnd(n, 11));
@@ -622,7 +623,6 @@ export function scene(n) {
     sc.ring = s / (1 + s);                                  // the radius at which the mirrors of the ring touch each other and the wall
     sc.R1 = between(0.7, 0.9, rnd(n, 11)) / Math.pow(Math.tan(Math.PI / sc.count), 0.8);   // so that the largest discs fill much of the screen
     sc.walkSize = between(0.15, 0.36, rnd(n, 12));
-    sc.walkRate = between(0.02, 0.04, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 0.62;
   } else if (fam === FAMILY.BAND) {
     sc.band = bandOf(...pick(BANDS, rnd(n, 10)));
@@ -651,7 +651,6 @@ export function scene(n) {
     sc.chain = [count, big, far, Math.sqrt(1 + far * far - 2 * far * Math.cos(Math.PI / count)) - big];       // the last is the others' radius, so that all touch
     sc.R1 = between(0.8, 1.05, rnd(n, 11));
     sc.walkSize = between(0.08, 0.2, rnd(n, 12));
-    sc.walkRate = between(0.02, 0.04, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 0.8;
   } else if (fam === FAMILY.MOONS) {
     const { count = 0, moon, out = 0, moonlet = 0, out2 = 0, four = false, size = 0 } = moonsOf(n);
@@ -720,7 +719,7 @@ export function scene(n) {
   } else if (fam === FAMILY.ROSETTE) {
     const { arms: [m, k], puff, swap } = pick(ROSETTES, rnd(n, 10)), hand = rnd(n, 11) < 0.5;
     const [a, b] = hand ? [m, k] : [k, m];
-    Object.assign(sc, { C: [a / 6.2831853, -b / 6.2831853], puff, swap, rows: a % 2 === b % 2 ? 1 : a % 2 === 0 ? 2 : 3 });
+    Object.assign(sc, { C: [a / 6.2831853, -b / 6.2831853], puff, swap, rows: a % 2 === b % 2 ? 1 : a % 2 === 0 ? 3 : 2 });       // the rows whose number is even, or light and dark would not meet where they close up
     sc.flowRate = between(0.02, 0.035, rnd(n, 13));
     cell = 0.7;
   } else if (fam === FAMILY.SNOWFLAKE) {
@@ -759,15 +758,13 @@ export function scene(n) {
   if (fam === FAMILY.DISC && !unbroken) dark = Math.max(dark, 0.4);
   sc.lines = [bright, dark, [FAMILY.SPIRAL, FAMILY.TWINS, FAMILY.EYEROWS].includes(fam) ? 0.012 : 0.006 * cell];
 
-  // Slow motion, each on its own clock so the rhythms never line up.
+  // Slow motion, each at its own pace so the rhythms never line up.
   const sign = (salt) => (rnd(n, salt) < 0.5 ? -1 : 1);
-  sc.rotRate = between(0.008, 0.02, rnd(n, 20)) * sign(21);
-  sc.zoomAmp = fam === FAMILY.ROOM ? 0.2 : 0.1;
   sc.f = [0, 1, 2, 3, 4, 5].map((i) => between(0.021, 0.047, rnd(n, 24 + i)));
   sc.ph = [0, 1, 2, 3, 4, 5].map((i) => rnd(n, 30 + i) * 6.283);
   sc.matSpeed = between(0.018, 0.04, rnd(n, 36));
   sc.matRotRate = between(0.006, 0.014, rnd(n, 37)) * sign(38);
-  if (fam === FAMILY.INSIDEOUT) { sc.matSpeed *= 0.5; sc.matRotRate *= 0.5; }   // its outer tiles are so large that a small drift in them looks fast
+  if ([FAMILY.INSIDEOUT, FAMILY.EYEROWS, FAMILY.QUILT, FAMILY.SWELL].includes(fam)) { sc.matSpeed *= 0.4; sc.matRotRate *= 0.4; }   // some of their tiles are so large that a small drift in them looks fast
   if (fam === FAMILY.TRACERY) { sc.matSpeed *= 0.25; sc.matRotRate *= 0.25; }     // the same goes for where its patches meet
 
   scenes.set(n, sc);

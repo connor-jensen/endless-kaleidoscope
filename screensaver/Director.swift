@@ -49,7 +49,4 @@ final class Director {
 
     /// The shader the packed frame needs.
     var key: ShaderKey { ShaderKey((Director.shaderFloats..<Director.floats).map { Int32(frame[$0]) }[...]) }
-
-    /// For tests: sets the clock the slow motions run on.
-    func setClock(_ seconds: Double) { context.objectForKeyedSubscript("director").invokeMethod("setClock", withArguments: [seconds]) }
 }

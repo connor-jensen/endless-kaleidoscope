@@ -2,9 +2,6 @@
 // line is one of the tiling's own mirrors, which other mirrors cross squarely every `step`, so between two of those is all
 // there is to know of it. Along that line hyperbolic space slides without changing size, and so does the strip.
 
-import { SCENE_SECONDS, HOLD } from './config.js';
-import { smooth } from './math.js';
-
 /**
  * @param {number} p     how many mirrors cross at the corner the tile is described from. Has to be even, or none of them crosses the middle squarely
  * @param {number} q     and at its other corner, not counting the square one
@@ -40,23 +37,4 @@ export function bandOf(p, q, slant) {
   const u = Math.sinh(2 * along) / d, v = Math.sin(2 * up) / d, x = u * Math.cos(tilt) - v * Math.sin(tilt), y = v * Math.cos(tilt) + u * Math.sin(tilt);
   const inradius = 1.1 * Math.min(y, Math.sin(al) * x - Math.cos(al) * y, Math.hypot(x - HD, y) - HR);
   return { al, HR, HD, ext, tilt, step, anchor, margin, inradius };
-}
-
-/**
- * How far the strip has slid, in strip units. On its way out it slides on, ever slower, and comes to rest with a tile just
- * where the first one started, or its mirror image (`flipped`), so that this tile is all there is to see once the strip has
- * grown. The pattern repeats every two steps.
- * @param {number} size  how large the strip is now, half its width on screen
- * @param {number} start and at arrival 0
- */
-export function slideOf({ band: { step, anchor }, flowRate, R1 }, flow, arrival, leaving, size, start) {
-  const every = 2 * step, turns = (x) => ((x % every) + every) % every;
-  if (!leaving) return { slide: turns(flow * smooth(0.65, 1, arrival)), flipped: false };   // at arrival 0 it has to be at home, also when scrolled back to
-  const share = 0.6, t = Math.min(1, (1 - arrival) / share), way = Math.sign(flowRate);
-  const coast = Math.abs(flowRate) * SCENE_SECONDS * (1 - HOLD) * share / 3;                // how far it runs on while it slows down
-  const [home, mirrored] = [0, -2 * anchor[0]].map((rest) => turns(way * (rest - flow) - coast));
-  // From there it is this far to the nearest place to rest. The strip is growing, and the larger it is the faster it seems
-  // to slide, so it covers that in step with its growth: then it looks equally fast all the way.
-  const rest = Math.min(home, mirrored) * (1 - R1 / size) / (1 - R1 / start);
-  return { slide: turns(flow + way * (coast * (1 - (1 - t) ** 3) + rest)), flipped: mirrored < home };
 }

@@ -18,11 +18,11 @@ python3 serve.py
 Then open <http://127.0.0.1:8173/>.
 
 To see one layout or texture in many settings, add `?layout=disc`, `?texture=strata` or both: every odd-numbered
-scene then has it.
+scene then has it. `?pair=room,disc` gives odd-numbered scenes the first layout and the others the second.
 
 Every visit opens at a random scene. To look at one moment, add `?journey=4.6` to open at a position and
 `?paused` to hold it still. From the console, `kaleidoscope.seek(4.6)` jumps to a position and
-`kaleidoscope.scene(5)` shows what a scene is made of. The whole part of a position is the scene on screen; the
+`kaleidoscope.scene(5)` shows what a scene is made of. `kaleidoscope.seconds` is the clock itself. The whole part of a position is the scene on screen; the
 fraction is how far the next one has come.
 
 ## Run it full screen on a phone
@@ -142,7 +142,7 @@ The rest follows the same rule:
   colour (`average` in `materials.js` and `looks.js`), so it hardly shows. A new texture or look needs that colour measured.
 - **The band** is the disc's kind of tiling unrolled into an endless strip. Its middle line is one of its own mirrors, which
   others cross at even steps, so it can slide for ever. On its way out it glides on to the next place where a tile lines up
-  with where it started (`slideOf` in `band.js`).
+  with where it started (`flow` in `camera.js`).
 - **The gasket** is a ring of round mirrors that all touch. Its reflections are discs, each lit as a ball, and ever smaller
   ones fill every gap. It and the bubbles are the slowest layouts to draw, so they take fewer looks at a pixel than the disc
   does (`finest` in `main.glsl`).
@@ -188,7 +188,7 @@ checks/
   motion.js           measures on-screen speed and stretching through every change
 screensaver/
   build.py            translates the shaders, joins the scene modules, builds and installs the screensaver
-  director.js         winds the scenes on and packs each frame for the GPU
+  director.js         packs each moment's frame for the GPU
   Director.swift      runs director.js
   Renderer.swift      Metal: builds each scene's shader ahead of time, draws
   KaleidoscopeView.swift   the screensaver: clock, frame rate, drawing size, stopping
@@ -201,11 +201,16 @@ src/
   materials.js        the textures' styles: how each one's numbers become colour
   looks.js            the ways each texture can come out: the ranges its four knobs are turned within
   palette.js          OKLCH palettes, and the colours between two of them
-  ball.js             the ball of mirrors: its triangles, and the turns that bring one dead ahead
-  band.js             the band: its tiles, and how it slides
+  ball.js             the ball of mirrors: its triangles
+  band.js             the band: its tiles
   seeds.js            the sunflower: where its seeds are, and the piece of it a scene starts in
-  motion.js           each live scene's drifting camera and material
-  frame.js            turns a position in the journey into the shader's inputs
+  timeline.js         when each scene rests and changes, and the clock the textures drift by
+  clock.js            how the time runs on, eased when it is paused or scrolled
+  camera.js           how the camera moves over each layout, and how a change can say where it has to be
+  spots.js            the exact places a camera can dive into, layout by layout
+  paths.js            smooth lines through random points, and smooth walks
+  disc.js             moving about in the disc without end
+  frame.js            turns a moment into the shader's inputs. The same moment always gives the same picture
   renderer.js         WebGL: builds each moment's shader ahead of time, draws
   labyrinth.js        grows the labyrinth texture's channels, once, when the page opens
   scroll.js           endless scrolling
@@ -223,6 +228,8 @@ src/
 
 - **Pacing** is in `src/config.js`. `MORPH_BAND` is the one to try first: small values give a narrow front
   with most of the picture clearly one pattern or the other, large ones leave most of it mid-morph.
+- **The camera** is in `src/camera.js`: `MOVES` says which moves each layout gets and how far each may go, `FASTEST` how fast all of it
+  together may look. The top of the file tells how a new kind of change can take the camera over, hand it on, or have it at a spot in time.
 - **A texture's look** is split in two. Its shapes are its recipe in `src/shaders/fields.glsl`; its colouring is
   its style in `src/materials.js`.
 - **A texture's looks** are in `src/looks.js`: for each one, a few hand-picked settings of the four knobs its recipe takes. A

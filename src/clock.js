@@ -1,0 +1,46 @@
+// How the clock runs when it is paused, set going or scrolled. It knows nothing of the page, so that it can be tested without one.
+
+import { SCENE_SECONDS, SCREENS_PER_SCENE } from './config.js';
+
+/**
+ * A number that follows another one a little behind, by way of four stages. However suddenly the other jumps, this one's speed, and the change in its speed, and the change in
+ * that, all run on without a break.
+ * @param {number} eager how quickly each stage follows, in shares a second
+ */
+function follower(eager, at = 0) {
+  const stages = [at, at, at, at];
+  return {
+    get value() { return stages[3]; },
+    step(goal, h) { stages.forEach((x, i) => { stages[i] = x + (1 - Math.exp(-eager * h)) * ((i ? stages[i - 1] : goal) - x); }); },
+    /** Whether all of it has got there, near enough to stop. */
+    settled: (goal, close) => stages.every((x) => Math.abs(x - goal) < close),
+    rest(goal) { stages.fill(goal); },
+  };
+}
+
+/** @param {boolean} paused whether it begins paused */
+export function createClock(paused = false) {
+  const STEP = 1 / 240;                                     // seconds: it goes in small steps, so that it comes out alike at any frame rate
+  const pace = follower(7, paused ? 0 : 1), scrolled = follower(12);
+  let asked = 0;                                            // how far it has been scrolled since `scrolled` last came to rest, in screens
+  return {
+    paused,
+    /** Whether anything still moves. */
+    get moving() { return !this.paused || pace.value > 0 || asked !== scrolled.value; },
+    /** How many seconds of the kaleidoscope go by in dt seconds of real time, if `screens` screens have been scrolled since the last call. */
+    take(dt, screens = 0) {
+      const goal = this.paused ? 0 : 1, before = scrolled.value;
+      let gone = 0;
+      asked += screens;
+      for (let t = 0; t < dt - 1e-9; t += STEP) {
+        const h = Math.min(STEP, dt - t);
+        pace.step(goal, h); scrolled.step(asked, h);
+        gone += h * pace.value;
+      }
+      const moved = scrolled.value - before;
+      if (pace.settled(goal, 1e-5)) pace.rest(goal);
+      if (scrolled.settled(asked, 1e-7)) { scrolled.rest(0); asked = 0; }
+      return gone + moved * SCENE_SECONDS / SCREENS_PER_SCENE;
+    },
+  };
+}
