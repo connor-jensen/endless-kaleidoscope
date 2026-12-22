@@ -381,7 +381,7 @@ function driftOf(a, b) {
   }
   const least = Math.min(...ways.map((w) => w.turning)), way = pick(ways.filter((w) => w.turning < least + 0.2), rnd(n, 131)), e = [Math.cos(way.wayB), Math.sin(way.wayB)];
   const wide = walls.tall ?? (way.k % 2 ? walls.x : walls.y), along = (at[0] - corner[0]) * e[0] + (at[1] - corner[1]) * e[1];
-  const off = (w) => Math.abs(Math.log(4 * h * last.zoom / w)), step = [wide, 2 * wide, ...(b.across && !walls.tall ? [wide / 2] : [])].sort((x, y) => off(x) - off(y))[0], much = off(step);      // (a leaf becomes one of its cells, or two, or half of one)
+  const off = (w) => Math.abs(Math.log(4 * h * last.zoom / w)), step = [wide, ...(2 * wide / last.zoom < 1.35 ? [2 * wide] : []), ...(b.across && !walls.tall ? [wide / 2] : [])].sort((x, y) => off(x) - off(y))[0], much = off(step);      // (a leaf becomes one of its cells, or half of one, or two if that is not so wide that only a few patches would be left)
   // even: when the leaves are as wide as the room's cells. The more they have to change, the longer that takes
   plan = { b, A, h, ...way, place: corner.map((c, i) => c + along * e[i]), wide: step, even: Math.min(1, 0.7 + 0.25 * much) };
   drifts.set(a, plan);
@@ -389,7 +389,7 @@ function driftOf(a, b) {
 }
 const drift = {
   kind: 'drift', stages: [16, 16],
-  fits: (a, b) => STARS.includes(a.fam) && [FAMILY.ROOM, FAMILY.TRACERY].includes(b.fam),
+  fits: (a, b) => STARS.includes(a.fam) && b.fam === FAMILY.ROOM,       // (a tracery's cells are so wide that only two or three patches of each would stand on screen)
   wish: fan.wish,
   frame({ a, b, share, seconds, layers }) {
     const { A, h, wayA, wayB, place, wide, even } = driftOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], over = ease(0, 1, share), t = glide(share);
