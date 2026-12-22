@@ -20,6 +20,7 @@
 // numbers, and takes z to (a z + b) / (a* - k b* z). (* turns the sign of the second part.) Lengths are the layouts' own, as on screen at zoom 0.
 
 import { FAMILY } from '../scenes.js';
+import { RECIPE } from '../materials.js';
 import { cameraAt, panOf } from '../camera.js';
 import { spanOf } from '../timeline.js';
 import { ease, glide, lerp } from '../math.js';
@@ -525,9 +526,15 @@ const { DISC, BAND, QUILT, ROOM, SPHERE, SWELL, LIMIT } = FAMILY;
 /** How many seconds the change between two scenes takes, and how many some need for not going too fast: the limit's rows have a long way to go before anything else can start. */
 const lasts = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); return end - change; };
 const needs = (a, b) => (a.fam === LIMIT ? (b.fam === SPHERE ? 92 : 84) : a.fam === SWELL && b.fam === BAND ? 76 : 0);
+/** About how many milliseconds its slowest frame takes at 3456x2234: tiles crowd at the rim of a disc or a band, and there both textures are wanted at once. Fitted to 130 changes timed on an M-series Mac; most come within a seventh of it. */
+const COSTS = { SPOTS: 5.1, FILIGREE: 4.9, AGATE: 4.7, CRYSTALS: 4.2, KNOTS: 3.8, QUASICRYSTAL: 3.6, CAUSTICS: 3.5, POLYPS: 3.4, STRATA: 3.3, CHLADNI: 3.2, MARBLE: 3, SILK: 2.8, GIRIH: 2.8, VEINS: 2.8, LABYRINTH: 2, WHIRLPOOLS: 1.7 };
+const costs = new Map(Object.entries(COSTS).map(([name, cost]) => [RECIPE[name], cost])), CROWDED = [[DISC, 1.2], [BAND, 1.05], [QUILT, 0.92], [LIMIT, 0.69]];
+const slowest = (...two) => (CROWDED.find(([fam]) => two.some((sc) => sc.fam === fam))?.[1] ?? 0.5) * two.reduce((sum, sc) => sum + (costs.get(sc.recipe) ?? 3.5), 0);
 const make = (kind, from, to) => ({
   kind, stages: [20, 20],
   fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b),
+  /** How readily to take it for these two, from 1 down, for whoever chooses: less where it would draw slower than 120 frames a second. It goes only by their layouts and textures, as `fits` does. */
+  odds: (a, b) => Math.min(1, (8.3 / slowest(a, b)) ** 3),
   // near the middle of its layout while it changes, and otherwise as it likes
   wish: (a, b, way) => { const near = (sc, by) => (sc.fam === SPHERE ? { spot: {}, by } : 'home'); return { from: near(way > 0 ? a : b, 0), to: near(way > 0 ? b : a, 1) }; },
   plan: (a, b, way) => { const made = planned(a, b, way); return { step: () => further(made) }; },
