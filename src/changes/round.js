@@ -305,6 +305,23 @@ for (let i = 0; i < 10; i++) for (let j = 0; j < 7; j++) LOOKS.push([(i + 0.5) *
 const FEW = LOOKS.filter((_, i) => i % 6 === 0), MANY = [];
 for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) MANY.push([(i + 0.5) * 0.2 - 1.6, (j + 0.5) * 0.2 - 1]);
 
+/** How many places the new texture should open in at once, at least, and into how many parts a tile's sides are cut for that at most. */
+const OPENINGS = 8, MOST_PARTS = 5;
+const GRID = [24, 15];
+/** How many tiles there are on the screen, by how much of it the one takes up that a usual point lies in (so not counting how many crowd at a disc's rim). */
+function tilesSeen(shape, wide = 1.6) {
+  const [n, m] = GRID, marks = [], sizes = [];
+  for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const word = Object.assign([], { patch: [], cell: [] }); folded(shape, [((i + 0.5) / n * 2 - 1) * wide, (j + 0.5) / m * 2 - 1], word, true); marks.push([word.length % 2, ...word.patch, ...word.cell].join()); }
+  // (from one tile to the next is always one mirror more, or less)
+  const seen = marks.map(() => false);
+  for (let start = 0; start < marks.length; start++) if (!seen[start]) {
+    const tile = [start]; seen[start] = true;
+    for (const at of tile) for (const [to, ok] of [[at - 1, at % n > 0], [at + 1, at % n < n - 1], [at - n, at >= n], [at + n, at + n < marks.length]]) if (ok && !seen[to] && marks[to] === marks[start]) { seen[to] = true; tile.push(to); }
+    for (const _ of tile) sizes.push(tile.length);
+  }
+  return marks.length / sizes.sort((x, y) => x - y)[sizes.length >> 1];
+}
+
 /** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. along: where the shape is, if not at s. */
 function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
   const far = [];
@@ -463,12 +480,19 @@ function* planning(a, b, way) {
     plan.far = total(left)[STEPS];
     plan.course = steady(even(left).map(along));
   }
+  // The fewest tiles there are on screen at any time while the texture changes
+  let fewest = Infinity;
+  for (const u of [0.13, 0.24, 0.35, 0.46, 0.57, 0.68, 0.79, 0.88]) { const now = Math.min(1, spline(plan.course, 1 + STEPS * glide(u))); if (a.fam !== FAMILY.LIMIT || now > ROWS + 0.05) fewest = Math.min(fewest, tilesSeen(shapeAt(plan, now, ...during(u)))); yield; }
+  plan.fewest = fewest;
   // Which way the new texture spreads over a tile. From one mirror to another, like a hand of a clock round the sharpest corner, so that it both opens and closes as bands along
   // whole mirrors: 3 to 5 for which two, 6 to 8 for the other way round. From a corner it would come as lone plates that grow on top. Only the balls' plain, whose tiles those
   // fill well, has that too, where no more than six tiles meet: 0 from the last corner to the mirror across, 1 from there to the first corner, 2 back again
   plan.order = Math.floor(r(21) * 3);
   const sharp = [0, 1, 2].map((i) => Math.min(plan.A.way.angle[i], plan.B.way.angle[i])), meet = [0, 2, 1].map((i) => plan.A.way.angle[i] + plan.B.way.angle[i]);
-  if (![a.fam, b.fam].includes(FAMILY.SWELL) || sharp[plan.order ? 0 : 2] < Math.PI / 3 - 1e-6) plan.order = 3 + meet.indexOf(Math.min(...meet)) + (r(23) < 0.5 ? 3 : 0);
+  const corner = sharp[plan.order ? 0 : 2];
+  if (![a.fam, b.fam].includes(FAMILY.SWELL) || corner < Math.PI / 3 - 1e-6 || fewest * corner / (2 * Math.PI) < OPENINGS) plan.order = 3 + meet.indexOf(Math.min(...meet)) + (r(23) < 0.5 ? 3 : 0);
+  // Each such band lies between two tiles. Where that makes only a few at a time, they would look like pieces laid on top, so then a tile is cut into parts x parts small ones: see finer() in round.glsl
+  plan.parts = plan.order < 3 ? 1 : Math.min(MOST_PARTS, Math.max(1, Math.ceil(Math.sqrt(2 * OPENINGS / fewest))));
   plan.spread = 0.5 * r(22) - 0.25;                         // the middle of the screen first, or its corners, by this much
   for (const X of [plan.A, plan.B]) {
     const [p, q] = back(X.way.in), t = over(q, p), { turned, corner } = X.way, { flip, walls } = X.tile;
@@ -512,7 +536,7 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
   });
   // how far every second tile's own light and dark have drawn back, up to a half, and the new ones' have spread: see swapped() in round.glsl. (A limit's do while its last rows come.)
   const swaps = 0.5 * (glide((s - (a.fam === FAMILY.LIMIT ? 0.33 : 0)) / 0.24) + glide((s - 0.68) / 0.31));
-  const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order;
+  const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order + 36 * (plan.parts - 1);
   const spin = at(-turn);
   return {
     stage: 20, layers: mine, morph: a.fam === FAMILY.LIMIT ? glide((s - ROWS) / (0.96 - ROWS)) : glide((share - 0.08) / 0.84),
@@ -551,3 +575,5 @@ export const CHANGES = [
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;
+/** For the checks: how few tiles are on screen while the texture changes, and how that goes about it. */
+export const tradeOf = (a, b, way) => { const { fewest, parts, order } = planFor(a, b, way); return { fewest, parts, order }; };

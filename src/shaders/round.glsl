@@ -231,6 +231,16 @@ Fold landed(Layer L, vec2 z, float edge, bool turned, vec4 m, float unit, float 
 }
 
 // wave() in main.glsl with a narrower front: some of these tiles are so large that both textures would show at once over too much of the screen
+// The same where only a few tiles are on screen, for which those bands would be a few lone pieces: lines along the tile's sides cut it into parts x parts small ones, and the new goes
+// from line to line of those. Their corners take turns at being the first, second and third, so that any two neighbours are alike along the line between them
+float finer(float parts, float pair, bool other){
+  vec3 b=max(hereOff/hereTall, 0.0); b*=parts/(b.x+b.y+b.z);
+  vec3 n=floor(b), f=b-n;
+  if(f.x+f.y+f.z>1.5) f=vec3(1.0-f.y,1.0-f.x,1.0-f.z);
+  float turn=mod(pair-n.x+n.y+2.0+3.0*parts,3.0);
+  vec2 two=max(turn<0.5 ? f.xy : turn<1.5 ? f.yz : f.zx, 1e-7);
+  return (other ? two.y : two.x)/(two.x+two.y);
+}
 float swept(float order){
   float band=0.4*uBand;
   order=clamp(order,0.0,1.0);
@@ -318,7 +328,7 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   if(away>=0.0) edge=away;
 
   // When a tile's texture changes: it spreads from one corner, or from the side across from it, or from all its sides
-  float flags=floor(uMove[4].w), soon=uMove[4].w-flags-0.5, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order;
+  float flags=floor(uMove[4].w), soon=uMove[4].w-flags-0.5, turnedB=mod(floor(flags/2.0),2.0), parts=1.0+floor(flags/36.0), kind=mod(floor(flags/4.0),9.0), plain=1.0+k*dot(z,z), order;
   // how far each corner is from the mirror across from it. The last of the old texture, and the first of the new, has to lie on a mirror: off them all it would be loose specks
   float tip=reached(-dot(third,way),c,k), near0=reached(-third.x,c,k);
   if(c4>0.0) tip=min(tip,reached(sqrt(max(1.0-k*c4*c4,0.0)),c4,k));
@@ -329,6 +339,7 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     float pair=mod(kind,3.0);
     vec2 two=max(pair<0.5 ? hereOff.xy : pair<1.5 ? hereOff.yz : hereOff.zx, 1e-7);
     order=(kind>5.5 ? two.y : two.x)/(two.x+two.y);
+    if(parts>1.5) order=finer(parts, pair, kind>5.5);
   }
   order=clamp(order,0.0,1.0);
   float swaps=fract(uMove[5].z), swapA=clamp(1.0-2.0*swaps,0.0,1.0), swapB=swaps>0.9985 ? 1.0 : clamp(2.0*swaps-1.0,0.0,1.0);
