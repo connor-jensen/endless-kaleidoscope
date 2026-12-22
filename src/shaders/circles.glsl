@@ -85,7 +85,7 @@ Fold inGasket(Layer L, vec2 z, mat2 J, vec2 G, bool outer, float done){
   else {
     float a=(floor(atan(z.y,z.x)/(2.0*gap))+0.5)*2.0*gap;
     vec2 e=vec2(cos(a),-sin(a));
-    float wide=t*mix(3.5,1.0,uMove[1].x);          // while the wall is still far off there is much more room here, and what is in it is larger to match
+    float wide=t*mix(2.0,1.0,uMove[1].x);          // while the wall is still far off there is much more room here, and what is in it is larger to match
     u=(cmul(z,e)-vec2(1.0/c,0.0))/wide;
     float b=0.57735027/tan(0.25*PI+0.5*gap); b=(b-1.0)/(b+1.0)*smoothstep(0.5,1.0,done);
     vec2 q=vec2(1.0,0.0)-b*u, D=cmul(cdiv(vec2(1.0-b*b,0.0),cmul(q,q)),e)/wide;
@@ -250,8 +250,8 @@ float outTo(float age, float soon, float low){   // the square of how far out th
 // Where that seed is, as seen from the middle seat. For a small bend it is closely even.
 vec2 bentTo(float out2, float angle, float far, float bend){
   if(bend>=1.0) return sqrt(max(out2,0.0))*vec2(cos(angle),sin(angle))-vec2(far,0.0);
-  float T=0.5*(out2-far*far)/far, q=sqrt(max(1.0+2.0*bend*T/far,1e-6)), a=bend*angle, h=0.5*a, s=abs(h)<0.01 ? 1.0-h*h/6.0 : sin(h)/h, s2=abs(a)<0.01 ? 1.0-a*a/6.0 : sin(a)/a;
-  return vec2(2.0*T*cos(a)/(1.0+q)-far*sin(h)*angle*s, far*q*angle*s2);
+  float T=0.5*(out2-far*far)/far, q=sqrt(max(1.0+2.0*bend*T/far,1e-6)), h=0.5*bend*angle, up=sin(h), s=abs(h)<0.01 ? 1.0-h*h/6.0 : up/h;
+  return vec2(2.0*T*(1.0-2.0*up*up)/(1.0+q)-far*up*angle*s, far*q*angle*s*cos(h));
 }
 vec2 by2(vec4 m, vec2 v){ return vec2(dot(m.xy,v),dot(m.zw,v)); }
 
@@ -283,7 +283,8 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     v=by2(uMove[3],g-here);
     // Which four numbers the neighbours have goes by how far out a seed is, and where they change over both sets have to hold every neighbour, or a side of the cell comes up all at
     // once. So they change a little sooner than at rest: here the seeds are pulled apart one way as well, and the next number is needed first
-    F=spirals(1.3*max(mix(far*far,out3,bend),1e-7),soon);
+    float early=1.3*max(mix(far*far,out3,bend),1e-7);
+    F=spirals(early,soon);
     vec2 apart=vec2(F.y-F.x,F.w-F.z), next=F.xz;
     float nearer=dot(v,v)-1e-7, better=seed;
     for(int c=0;c<4;c++){
@@ -294,23 +295,15 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed-apart.x; }
       vec2 then=apart+next; apart=next; next=then;
     }
-    // Close to the middle they change over within a seed or two, and four are not enough. So there a fifth takes the place of what lies most behind another neighbour: the next
-    // number, or the one before, so that the same five are there before a change and after it
-    vec2 fifth=F.y>7.0 ? 2.0*F.xz-F.yw : apart;
-    if(bend<1.0 && F.y<9.0) for(int c=0;c<2;c++){
-      if(c==1) fifth=-fifth;
-      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+fifth.x,soon,inmost),turn+fifth.y,far,bend)-here), h=v-d;
-      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+fifth.x; }
-      float behind=0.0, most=0.0;
-      int slot=0;
-      for(int i=0;i<8;i++){
-        vec2 e=near.to[i];
-        float least2=dot(e,d)/dot(d,d);
-        behind=max(behind,dot(d,e)/dot(e,e));
-        for(int j=0;j<8;j++) if(j!=i) least2=max(least2,dot(e,near.to[j])/dot(near.to[j],near.to[j]));
-        if(least2>most){ most=least2; slot=i; }
-      }
-      if(behind<most) near.to[slot]=d;
+    // Close to the middle they change over within a seed or two, and there a cell can have a short side towards the number before these four, or the one after. So those are asked as
+    // well: without them such a side came up all at once. (Always, though further out they are not needed: a way out of this loop was drawn wrongly by one compiler and not by another)
+    for(int c=4;c<6;c++){
+      vec2 more=c<5 ? 2.0*F.xz-F.yw : apart;
+      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+more.x,soon,inmost),turn+more.y,far,bend)-here), e=by2(uMove[3],bentTo(outTo(seed+age0-more.x,soon,inmost),turn-more.y,far,bend)-here), h=v-d;
+      near.to[2*c]=d; near.to[2*c+1]=e;
+      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+more.x; }
+      h=v-e;
+      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed-more.x; }
     }
     if(better==seed) break;
     seed=better;
@@ -318,12 +311,14 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float by=floor(0.1*B.p1.y), odd=mod(seed+uMove[2].w,by)<0.5 ? 1.0 : 0.0, open=odd>0.5 ? uMove[6].z : uMove[6].w;
   // how far out it is towards the side of its cell that is nearest: 0 in the middle, 1 at the side
   float out1=0.0, reach=1.0;
-  for(int i=0;i<8;i++){ vec2 d=near.to[i]; float m=2.0*dot(v,d)/dot(d,d); if(m>out1){ out1=m; reach=0.5*length(d); } }
+  for(int i=0;i<12;i++){ vec2 d=near.to[i]; float m=2.0*dot(v,d)/dot(d,d); if(m>out1){ out1=m; reach=0.5*length(d); } }
   float rim=(out1-open)*reach;                     // above 0 in what is left of the seed
   if(rim<0.0 || open>=1.0){
     // the room: its cell, drawn small round its seat
     vec2 to=by2(uMove[4],vec2(age-far*far,2.0*far*far*angle)*0.5/far-vec2(0.5*(age0-far*far)/far,far*angle0)), seat=floor(by2(uMove[4],vec2(0.5*(seed+age0-far*far)/far,far*turn)-vec2(0.5*(age0-far*far)/far,far*angle0))+0.5);
-    Fold f=foldRoom(A,uMove[6].xy+by2(uMove[5],seat+(to-seat)/open));
+    // Near the flower's middle the grid is squeezed one way and drawn out the other, and a room laid out by it would be stretched. So for as long as there is much of a bend it lies in its
+    // seed as it is, and goes over to the grid as that straightens out. In the end the two are the same
+    Fold f=foldRoom(A,uMove[6].xy+by2(uMove[5],seat)+mix(by2(uMove[5],to-seat),v*uMove[7].y,smoothstep(0.0,0.3,bend))/open);
     f.size=uMove[7].y/(scale*open);
     if(open<1.0) f.edge=min(f.edge,-rim*uMove[7].y/open);
     // They are all of one size, so all would start to take more looks in the same frame. This way it begins at their sides
@@ -333,7 +328,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float size=soon>100.0 ? 1.0 : sqrt(1.0-exp(-min(soon*max(out2,1e-7),30.0)));
   if(open>0.0) v*=1.0-0.5*open/out1;               // what is in the seed moves out from its middle with the opening, half as far
   vec2 w=v;
-  f.edge=foldCell(w,near,0.15*smoothstep(0.0,0.15,1.0-uMorph));
+  f.edge=foldCell(w,near,12,0.15*smoothstep(0.0,0.15,1.0-uMorph));
   if(open>0.0) f.edge=min(f.edge,rim/smoothstep(0.0,0.3,open));                // the shade round the opening deepens as that grows
   size/=uMove[7].z;
   f.edge/=size;
@@ -348,13 +343,17 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
 // uMove[0]  how far each fold moves, and how large the fractal is; how far the lights have opened
 //       1   the two limits of how much a fold makes things larger or smaller; the corner of the room that is the fractal's middle
 //       2   how far apart in the room the places are that one fold moves by; how much the later folds still shine; how far the round openings have become tiles
+//       3   which way the second mirror of a fold faces, straight up in the fractal; whether the room has three walls
 bool settle(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  vec2 c=uMove[0].xy, z=camFwd(B,p)*uMove[0].z, seat=vec2(0.0), at=z;
+  vec2 c=uMove[0].xy, z=camFwd(B,p)*uMove[0].z, up=uMove[3].xy, at=z;
+  bool three=uMove[3].z>0.5;
+  float seat=0.0, wide=length(c);
   float levels=B.p0.w, open=uMove[0].w, size0=uMove[0].z, size=size0, held=size, out1=1e9, m=9.0, g1=0.0, g2=0.0, g3=0.0, keeps=0.4*(1.0-smoothstep(0.15,0.6,uMove[2].z));
   for(int i=0;i<7;i++){                            // as foldFractal does it
     if(float(i)>=levels) break;
     float by=clamp(dot(z,z),uMove[1].x,uMove[1].y);
-    z=abs(z)/by-c; size/=by;
+    z.x=abs(z.x); z-=2.0*min(dot(z,up),0.0)*up;
+    z=z/by-c; size/=by;
     float d=dot(z,z);
     float own=i<2 ? 1.0 : mix(0.4,1.0,uMove[2].z);              // in the room every fold after the second falls on an earlier one, and all their light in one place would be glaring
     g1+=own*exp(-9.0*abs(d-0.3));
@@ -364,17 +363,24 @@ bool settle(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     // How far this is from the light, as a share of the way to where it meets the next ones. The openings are round as the lights are, until they come near each other
     vec2 part=abs(z)/c;
     float away=mix(length(part)*1.2,part.x+part.y,uMove[2].w);
-    // Close to the room every other fold falls almost on the same light, and by turns each would be a little nearer to it, which tears what is drawn there. The first one keeps it
-    float place=i%2==0 ? 1.0 : 0.0;
-    if(away<out1-(place==seat.x && out1<0.98 && i>1 ? keeps : 0.0)){ out1=away; at=z; held=size; seat=vec2(place); }
+    if(three){                                     // each has six round it, and not four
+      vec2 on=vec2(dot(z,c),dot(z,vec2(-c.y,c.x)))/(0.5*wide*wide);
+      away=mix(length(on),max(abs(on.x),0.5*abs(on.x)+0.8660254*abs(on.y)),uMove[2].w);
+    }
+    // Close to the room every other fold (or every third, with three walls) falls almost on the same light, and by turns each would be a little nearer to it, which tears what is drawn there. The first one keeps it
+    float place=mod(float(i)+1.0,three ? 3.0 : 2.0);
+    if(away<out1-(place==seat && out1<0.98 && i>1 ? keeps : 0.0)){ out1=away; at=z; held=size; seat=place; }
   }
   if(out1<open){
     // What opens in a small light is drawn larger than that is itself, or it would be too fine to see. As the folds come to be a room all lights become as large as each other, and this stops by itself
-    vec2 grown=uMove[2].xy/c*pow(size0/held,0.8)/sqrt(open);
+    // But never so much smaller that a small opening shows many tiles at once, as they would be mere shards
+    float more=pow(size0/held,0.8)/sqrt(open);
+    more/=1.0+2.0*(1.0-open)*open*more;
+    vec2 grown=(three ? vec2(length(uMove[2].xy)/wide) : uMove[2].xy/c)*more;
     Fold f=foldRoom(A,uMove[1].zw+seat*uMove[2].xy+at*grown);
     float larger=min(grown.x,grown.y);
     f.size=held*max(grown.x,grown.y);
-    if(open<1.0) f.edge=min(f.edge,(open-out1)*min(c.x,c.y)*0.75*larger/(1.0-smoothstep(0.96,1.0,open)));     // (the line along its side is gone when that is)
+    if(open<1.0) f.edge=min(f.edge,(open-out1)*(three ? 0.5*wide : min(c.x,c.y)*0.75)*larger/(1.0-smoothstep(0.96,1.0,open)));     // (the line along its side is gone when that is)
     return shown(A,uStyle[0],0.0,f,px*B.cam.w,rad,roomIn(A),first,s);
   }
   Fold f=plainFold();
@@ -540,7 +546,55 @@ bool crystal(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sh
   return true;
 }
 
+// Stage 47: the middle one of the lagoons grows round and becomes a disc with the same tiles in it. See circles.js.
+// uMove[0]  how much of the lagoon is left on the screen, 1 for all of it; how far the disc's texture has opened; how far the disc has glided
+//       1   and how far that has turned it; how much the lagoon is still lit as a ball; the largest distance from the mirrors there is
+bool ripen(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float left=uMove[0].x, open=uMove[0].y, n=A.p0.y, near=A.p0.z, HR=B.p1.x, HD=B.p1.y;
+  vec2 c=A.p1.xy, y=camFwd(A,p)*left, start=y/A.p0.x, z=start;
+  bool within=false;
+  for(int i=0;i<22;i++){                           // is it in the middle one? Then every second step is too
+    float zz=dot(z,z);
+    if(zz>near*near) break;
+    if(zz<1e-4){ within=true; break; }
+    z=cmul(lower(z,n),z)+c; z=cmul(lower(z,n),z)+c;
+  }
+  if(!within){
+    Fold f=foldLagoons(A,y);
+    f.size*=left;
+    return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomOf(A),first,s);
+  }
+  // Its map onto a disc, looked at from nearer and nearer to its middle: there any map is a plain one. So the disc ends up as itself, and nothing in it is ever squashed
+  vec2 slope, at=lobed(start,n,c,n*lower(c,n),slope), w=rolledUp(at)/left;
+  float step1=length(w)*length(slope)*left/A.p0.x, r2=dot(w,w), room=abs(1.0-r2), par=0.0;
+  vec2 lean=exp(at.x)*normalize(vec2(slope.x,-slope.y)), lamp=rot(A.anim.w)*vec2(-0.45,0.6);
+  if(r2>1.0) w/=r2;                                // outside the disc is the disc turned inside out
+  w=rot(uMove[1].x)*w;
+  w=cdiv(w-uMove[0].zw, vec2(1.0,0.0)-cmul(conj(uMove[0].zw),w));
+  vec2 nrm=vec2(-sin(B.p0.w),cos(B.p0.w)), far=vec2(HD,0.0);
+  float over=0.0;
+  for(int i=0;i<32;i++){
+    float moved=0.0;
+    if(w.y<0.0){ w.y=-w.y; par+=1.0; moved=1.0; }
+    float dn=dot(w,nrm);
+    if(dn>0.0){ w-=2.0*dn*nrm; par+=1.0; moved=1.0; }
+    vec2 d=w-far; float k=dot(d,d);
+    if(k<HR*HR){ w=far+d*HR*HR/k; par+=1.0; over+=1.0; moved=1.0; }
+    if(moved<0.5) break;
+  }
+  Fold f=plainFold();
+  float side=length(w-far)-HR, edge=min(min(w.y,-dot(w,nrm)),side), wide=open*uMove[1].z;
+  f.q=w; f.back=w; f.size=(1.0-dot(w,w))/max(room,1e-6)*step1;
+  if(edge<wide){                                   // it opens along the mirrors, and what was there is left in the middle between them
+    f.edge=edge; f.size*=A.cam.w/B.cam.w; f.tint=0.82+0.18*mod(par,2.0);
+    return shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s);
+  }
+  f.edge=max(side,0.0); f.tint=(0.90+0.10*mod(over,2.0))*mix(1.0,0.62+0.62*max(dot(facing(lean),facing(lamp)),0.0),uMove[1].y);
+  return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomOf(A),first,s);
+}
+
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==47) return ripen(p,px,rad,first,A,B,s);
   if(STAGE==46) return crystal(p,px,rad,first,A,B,s);
   if(STAGE==42) return slice(p,px,rad,first,A,B,s);
   if(STAGE==45) return unreel(p,px,rad,first,A,B,s);
