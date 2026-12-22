@@ -298,12 +298,14 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     // Close to the middle they change over within a seed or two, and there a cell can have a short side towards the number before these four, and closer still towards the one after. So
     // those are asked as well: without them such a side came up all at once
     count=bend>=1.0 || F.y>14.0 ? 8 : F.y>9.0 ? 10 : 12;
-    for(int c=8;c<count;c++){
-      vec2 more=c<10 ? 2.0*F.xz-F.yw : apart;
-      if(c==9 || c==11) more=-more;
-      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+more.x,soon,inmost),turn+more.y,far,bend)-here), h=v-d;
+    for(int c=4;c<6;c++){
+      if(2*c>=count) break;
+      vec2 more=c<5 ? 2.0*F.xz-F.yw : apart;
+      vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+more.x,soon,inmost),turn+more.y,far,bend)-here), e=by2(uMove[3],bentTo(outTo(seed+age0-more.x,soon,inmost),turn-more.y,far,bend)-here), h=v-d;
+      near.to[2*c]=d; near.to[2*c+1]=e;
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+more.x; }
-      near.to[c]=d;
+      h=v-e;
+      if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed-more.x; }
     }
     if(better==seed) break;
     seed=better;
