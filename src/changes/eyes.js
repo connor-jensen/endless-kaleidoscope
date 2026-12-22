@@ -442,7 +442,8 @@ const FAR = 20;                                             // farther than this
 
 const curl = {
   kind: 'curl', stages: [33, 35],
-  fits: (a, b) => a.fam === F.ROOM && EYES[b.fam] !== undefined,
+  // Eyes that stand all round only come in, and never leave: for that the camera would have to go in on the empty middle between them, where there is nothing to fall into. They are left by a dive instead
+  fits: (a, b) => a.fam === F.ROOM && EYES[b.fam] !== undefined && (a.n < b.n || !EYES[b.fam](b).size),
   // Close to one of several eyes, all the others are out of sight. So there the camera keeps from diving into one
   wish: (a, b, way) => { const near = EYES[b.fam](b).size ? { spot: {}, by: 0.5 } : 'free'; return way > 0 ? { from: 'free', to: near } : { from: near, to: 'free' }; },
   plan: inSteps('curl'),

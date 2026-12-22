@@ -23,11 +23,13 @@ import { ENDLESS } from '../spots.js';
 export const MIRRORS = 'mirrors';
 const USUAL = 1;
 const ODDS = {
-  stack: 3, collapse: 3, tilt: 3, unroll: 3, open: 5, unwind: 3, settle: 3, unreel: 3, crystal: 3, holes: 2, sink: 2, flatten: 2, curl: 2,
+  stack: 3, collapse: 3, tilt: 3, unroll: 3, open: 5, unwind: 3, settle: 3, unreel: 3, crystal: 3, holes: 2, sink: 2, flatten: 2, curl: 1.4,
   drift: 1.5, slice: 1.5,
   weave: 2,
   bulge: 0.8,                                               // good, but it takes up to 12 ms to draw at 3456x2234, where 8.3 is the aim
   fan: 0.15, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
+  // never by chance: for the eyes to be gone it has to go in on some spot between or beside them, where there is nothing to fall into, and out again. Only asked for by name
+  wind: 0,
   [MIRRORS]: 5,
 };
 /** How readily mirrors arrive where a transformation could do it too: from such a layout, and to one. At 0 they only fill in where there is none, which left the old style out of sight for a quarter of an hour. */
@@ -42,7 +44,11 @@ const readiness = (change, a, b) => (WEAKER[change.kind]?.(a, b) ?? 1) * (change
 const SECONDS = [80, 125], NEEDS = { [MIRRORS]: [60, 76], tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [120, 145], flatten: [118, 142], unwind: [122, 146], sink: [80, 125] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
-const LIKED = { [FAMILY.ROOM]: 0.3 };
+const LIKED = {
+  [FAMILY.ROOM]: 0.3,
+  // few transformations lead to these, but mirrors that the camera dives under do, and those are what they are best at
+  [FAMILY.COIL]: 0.7, [FAMILY.ROSETTE]: 0.7, [FAMILY.TWINS]: 0.7, [FAMILY.EYEROWS]: 0.7,
+};
 /** And where mirrors arrive. Transformations lead to a room so often that it would hardly ever be its turn here, and its walls closing in are one of the main branch's changes. */
 const LIKED_BY_MIRRORS = { [FAMILY.ROOM]: 12 };
 /** How often mirrors open out rather than close in, where they could do either. More than half: those that have just closed in may not open again, so many of these fall through. */
@@ -52,6 +58,8 @@ const OPENS_OUT = 0.75;
  * while the camera falls into it. If it is the new one, the old one's open out, and the camera is deep in the new one and comes out.
  */
 const DIVES = 0.8;
+/** How often it is the new one, where both do. Mostly: elsewhere it more often can only be the old one, and in all the camera is to come out about as often as it falls in. */
+const RISES = 0.95;
 /** For how long the camera dives with nothing else going on, in seconds: before the next scene's mirrors are to be seen, or after the last one's have gone. The scene rests for that much longer. */
 const DIVE_ALONE = [66, 92];
 /** The same for those with only one kind of transformation: see kindsOf below. */
@@ -186,7 +194,7 @@ export function dealer(all) {
         const leaving = way > 0 ? beside : entry;
         if (moving) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
-          const [old, next] = way > 0 ? [from, sc] : [sc, from], falls = ENDLESS.includes(old.fam), rises = ENDLESS.includes(next.fam), free = (falls || rises) && r(150 + draw) < DIVES ? (falls && rises ? r(180 + draw) < 0.5 : rises) : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
+          const [old, next] = way > 0 ? [from, sc] : [sc, from], falls = ENDLESS.includes(old.fam), rises = ENDLESS.includes(next.fam), free = (falls || rises) && r(150 + draw) < DIVES ? (falls && rises ? r(180 + draw) < RISES : rises) : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
           // (its own mirrors have just come in, or are about to: not out again as well)
           const mine = way > 0 ? past(n - 2) : past(n + 1);
