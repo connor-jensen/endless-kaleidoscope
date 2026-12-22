@@ -177,7 +177,9 @@ const ROWS = 0.45, STRAIGHT = 0.14;
 function rowsAt(plan, s, corner, flow) {
   const { a: sc, A } = plan;
   if (sc.fam !== FAMILY.LIMIT || s >= ROWS) return null;
-  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * ((1.03 * corner * plan.seen.wide + plan.seen.off) * across + 1.05)) / 2);
+  // As they are whole numbers of rows, how many there are must not go by the window while it is dragged from one shape to another. So there are enough for one twice as tall as wide, and then for one more than three times as wide as tall
+  const reach = corner < 2.4 ? 2.4 : 1.2 * Math.ceil(corner / 1.2);
+  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * ((1.03 * reach * plan.seen.wide + plan.seen.off) * across + 1.05)) / 2);
   // how far the walls of an eye are from it, in the numbers its tiles go by
   const still = 1 - ease(0, STRAIGHT, s), eye = sc.way === 2 ? 2 ** ((A.hold.flow - flow) * still) : 0;
   // (it ends on a whole row, as then the lines where the halves meet are mirrors of the floor itself. The last bit past the screen's corner may be of either kind)
@@ -549,7 +551,10 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
 const { DISC, BAND, QUILT, ROOM, SPHERE, SWELL, LIMIT } = FAMILY;
 /** How many seconds the change between two scenes takes, and how many some need for not going too fast: the limit's rows have a long way to go before anything else can start. */
 const lasts = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); return end - change; };
-const needs = (a, b) => (a.fam === LIMIT ? (b.fam === SPHERE ? 92 : 84) : a.fam === SWELL && b.fam === BAND ? 76 : 0);
+/** How long the sides of its tile are, about: the root of twice its area. */
+const wideOf = (sc) => { const { corners } = pieceOf(sc); return Math.sqrt(Math.abs(corners.reduce((sum, p, i) => { const q = corners[(i + 1) % corners.length]; return sum + p[0] * q[1] - p[1] * q[0]; }, 0))); };
+// (and then, the larger the tiles that its own have to grow into, the further everything goes)
+const needs = (a, b) => (a.fam === LIMIT ? (b.fam === SPHERE ? 98 : 90) + 55 * Math.max(0, Math.log(wideOf(b) / wideOf(a)) - 0.4) : a.fam === SWELL && b.fam === BAND ? 76 : 0);
 /** About how many milliseconds its slowest frame takes at 3456x2234: tiles crowd at the rim of a disc or a band, and there both textures are wanted at once. Fitted to 130 changes timed on an M-series Mac; most come within a seventh of it. */
 const COSTS = { SPOTS: 5.1, FILIGREE: 4.9, AGATE: 4.7, CRYSTALS: 4.2, KNOTS: 3.8, QUASICRYSTAL: 3.6, CAUSTICS: 3.5, POLYPS: 3.4, STRATA: 3.3, CHLADNI: 3.2, MARBLE: 3, SILK: 2.8, GIRIH: 2.8, VEINS: 2.8, LABYRINTH: 2, WHIRLPOOLS: 1.7 };
 const costs = new Map(Object.entries(COSTS).map(([name, cost]) => [RECIPE[name], cost])), CROWDED = [[DISC, 1.2], [BAND, 1.05], [QUILT, 0.92], [LIMIT, 0.69]];
