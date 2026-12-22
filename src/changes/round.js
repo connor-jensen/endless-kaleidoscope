@@ -177,9 +177,7 @@ const ROWS = 0.45, STRAIGHT = 0.14;
 function rowsAt(plan, s, corner, flow) {
   const { a: sc, A } = plan;
   if (sc.fam !== FAMILY.LIMIT || s >= ROWS) return null;
-  // As they are whole numbers of rows, how many there are must not go by the window while it is dragged from one shape to another. So there are enough for one twice as tall as wide, and then for one more than three times as wide as tall
-  const reach = corner < 2.4 ? 2.4 : 1.2 * Math.ceil(corner / 1.2);
-  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * ((1.03 * reach * plan.seen.wide + plan.seen.off) * across + 1.05)) / 2);
+  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * ((1.03 * corner * plan.seen.wide + plan.seen.off) * across + 1.05)) / 2);
   // how far the walls of an eye are from it, in the numbers its tiles go by
   const still = 1 - ease(0, STRAIGHT, s), eye = sc.way === 2 ? 2 ** ((A.hold.flow - flow) * still) : 0;
   // (it ends on a whole row, as then the lines where the halves meet are mirrors of the floor itself. The last bit past the screen's corner may be of either kind)
@@ -331,7 +329,8 @@ function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
     const h = 1e-4, half = (i + 0.5) / steps, s = half + (along(half - h) < ROWS && along(half + h) >= ROWS ? 2 * h : 0), here = shapeAt(plan, along(s - h), ...views(s - h)), next = shapeAt(plan, along(s + h), ...views(s + h)), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
     const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0] * grew, q.z[1] - r.z[1] * grew) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
-    const top = here.rows ? seen.slice(Math.floor(looks.length * 0.95), Math.floor(looks.length * 0.99)) : seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
+    // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
+    const [low, high] = here.rows ? [0.95, 0.99] : [0.91, 0.97], top = seen.slice(Math.floor(looks.length * low), Math.floor(looks.length * high));
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
     if ((i + 1) * looks.length % 140 < looks.length || i === steps - 1) yield;      // (after about as much work every time)
   }
@@ -454,7 +453,8 @@ function* planning(a, b, way) {
   let made = [];
   for (const { la: A, lb: B } of tries) {
     // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
-    const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
+    const wide = Math.log(A.way.c / B.way.c), first = (k) => Math.min(0.6, Math.max(0, Math.abs(wide) - (k > 0 ? 0.5 : 0)));      // (and in the same way on a tiny ball, which matters only where they differ much)
+    const late = A.piece.k !== 0 && B.piece.k === 0 && wide > 0 ? first(A.piece.k) : 0, early = B.piece.k !== 0 && A.piece.k === 0 && wide < 0 ? first(B.piece.k) : 0;
     const later = a.fam === FAMILY.LIMIT ? (x) => ROWS + (1 - ROWS) * x : (x) => x;
     const plan = { a, b, A, B, round, seen: glimpse, windows: windows.map((w, i) => (i === 4 ? w : (i === 3 ? [w[0] + late, w[1] - early] : w).map(later))), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
@@ -554,14 +554,21 @@ const lasts = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); re
 /** How long the sides of its tile are, about: the root of twice its area. */
 const wideOf = (sc) => { const { corners } = pieceOf(sc); return Math.sqrt(Math.abs(corners.reduce((sum, p, i) => { const q = corners[(i + 1) % corners.length]; return sum + p[0] * q[1] - p[1] * q[0]; }, 0))); };
 // (and then, the larger the tiles that its own have to grow into, the further everything goes)
-const needs = (a, b) => (a.fam === LIMIT ? (b.fam === SPHERE ? 98 : 90) + 55 * Math.max(0, Math.log(wideOf(b) / wideOf(a)) - 0.4) : a.fam === SWELL && b.fam === BAND ? 76 : 0);
+const needs = (a, b) => {
+  const more = Math.log(wideOf(b) / wideOf(a));
+  if (a.fam === LIMIT) return (b.fam === SPHERE ? 92 : 84) + 55 * Math.max(0, more - 0.4);
+  if (a.fam === SWELL && b.fam !== ROOM) return 76 + 45 * Math.max(0, more - 0.6);
+  return 0;
+};
 /** About how many milliseconds its slowest frame takes at 3456x2234: tiles crowd at the rim of a disc or a band, and there both textures are wanted at once. Fitted to 130 changes timed on an M-series Mac; most come within a seventh of it. */
 const COSTS = { SPOTS: 5.1, FILIGREE: 4.9, AGATE: 4.7, CRYSTALS: 4.2, KNOTS: 3.8, QUASICRYSTAL: 3.6, CAUSTICS: 3.5, POLYPS: 3.4, STRATA: 3.3, CHLADNI: 3.2, MARBLE: 3, SILK: 2.8, GIRIH: 2.8, VEINS: 2.8, LABYRINTH: 2, WHIRLPOOLS: 1.7 };
 const costs = new Map(Object.entries(COSTS).map(([name, cost]) => [RECIPE[name], cost])), CROWDED = [[DISC, 1.2], [BAND, 1.05], [QUILT, 0.92], [LIMIT, 0.69]];
 const slowest = (...two) => (CROWDED.find(([fam]) => two.some((sc) => sc.fam === fam))?.[1] ?? 0.5) * two.reduce((sum, sc) => sum + (costs.get(sc.recipe) ?? 3.5), 0);
+/** A quilt whose patches have three corners, and are small. While it forms or goes, one of those may cross the screen, and next to it everything races. To go slower there would only keep it on screen for longer. */
+const sharp = (sc) => !sc.four && sc.R1 < 1.68;
 const make = (kind, from, to) => ({
   kind, stages: [20, 20],
-  fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b),
+  fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b) && !(a.fam === QUILT && sharp(a)),
   /** How readily to take it for these two, from 1 down, for whoever chooses: less where it would draw slower than 120 frames a second. It goes only by their layouts and textures, as `fits` does. */
   odds: (a, b) => Math.min(1, (8.3 / slowest(a, b)) ** 3),
   // near the middle of its layout while it changes, and otherwise as it likes
