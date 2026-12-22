@@ -21,7 +21,7 @@ import { rnd, between } from '../random.js';
 export const MIRRORS = 'mirrors';
 const USUAL = 1;
 const ODDS = {
-  tilt: 2, weave: 2, unroll: 2, open: 2, bulge: 2, holes: 2, sink: 2, flatten: 2, curl: 2,
+  tilt: 2, weave: 2, unroll: 3, open: 5, bulge: 2, holes: 2, sink: 2, flatten: 2, curl: 2,
   bloom: 0,                                                 // never, but for ?change=bloom: it looks like a cut-out laid on top of the room
   fan: 0.25, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
   [MIRRORS]: 1,
@@ -143,7 +143,9 @@ export function dealer(all) {
 
     // A layout should not always come by the same change, nor always go by the same one
     const wentBy = kinds[layouts.indexOf(from.fam, 1) - 1], cameBy = (fam) => kinds[ago(layouts, fam) - 1];
-    const weightOf = (fam, kind) => likedOf(fam) * ago(layouts, fam) ** 2 * (cameBy(fam) === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? 0.2 : 1);
+    /** How long ago these two last stood side by side, whichever came first. The same two should not always meet. */
+    const met = layouts.slice(1).map((fam, i) => (fam === from.fam ? layouts[i] : layouts[i] === from.fam ? fam : -1)), fresh = (fam) => { const i = met.indexOf(fam); return i < 0 ? 1 : 0.05 + 0.95 * ((i + 1) / LOOK_BACK) ** 2; };
+    const weightOf = (fam, kind) => likedOf(fam) * ago(layouts, fam) ** 2 * fresh(fam) * (cameBy(fam) === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? 0.2 : 1);
     const weightOfKind = ({ kind, stages }) => (ODDS[kind] ?? USUAL) * Math.min(1, ago(kinds, kind) / 10) * (stages && last && Math.floor(stages[0] / 10) === groupOf(last) ? 0.35 : 1)
       * (wentBy === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? 0.04 : 1);
 
