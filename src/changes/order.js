@@ -51,7 +51,7 @@ const PASSING = 0.25, PASSING_OF = { [FAMILY.ROOM]: 0.65 }, LONGEST_REST = 40;
 // ---------- which layouts can become which ----------
 const LAYOUTS = Object.values(FAMILY);
 const DRAWS = 12, DRAWS_ASKED = 48;                         // how many draws of its settings a scene gets to fit, and where a change is asked for by name
-const PROBES = 24, PROBE = 1 << 30;                         // a place in the series that nobody ever gets to, to try things out in
+const PROBES = 48, PROBE = 1 << 30;                         // a place in the series that nobody ever gets to, to try things out in
 const probes = new Map(), reaches = new Map();
 const samplesOf = (fam, n) => {
   const key = `${fam},${n}`;
