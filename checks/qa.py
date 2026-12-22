@@ -6,6 +6,7 @@
   python3 checks/qa.py --at 328.02      one stretch: the change out of scene 328, in every way of playing
   python3 checks/qa.py --at 327-330 --play scroll
   python3 checks/qa.py --pair disc,room one ordered pair of layouts (and back), if the source can force one
+  python3 checks/qa.py --change curl --pair room,spiral   one transformation, between two layouts
   python3 checks/qa.py --root PATH      another checkout of the kaleidoscope; --endless and --bridges for the modes the `bridges` branch has
   python3 checks/qa.py --at 5 --play page   the page itself, src/main.js, in rough hands: see below
   python3 checks/qa.py --prove          plants faults in frozen copies of the source, and shows which are caught: 3 minutes, or 7 with --full, in every layout
@@ -470,12 +471,12 @@ def main():
     parser.add_argument('--at', metavar='N or N-M', help='play only from scene N (to M)')
     parser.add_argument('--play', choices=WAYS, action='append', help='only in this way (may be given more than once)')
     parser.add_argument('--pair', metavar='A,B', help='force this pair of layouts, by name')
-    parser.add_argument('--change', metavar='KIND', help='have scenes change by this transformation, as ?change= does')
     parser.add_argument('--from', dest='outof', metavar='N,N', help='with --pair: the scenes whose changes to play, instead of 2 and 3')
     parser.add_argument('--scenes', type=int, metavar='N', help='how many changes to sample')
     parser.add_argument('--seed', default='1', help='which ones: a number, or `random`')
     parser.add_argument('--root', type=Path, default=HERE.parent, help='the checkout to check')
     parser.add_argument('--endless', action='store_true', help="the source's endless mode, if it has one")
+    parser.add_argument('--change', metavar='KIND', help='have the changes out of odd scenes be this transformation, where it fits: see src/changes/index.js')
     parser.add_argument('--bridges', action='store_true', help='make every change a bridge, if it has those')
     parser.add_argument('--limit', action='append', default=[], metavar='NAME=X', help=f'another limit, of {LIMITS}')
     parser.add_argument('--no-pictures', action='store_true', help='leave the pictures out: faster, but blind to pops')
@@ -507,7 +508,7 @@ def main():
 
 def check(options, limits, seed, root, where, began):
     schema, choices = make_shader(root, where / 'look.txt')
-    modes = {**({'endless': True} if options.endless else {}), **({'bridges': True} if options.bridges else {})}
+    modes = {**({'endless': True} if options.endless else {}), **({'bridges': True} if options.bridges else {}), **({'change': options.change} if options.change else {})}
     basic = {'root': str(root), 'schema': schema, 'limits': limits, 'options': modes}
     told = play({**basic, 'play': 'look', 'scenes': 1600 if options.full else 420}, where, 'look')
     look = Look(where / 'look.txt', where / 'look.maze', choices, schema['places'])
@@ -540,7 +541,7 @@ def check(options, limits, seed, root, where, began):
             stop('this source cannot force a pair: it needs pin({ pair: [a, b] }), see checks/qa/source.js')
         for way in options.play or ['forward']:
             for n in [int(n) for n in options.outof.split(',')] if options.outof else (2, 3):
-                add(way, *((n + 1.12, n) if way == 'backward' else (n, n + 1.12)), options={**modes, 'pair': pair, 'change': options.change})
+                add(way, *((n + 1.12, n) if way == 'backward' else (n, n + 1.12)), options={**modes, 'pair': pair})
     elif options.at:
         first, _, last = options.at.partition('-')
         start = math.floor(float(first))
