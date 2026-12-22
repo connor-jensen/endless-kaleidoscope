@@ -10,6 +10,9 @@
 //       5   the size of a texture's unit, A's and B's, and for each which mirror is the one across from its tile's first corner, + 4 if one was passed before
 //       6,7 from the triangle to where A's texture is, and B's: a turn, a move, and that layout's own k
 
+// Half of up less down, where those are exp(x) and exp(-x), and closely even where the two are nearly the same.
+float sinhNear(float x, float up, float down){ return abs(x)<0.2 ? x*(1.0+x*x/6.0*(1.0+x*x/20.0)) : 0.5*(up-down); }
+
 // The map of the band, or on a ball the one that sailors use, and that of the quilt. y becomes the point in a disc (a plane, a ball) that shows there. `beyond` is 1 past
 // a disc's edge, where the same disc lies turned inside out. Returns how much larger a small step becomes, against how much smaller things are drawn there.
 float unmapped(inout vec2 y, float k, float m, float n, bool four, out float beyond){
@@ -19,22 +22,32 @@ float unmapped(inout vec2 y, float k, float m, float n, bool four, out float bey
     vec2 a=2.0*m*y;
     if(k<0.0){
       float up=exp(a.x), down=1.0/up, ch=0.5*(up+down), c=cos(a.y), w=1.0/max(ch+c,1e-7), h2=-m*m/k;
-      y=vec2(0.5*(up-down),sin(a.y))*w/m;
-      grown=2.0*w; left=((h2-1.0)*ch+(h2+1.0)*c)*w/h2;
+      y=vec2(sinhNear(a.x,up,down),sin(a.y))*w/m;
+      grown=2.0*w;
+      if(h2>0.25) left=((h2-1.0)*ch+(h2+1.0)*c)*w/h2;
     } else {
       float up=exp(a.y), down=1.0/up, w=1.0/max(cos(a.x)+0.5*(up+down),1e-7);
-      y=vec2(sin(a.x),0.5*(up-down))*w/m;
+      y=vec2(sin(a.x),sinhNear(a.y,up,down))*w/m;
       grown=2.0*w;
     }
   }
-  if((FAMILY_A==22 || FAMILY_B==22 || FAMILY_A<0) && n>1e-4){
+  if((FAMILY_A==22 || FAMILY_B==22 || FAMILY_A<0) && n>0.003){
     float steep=four ? 1.8542305 : 3.0599081, wide=n*steep, h2=-wide*wide/k;
     Layer floor0=uLayer[0];
     vec2 at0=n*y, sl;
-    Fold f=patches(floor0,at0,four);
+    Fold f=plainFold();
+    f.back=at0; f.odd=0.0;
+    if(dot(at0,at0)>0.08) f=patches(floor0,at0,four);         // (that is inside the middle one)
     vec2 w=f.back*steep;
     sl=vec2(steep,0.0);
-    if(dot(f.back,f.back)>1e-5) w=pressed(f.back,four,sl);
+    if(dot(w,w)>0.16) w=pressed(f.back,four,sl);
+    else {                                         // near a patch's middle the first few terms of a series are closer, as a sine of something small is only roughly known
+      vec2 x=cmul(w,w);
+      x=four ? cmul(x,x) : cmul(x,w);
+      vec2 x2=cmul(x,x), one=vec2(1.0,0.0);
+      sl=steep*(four ? one+0.5*x+0.075*x2 : one-0.6666667*x+0.2222222*x2);
+      w=cmul(w,four ? one+0.1*x+0.0083333*x2 : one-0.1666667*x+0.0317460*x2);
+    }
     float grow=length(sl)*n/wide, ww=dot(w,w);
     if(f.odd<0.5) y=w/wide;
     else if(k<0.0){ beyond=1.0; y=w*h2/wide; grown*=grow*h2; left=1.0-ww*h2; return grown/max(left,1e-6); }
@@ -117,6 +130,13 @@ Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 m
   return f;
 }
 
+// wave() in main.glsl with a narrower front: some of these tiles are so large that both textures would show at once over too much of the screen
+float swept(float order){
+  float band=0.6*uBand;
+  order=clamp(order,0.0,1.0);
+  return smoothstep(order-band, order+band, mix(-band, 1.0+band, uMorph));
+}
+
 float mostLooks=6.0;                              // how many looks across a pixel it may take, for main(): the quilt is crowded in so many places that more than 3 would be slow
 bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float k=uMove[1].x, c=uMove[4].x, c4=uMove[4].y, beyond, shade=1.0, size=length(uMove[0].zw);
@@ -165,7 +185,7 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float flags=uMove[4].w, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order=2.0*edge/(plain*uMove[4].z);
   if(kind>0.5){ order=clamp(2.0*d3/(plain*c),0.0,1.0); if(kind>1.5) order=1.0-order; }
   float lead=0.5*abs(uMove[1].w), away=clamp(rad/2.2,0.0,1.0);
-  float w=wave(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), uMove[1].w>0.0 ? away : 1.0-away, lead));
+  float w=swept(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), uMove[1].w>0.0 ? away : 1.0-away, lead));
   w=w<0.001 ? 0.0 : w>0.999 ? 1.0 : w;
 
   Fold fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[5].z);

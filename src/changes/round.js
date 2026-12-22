@@ -152,7 +152,7 @@ function bend([al, be, ga], c) {
 const part = (plan, i, s) => { const [from, to] = plan.windows[i]; return ease(from, to, s); };
 
 /** The shape at s, and the view that goes with it. a, b: the views of both, as held() gives them. */
-function shapeAt(plan, s, a, b) {
+function shapeAt(plan, s, a, b, corner = 2.1) {
   const { A, B } = plan, angle = [0, 1, 2].map((i) => lerp(A.way.angle[i], B.way.angle[i], part(plan, i, s))), c = Math.exp(lerp(Math.log(A.way.c), Math.log(B.way.c), part(plan, 3, s)));
   const { third, k } = bend(angle, c), way = at(angle[0]);
   const lead = third[0] * way[0] + third[1] * way[1], tip = (Math.sin(angle[2]) - lead) / c;      // 1 over how far out the tip is
@@ -168,10 +168,16 @@ function shapeAt(plan, s, a, b) {
   // both cannot be at work at once, or there would be patches within patches: the strip rolls up into a disc first, or unrolls last
   const both2 = (A.piece.band ?? 0) + (B.piece.band ?? 0) > 0 && (A.piece.quilt ?? 0) + (B.piece.quilt ?? 0) > 0, u = part(plan, 5, s);
   const share = (x, y) => (both2 ? x * (1 - ease(0, 0.5, s)) + y * ease(0.5, 1, s) : lerp(x ?? 0, y ?? 0, u));
+  const pan = mix(a.pan, b.pan);
+  let cell = null;                                          // the swelling cloth's own floor: all its balls but the one in the middle move away
+  for (const [i, X] of [A, B].entries()) if ([plan.a, plan.b][i].fam === FAMILY.SWELL) {
+    const { L1, four } = [plan.a, plan.b][i], gone = ease(0, 1, i ? 1 - s : s), { middle } = X.hold, far = (1.1 * corner + size(plus(pan, middle))) / 0.4714;
+    cell = { four, size: L1 * Math.exp(Math.log(Math.max(1, far / L1)) * gone), off: times(middle, 1 - gone) };      // (off: from the point that space bends round to the middle of the cell)
+  }
   return {
-    angle, c, third, k, way,
+    angle, c, third, k, way, four: plan.four, cell, pan,
     c4: cut > 1e-7 ? 2 * r / (1 + k * r * r) : 0,
-    pan: mix(a.pan, b.pan), zoom: lerp(a.zoom, b.zoom, t), turn: lerp(a.turn, b.turn + plan.round, t),
+    zoom: lerp(a.zoom, b.zoom, t), turn: lerp(a.turn, b.turn + plan.round, t),
     move: between(both[0], both[1]),
     band: share(A.piece.band ?? 0, B.piece.band ?? 0), quilt: share(A.piece.quilt ?? 0, B.piece.quilt ?? 0),
   };
@@ -188,16 +194,44 @@ function inside({ third, c, k, way, c4 }) {
 }
 
 // ---------- how fast it moves ----------
-/** The maps of the band and the quilt, as in round.glsl: where a point is, and how much larger a small step gets. (The quilt's is only near enough: it is for judging speed.) */
+/** The band's map, as in round.glsl: where a point is, and how much larger a small step gets. */
 function unrolledAt(y, { k, band }) {
   const m = band * Math.sqrt(Math.abs(k));
   if (m < 1e-4) return { z: y, grown: 1 };
   const a = 2 * m * y[0], b = 2 * m * y[1], wide = k < 0 ? Math.cosh(a) + Math.cos(b) : Math.cos(a) + Math.cosh(b), w = 1 / Math.max(1e-9, wide);
   return { z: k < 0 ? [Math.sinh(a) * w / m, Math.sin(b) * w / m] : [Math.sin(a) * w / m, Math.sinh(b) * w / m], grown: 2 * w };
 }
+const csin = ([x, y]) => [Math.sin(x) * Math.cosh(y), Math.cos(x) * Math.sinh(y)], ccos = ([x, y]) => [Math.cos(x) * Math.cosh(y), -Math.sin(x) * Math.sinh(y)];
+/** From a patch of the quilt whose sides are 1 long to a disc of radius 1: see pressed() in folds.glsl. */
+function pressed(z, four) {
+  if (four) {
+    const NOME = 0.0432139, e = mul(z, [Math.PI / 2, Math.PI / 2]);
+    return times(mul(over(plus(csin(e), times(csin(times(e, 3)), -NOME * NOME)), plus([1, 0], times(ccos(times(e, 2)), 2 * NOME))), [1, -1]), 0.6448335);
+  }
+  const thrice = (u) => plus(csin(u), plus(times(csin(times(u, 3)), 0.00433342051), times(csin(times(u, 5)), -8.13753e-8))), u = [Math.PI * z[1], -Math.PI * z[0]];
+  return times(mul(at(4.1887902 * z[1]), over(thrice(u), thrice([u[0], u[1] - 1.81379936]))), 3.35080146 * Math.exp(4.1887902 * z[0]));
+}
+/** Folds z into the middle one of a floor of squares or triangles, whose sides are `off` from its middle. word: as below. */
+function floored(z, four, off, word, making) {
+  const sides = four ? 4 : 3, facing = (i) => at((four ? 0 : Math.PI / 3) + i * 2 * Math.PI / sides);
+  const meet = (i) => { const f = facing(i), d = z[0] * f[0] + z[1] * f[1] - off; z = [z[0] - 2 * d * f[0], z[1] - 2 * d * f[1]]; };
+  if (!making) for (const i of word) meet(i); else {
+    for (let round = 0, still = false; round < 20 && !still; round++) { still = true; for (let i = 0; i < sides; i++) { const f = facing(i); if (z[0] * f[0] + z[1] * f[1] > off + 1e-9) { meet(i); word.push(i); still = false; } } }
+  }
+  return z;
+}
+/** The quilt's map, likewise. Its patches are mirror images of each other, so a point is folded into the middle one first, and in every other one it comes out beyond the disc's edge. */
+function quiltedAt(y, { k, quilt, four }, word, making) {
+  const steep = PRESSED[four ? 0 : 1], wide = quilt * Math.sqrt(Math.abs(k)), n = wide / steep;
+  if (n < 1e-3) return { z: y, grown: 1 };
+  const z = floored(times(y, n), four, four ? 0.5 : 0.28867513, word.patch, making);
+  const map = (q) => { const w = pressed(q, four); return times(w, word.patch.length % 2 ? 1 / (wide * Math.max(1e-12, w[0] * w[0] + w[1] * w[1])) : 1 / wide); };
+  const found = map(z), beside = map([z[0] + 1e-6, z[1]]);
+  return { z: found, grown: n * Math.hypot(found[0] - beside[0], found[1] - beside[1]) * 1e6 };
+}
 /** Follows a point of the screen into the triangle. `word` is the list of mirrors it met: given one it goes by that, and else it makes it. */
 function folded(shape, p, word, making) {
-  const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), { z: first, grown } = unrolledAt(y, shape);
+  const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), cloth = shape.cell ? plus(floored(plus(y, shape.cell.off), shape.cell.four, shape.cell.size * (shape.cell.four ? 0.5 : 0.47140452), word.cell, making), times(shape.cell.off, -1)) : y, strip = unrolledAt(cloth, shape), patch = quiltedAt(strip.z, shape, word, making), first = patch.z, grown = strip.grown * patch.grown;
   const edge = 1 + k * (first[0] ** 2 + first[1] ** 2);
   let z = moved(k, move, edge < 0 ? times(first, 1 / (1 - edge)) : first), step = 0;
   const fourth = times(way, -Math.sqrt(Math.max(0, 1 - k * c4 * c4)));
@@ -221,16 +255,18 @@ function folded(shape, p, word, making) {
 }
 
 const LOOKS = [];
-for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) LOOKS.push([(i + 0.5) * 0.4 - 1.6, (j + 0.5) / 3 - 1]);
+for (let i = 0; i < 10; i++) for (let j = 0; j < 7; j++) LOOKS.push([(i + 0.5) * 0.32 - 1.6, (j + 0.5) * 2 / 7 - 1]);
+const FEW = LOOKS.filter((_, i) => i % 6 === 0);
 
-/** How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. */
-function pathOf(plan, a, b, steps) {
+/** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. */
+function pathOf(plan, views, steps, looks = LOOKS) {
   const far = [];
   for (let i = 0; i < steps; i++) {
-    const s = (i + 0.5) / steps, h = 1e-4, here = shapeAt(plan, s - h, a, b), next = shapeAt(plan, s + h, a, b);
-    const seen = LOOKS.map((p) => { const word = [], q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0], q.z[1] - r.z[1]) / q.grown / (2 * h * steps) : 9; });
+    const s = (i + 0.5) / steps, h = 1e-4, [a, b] = views(s), here = shapeAt(plan, s - h, a, b), next = shapeAt(plan, s + h, a, b);
+    const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0], q.z[1] - r.z[1]) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
-    far.push(seen[Math.floor(LOOKS.length * 0.93)]);
+    const top = seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about)
+    far.push(top.reduce((x, y) => x + y, 0) / top.length);
   }
   return far;
 }
@@ -274,37 +310,45 @@ function planFor(a, b, way) {
   }
   const round = 2 * Math.PI * Math.round((ends[0].view.turn - ends[1].view.turn) / (2 * Math.PI));
   const windows = Array.from({ length: 6 }, (_, i) => (i === 4 ? [0, 1] : [0.1 * r(i), 1 - 0.1 * r(10 + i)]));
-  // Any tile of the one may become any of the other, lying any way round. Take a pair that is nearly in place already
-  const layings = ends.map(({ piece, view }, e) => tilesNear(piece, view, e ? 60 : 1).flatMap((tile) => laid(piece).map((way) => {
-    const to = after(piece.k, way.in, tile.map);            // (a picture folded along the x axis first is the same upside down, so there is no need to be a mirror image)
-    return { ...ends[e], way, tile, to: tile.flip ? mirrored(to) : to };
-  })));
+  // Any tile of the one may become any of the other, lying any way round. Take a pair that is nearly in place already, or will be half-way there
   const spots = [[0, 0], [1, 0], [-0.5, 0.8], [-0.5, -0.8]];
-  const placed = layings.map((some) => some.map((lay) => { const { piece: { k }, view, to } = lay, m = after(k, to, view.own); return { lay, at: spots.map((p) => moved(k, m, plus(times(mul(p, at(-view.turn)), Math.exp(view.zoom)), view.pan))) }; }));
-  const tries = [];
-  for (const { lay: la, at: pa } of placed[0]) for (const { lay: lb, at: pb } of placed[1]) {
-    const shift = pa.reduce((sum, p, i) => sum + Math.hypot(p[0] - pb[i][0], p[1] - pb[i][1]), 0) / spots.length;
-    const swirl = [0, 1, 2].reduce((sum, i) => sum + Math.abs(la.way.angle[i] - lb.way.angle[i]) * [2.2, 1, 1][i], 0);
-    tries.push({ la, lb, cost: Math.min(shift, 6) + swirl });
-  }
-  tries.sort((x, y) => x.cost - y.cost);
-  const made = tries.slice(0, 12).map(({ la: A, lb: B }) => {
+  const nearest = (views, many) => {
+    const layings = ends.map((end, e) => tilesNear(end.piece, views[e], e ? 60 : 1).flatMap((tile) => laid(end.piece).map((way) => {
+      const { piece: { k } } = end, inward = after(k, way.in, tile.map), to = tile.flip ? mirrored(inward) : inward;            // (a picture folded along the x axis first is the same upside down, so there is no need to be a mirror image)
+      const view = views[e], m = after(k, to, view.own);
+      return { lay: { ...end, way, tile, to }, at: spots.map((p) => moved(k, m, plus(times(mul(p, at(-view.turn)), Math.exp(view.zoom)), view.pan))) };
+    })));
+    const tries = [];
+    for (const { lay: la, at: pa } of layings[0]) for (const { lay: lb, at: pb } of layings[1]) {
+      const shift = pa.reduce((sum, p, i) => sum + Math.hypot(p[0] - pb[i][0], p[1] - pb[i][1]), 0) / spots.length;
+      const swirl = [0, 1, 2].reduce((sum, i) => sum + Math.abs(la.way.angle[i] - lb.way.angle[i]) * [2.2, 1, 1][i], 0);
+      tries.push({ la, lb, cost: Math.min(shift, 6) + swirl });
+    }
+    return tries.sort((x, y) => x.cost - y.cost).slice(0, many);
+  };
+  const seen = new Set(), twice = ({ la, lb }) => { const mark = [la, lb].map(({ to, way: { corner, next } }) => [corner, next, ...to.flat().map((x) => Math.round(x * 100))].join()).join(); return seen.has(mark) || !seen.add(mark); };
+  const tries = [...nearest(ends.map(({ view }) => view), 30), ...nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
+  // (when it will be that far is not known yet, but near enough: a layout goes on moving by itself meanwhile)
+  const seenAt = (when) => (s) => { const t = lerp(ta, tb, when(s)); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); };
+  const steps = (count) => { const views = Array.from({ length: count }, (_, i) => seenAt((s) => s)((i + 0.5) / count)); return (s) => views[Math.floor(s * count)]; }, few = steps(4), dozen = steps(12);
+  const judged = (plan, views, count, looks) => { plan.path = pathOf(plan, views, count, looks); plan.length = plan.path.reduce((x, y) => x + y, 0) + 3 * Math.max(...plan.path) * 14 / count; return plan; };
+  const shorter = (x, y) => x.length - y.length;
+  const made = tries.map(({ la: A, lb: B }) => {
     // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
     const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
-    const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 3 ? [w[0] + late, w[1] - early] : w)), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0 }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
+    const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 3 ? [w[0] + late, w[1] - early] : w)), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
-    const path = pathOf(plan, ends[0].view, ends[1].view, 14);
-    plan.length = path.reduce((x, y) => x + y, 0) + 3 * Math.max(...path);
-    return plan;
-  }).sort((x, y) => x.length - y.length);
+    return judged(plan, few, 4, FEW);
+  }).sort(shorter).slice(0, 4).map((plan) => judged(plan, dozen, 12, LOOKS)).sort(shorter);
   const good = made.filter((p) => p.length < 1.2 * made[0].length), plan = good[Math.floor(good.length * r(20))];
 
   // Evenly paced: `course` is how far the shape has come after each 24th of the time, so that the picture always moves about equally fast
-  const STEPS = 48, far = pathOf(plan, ends[0].view, ends[1].view, STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
+  const STEPS = 48, total = (list) => { const sums = [0]; for (const v of list) sums.push(sums[sums.length - 1] + v); return sums; };
+  const rough = total(plan.path.map((v) => Math.max(v, 0.25 * plan.path.reduce((x, y) => x + y, 0) / 12)));      // which tells well enough when it will be how far
+  const far = pathOf(plan, seenAt((s) => { const i = Math.min(11, Math.floor(s * 12)); return lerp(rough[i], rough[i + 1], s * 12 - i) / rough[12]; }), STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
   const soft = slow.map((_, i) => { let sum = 0, all = 0; for (let j = -4; j <= 4; j++) { const v = slow[Math.min(STEPS - 1, Math.max(0, i + j))], w = 5 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * slow[i]); });
-  const sums = [0];
-  for (const v of soft) sums.push(sums[sums.length - 1] + v);
-  plan.far = sums[STEPS]; plan.steps = far; plan.ends = ends; plan.made = made.map((m) => m.length);
+  const sums = total(soft);
+  plan.far = sums[STEPS];
   const course = Array.from({ length: 25 }, (_, j) => { const goal = j / 24 * plan.far; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / soft[i]) / STEPS); });
   plan.course = [-course[1], ...course, 2 - course[23]];
   plan.order = Math.floor(r(21) * 3);
@@ -324,7 +368,7 @@ function planFor(a, b, way) {
 /** The same shape, for the shader: see round_ in round.glsl. */
 function frame({ a, b, way, share, seconds, layers, corner }) {
   const plan = planFor(a, b, way), va = held(a, plan.A.hold, seconds), vb = held(b, plan.B.hold, seconds), s = Math.min(1, Math.max(0, spline(plan.course, 1 + 24 * glide(share))));
-  const shape = shapeAt(plan, s, va, vb), { pan, zoom, turn, k, move, third, way: along, c, c4 } = shape, w = Math.exp(zoom);
+  const shape = shapeAt(plan, s, va, vb, corner), { pan, zoom, turn, k, move, third, way: along, c, c4 } = shape, w = Math.exp(zoom);
   const quilted = a.fam === FAMILY.QUILT ? a : b.fam === FAMILY.QUILT ? b : null, steep = quilted ? PRESSED[quilted.four ? 0 : 1] : 1;
   const mine = [plan.A, plan.B].map((X, i) => {
     const sc = [a, b][i], L = { ...layers[i] }, gone = i ? 1 - s : s;
@@ -335,9 +379,9 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
     }
     if (sc.fam === FAMILY.QUILT) L.anim = [1 - ease(0, 0.3, gone), 0, 0, 0];      // how thin the lines are along the mirrors where it has none
     if (sc.fam === FAMILY.SWELL) {                          // the balls sink into the cloth, and all but the one in the middle move away
-      const sunk = ease(0, 0.8, gone), far = (1.1 * corner + Math.hypot(pan[0] + X.hold.middle[0], pan[1] + X.hold.middle[1])) / 0.4714, wide = Math.exp(Math.log(Math.max(1, far / sc.L1)) * ease(0, 1, gone));
-      L.p0 = [sc.L1 * wide, L.p0[1], L.p0[2] * (1 - sunk), L.p0[3]];
-      L.cam = [...times(X.hold.middle, 1 - ease(0, 1, gone)), 0, 1];      // from the point that space bends round to the middle of the cell
+      const sunk = ease(0, 0.8, gone), { cell } = shape, wide = cell.size / sc.L1;
+      L.p0 = [cell.size, L.p0[1], L.p0[2] * (1 - sunk), L.p0[3]];
+      L.cam = [...cell.off, 0, 1];
       L.p1 = [X.hold.odd, L.p1[1] / wide, L.p1[2], L.p1[3]];
       const lamp = mul([L.anim[0], L.anim[1]], at((i ? vb : va).turn - turn));
       L.anim = [lamp[0], lamp[1], 1 - sunk, sc.L1 / sc.tiles];
@@ -371,4 +415,3 @@ export const CHANGES = [
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;
-export const planOf = planFor;
