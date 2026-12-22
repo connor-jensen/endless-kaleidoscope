@@ -286,7 +286,7 @@ const FEW = LOOKS.filter((_, i) => i % 6 === 0), MANY = [];
 for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) MANY.push([(i + 0.5) * 0.2 - 1.6, (j + 0.5) * 0.2 - 1]);
 
 /** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. along: where the shape is, if not at s. */
-function pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
+function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
   const far = [];
   for (let i = 0; i < steps; i++) {
     const s = (i + 0.5) / steps, h = 1e-4, [a, b] = views(s), here = shapeAt(plan, along(s - h), a, b), next = shapeAt(plan, along(s + h), a, b), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
@@ -294,6 +294,7 @@ function pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
     seen.sort((x, y) => x - y);
     const top = seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about)
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
+    yield;
   }
   return far;
 }
@@ -322,10 +323,31 @@ function tilesNear(piece, view, many) {
 }
 
 const plans = new Map();
-/** Everything about the change from a to b that stays the same all through it. first: the number of the scene on screen first. */
-function planFor(a, b, way) {
-  const first = way > 0 ? a.n : b.n, key = `${first},${way}`, known = plans.get(key);
+/** The plan of the change from a to b, as far as it has been worked out: { a, b, work, plan }. */
+function planned(a, b, way) {
+  const key = `${way > 0 ? a.n : b.n},${way}`, known = plans.get(key);
   if (known && known.a === a && known.b === b) return known;
+  const made = { a, b, work: planning(a, b, way), plan: null };
+  plans.set(key, made);
+  if (plans.size > 6) plans.delete(plans.keys().next().value);
+  return made;
+}
+/** Goes on with it a little. True once it is done. */
+function further(made) {
+  if (made.plan) return true;
+  const { done, value } = made.work.next();
+  if (done) made.plan = value;
+  return done;
+}
+/** Everything about the change from a to b that stays the same all through it. */
+function planFor(a, b, way) {
+  const made = planned(a, b, way);
+  while (!further(made));
+  return made.plan;
+}
+/** Works that out, a little between one yield and the next. It takes some 20 ms in all, which would be a frame or two left out. */
+function* planning(a, b, way) {
+  const first = way > 0 ? a.n : b.n;                        // the number of the scene on screen first
   const { change, end } = spanOf(first), [ta, tb] = way > 0 ? [change, end] : [end, change], r = (salt) => rnd(first, 3000 + salt);
   const ends = [[a, ta], [b, tb]].map(([sc, t]) => { const hold = fixed(sc, t); return { hold, piece: hold.piece, view: held(sc, hold, t) }; });
   // A flat floor has no middle of its own to bend round, so it takes the other's
@@ -354,33 +376,41 @@ function planFor(a, b, way) {
     return tries.sort((x, y) => x.cost - y.cost).slice(0, many);
   };
   const seen = new Set(), twice = ({ la, lb }) => { const mark = [la, lb].map(({ to, way: { corner, next } }) => [corner, next, ...to.flat().map((x) => Math.round(x * 100))].join()).join(); return seen.has(mark) || !seen.add(mark); };
-  const tries = [...nearest(ends.map(({ view }) => view), 30), ...nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
+  yield;
+  const near = nearest(ends.map(({ view }) => view), 30);
+  yield;
+  const tries = [...near, ...nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
   // (when it will be that far is not known yet, but near enough: a layout goes on moving by itself meanwhile)
+  yield;
   const seenAt = (when) => (s) => { const t = lerp(ta, tb, when(s)); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); };
   const steps = (count) => { const views = Array.from({ length: count }, (_, i) => seenAt((s) => s)((i + 0.5) / count)); return (s) => views[Math.floor(s * count)]; }, few = steps(4), dozen = steps(12);
-  const judged = (plan, views, count, looks) => { plan.path = pathOf(plan, views, count, looks); plan.length = plan.path.reduce((x, y) => x + y, 0) + 3 * Math.max(...plan.path) * 14 / count; return plan; };
+  const judged = function* (plan, views, count, looks) { plan.path = yield* pathOf(plan, views, count, looks); plan.length = plan.path.reduce((x, y) => x + y, 0) + 3 * Math.max(...plan.path) * 14 / count; return plan; };
   const shorter = (x, y) => x.length - y.length;
-  const made = tries.map(({ la: A, lb: B }) => {
+  let made = [];
+  for (const { la: A, lb: B } of tries) {
     // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
     const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
     const later = a.fam === FAMILY.LIMIT ? (x) => ROWS + (1 - ROWS) * x : (x) => x;
     const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 4 ? w : (i === 3 ? [w[0] + late, w[1] - early] : w).map(later))), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
-    return judged(plan, few, 4, FEW);
-  }).sort(shorter).slice(0, 4).map((plan) => judged(plan, dozen, 12, LOOKS)).sort(shorter);
+    made.push(yield* judged(plan, few, 4, FEW));
+  }
+  made = made.sort(shorter).slice(0, 4);
+  for (const plan of made) yield* judged(plan, dozen, 12, LOOKS);
+  made.sort(shorter);
   const good = made.filter((p) => p.length < 1.2 * made[0].length), plan = good[Math.floor(good.length * r(20))];
 
   // Evenly paced: `course` is how far the shape has come after each 48th of the time, so that the picture always moves about equally fast
   const STEPS = 48, total = (list) => { const sums = [0]; for (const v of list) sums.push(sums[sums.length - 1] + v); return sums; };
   const rough = total(plan.path.map((v) => Math.max(v, 0.25 * plan.path.reduce((x, y) => x + y, 0) / 12)));      // which tells well enough when it will be how far
-  const far = pathOf(plan, seenAt((s) => { const i = Math.min(11, Math.floor(s * 12)); return lerp(rough[i], rough[i + 1], s * 12 - i) / rough[12]; }), STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
+  const far = yield* pathOf(plan, seenAt((s) => { const i = Math.min(11, Math.floor(s * 12)); return lerp(rough[i], rough[i + 1], s * 12 - i) / rough[12]; }), STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
   const smooth = (list, by) => list.map((_, i) => { let sum = 0, all = 0; for (let j = -by; j <= by; j++) { const v = list[Math.min(STEPS - 1, Math.max(0, i + j))], w = by + 1 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * list[i]); });
   /** Where to be after each part of the time, so that equal times take equal parts of a way that is this long over each of its steps. */
   const even = (list) => { const sums = total(list); return Array.from({ length: STEPS + 1 }, (_, j) => { const goal = j / STEPS * sums[STEPS]; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / list[i]) / STEPS); }); };
   const steady = (list) => [-list[1], ...list, 2 - list[STEPS - 1]], guess = steady(even(smooth(slow, 4)));
   // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast
   const along = (u) => Math.min(1, Math.max(0, spline(guess, 1 + STEPS * u)));
-  const again = pathOf(plan, (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); }, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v) => Math.max(v, least)), 2);
+  const again = yield* pathOf(plan, (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); }, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v) => Math.max(v, least)), 2);
   plan.far = total(left)[STEPS];
   plan.course = steady(even(left).map(along));
   plan.order = Math.floor(r(21) * 3);
@@ -392,8 +422,6 @@ function planFor(a, b, way) {
     const wall = corner === 0 ? 2 : X.way.next === 0 ? 1 : 0;
     X.wall = wall + 4 * ((walls + (wall === 0 && turned !== flip ? 1 : 0)) % 2);
   }
-  plans.set(key, plan);
-  if (plans.size > 6) plans.delete(plans.keys().next().value);
   return plan;
 }
 
@@ -443,6 +471,7 @@ const make = (kind, from, to) => ({
   fits: (a, b) => a.fam !== b.fam && a.way !== 2 && from.includes(a.fam) && to.includes(b.fam),
   // near the middle of its layout while it changes, and otherwise as it likes
   wish: (a, b, way) => { const near = (sc, by) => (sc.fam === SPHERE ? { spot: {}, by } : 'home'); return { from: near(way > 0 ? a : b, 0), to: near(way > 0 ? b : a, 1) }; },
+  plan: (a, b, way) => { const made = planned(a, b, way); return { step: () => further(made) }; },
   frame,
 });
 
