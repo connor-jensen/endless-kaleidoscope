@@ -313,7 +313,7 @@ function ringBeyond({ heart, rings }, far) {
 const BLOOM = {
   kind: 'bloom',
   stages: [42, 42],
-  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && ([FAMILY.ROSE, FAMILY.LAGOONS, FAMILY.FRACTAL].includes(b.fam)
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && ([FAMILY.ROSE, FAMILY.LAGOONS].includes(b.fam)
     || [FAMILY.MOONS, FAMILY.SNOWFLAKE].includes(b.fam) && (b.count || b.four === a.four && (b.four || b.fam === FAMILY.MOONS))),
   gives(seed) { const four = rnd(seed, 90) < 0.65; return [{ four }, { four, starred: true }]; },
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
@@ -327,7 +327,6 @@ const BLOOM = {
     if (b.fam === FAMILY.ROSE) far = ringBeyond(b, far);
     else if (b.fam === FAMILY.MOONS) { edge = EDGE.petals; many = b.count || b.moon; deep = between(0.1, 0.2, rnd(n, 91)); far /= 1 - 2 * deep; }
     else if (b.fam === FAMILY.LAGOONS) { edge = EDGE.petals; many = b.power; deep = 0.06; far /= 1 - 2 * deep; }
-    else if (b.fam === FAMILY.FRACTAL) { edge = EDGE.petals; many = rnd(n, 93) < 0.5 ? 4 : 8; deep = between(0.08, 0.16, rnd(n, 91)); far /= 1 - 2 * deep; }
     else if (b.fam === FAMILY.SNOWFLAKE) { edge = EDGE.star; many = b.count || 4; far /= 0.9 * b.notch; }
     return { stage: 42, morph: share, layers: [A, B], move: [size, narrow, drawn, far, edge, many, deep, u] };
   },
@@ -406,4 +405,33 @@ const UNWIND = {
   link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
 };
 
-export const CHANGES = [HOLES, BULGE, BLOOM, UNWIND];
+// ---------- a room and the fractal ----------
+// Each fold of the fractal mirrors a point in two lines, makes it larger or smaller by how far out it is, within two limits, and moves it by c. Bring those limits together at 1
+// and only the mirrors and the move are left, and folds like that are the walls of a room, c apart. So the fractal's own numbers run until it is one. Its lights are where a
+// point comes back to the middle, and in the room that is where walls cross. Each of them opens into the tile that lies there, the many small ones too.
+
+/** How many of the room's cells go to one step of the fractal's, each way: about as many as are as large as that already, and enough for all of its folds to cover the screen. */
+function cellsFor(a, b) {
+  return [a.L1, a.L1 * a.narrow].map((cell, i) => {
+    let best = 1, least = Infinity;
+    for (let k = 1; k < 8; k++) { const off = Math.abs(Math.log(k * cell * b.ks / b.kc[i])) + (k * cell * b.levels < 2.7 ? 9 : 0); if (off < least) { least = off; best = k; } }
+    return best * cell;
+  });
+}
+const SETTLE = {
+  kind: 'settle',
+  stages: [44, 44],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && a.four && b.fam === FAMILY.FRACTAL,
+  gives: () => [{ four: true }, {}],
+  wish: carried((a) => SETTLE.link(a)),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, SETTLE.link)), u = 1 - share, n = Math.min(a.n, b.n), step = cellsFor(a, b), size = B.p0[0], moved = ease(0.2, 1, u), open = ease(0.2, 0.92, u);
+    // the two limits close in at times of their own: the small things at the lights' middles grow first, or the wide dark between them fills first
+    const [low, high] = [96, 97].map((k) => 1 - glide(u / between(0.76, 0.94, rnd(n, k))));
+    const c = [0, 1].map((i) => lerp(B.p0[1 + i], step[i] * size, moved));
+    return { stage: 44, morph: share, layers: [A, B], move: [...c, size, open, 0.12 ** low, 4 ** high, a.L1 / 2, a.L1 * a.narrow / 2, ...step, Math.max(low, high), ease(0.3, 0.9, open)] };
+  },
+  link: (a) => ({ scale: 1, turn: 0, at: [a.L1 / 2, a.L1 * a.narrow / 2] }),
+};
+
+export const CHANGES = [HOLES, BULGE, BLOOM, UNWIND, SETTLE];
