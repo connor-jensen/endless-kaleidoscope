@@ -90,11 +90,18 @@ export function spotOf(sc) {
       }
       return { at: z.map((v) => v * sc.R1), floor: 1.2 };
     }
+    case F.SUNFLOWER: return { at: sc.home.middle.map((v) => -0.35 * sc.R1 * v), floor: 2.4 };          // its middle, where every seed is smaller than the last. frame.js keeps it this far off
+    // the middle of a seam, where the tiles of two patches shrink away. The discs in them stop turning on the way there, or the tiles would race along it
+    case F.QUILT: return { at: turned(sc.R1 * (sc.four ? 0.5 : 0.28867513), sc.four ? Math.floor(r * 4) * Math.PI / 2 : Math.PI / 3 + Math.floor(r * 3) * 2 * Math.PI / 3), floor: 2, still: true };
     case F.SNOWFLAKE: return sc.count ? { at: turned(sc.tips, Math.floor(r * sc.count) * 2 * Math.PI / sc.count), floor: 0.8 } : null;
     case F.FRACTAL: return { at: finestOf(sc), floor: 1.3 };
     default: return null;
   }
 }
+
+/** Layouts that shrink away without end, towards an edge or into an eye. Only these are ever dived into, and only while the scene changes. (A snowflake's points end after four steps, and what crowds round an inside-out room's point only turns to noise.) */
+export const ENDLESS = [FAMILY.SPIRAL, FAMILY.COIL, FAMILY.ROSETTE, FAMILY.TWINS, FAMILY.EYEROWS, FAMILY.PORTHOLES, FAMILY.SUNFLOWER, FAMILY.DISC, FAMILY.BAND, FAMILY.LIMIT, FAMILY.QUILT,
+  FAMILY.GASKET, FAMILY.BUBBLES, FAMILY.COAST, FAMILY.LAGOONS, FAMILY.FRACTAL];
 
 /** How far arms have to run to look like one unit of zoom. */
 const unwinding = ({ C }) => (C[0] * C[0] + C[1] * C[1]) / C[0];

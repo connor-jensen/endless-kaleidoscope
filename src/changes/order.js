@@ -16,6 +16,7 @@ import { FAMILY, scene, shapeOf, textureFor, travelOf, TRAVEL, clash, pins, isPi
 import { RECIPE } from '../materials.js';
 import { known, put, drop, entryAt } from '../series.js';
 import { rnd, between } from '../random.js';
+import { ENDLESS } from '../spots.js';
 
 // ---------- what is liked ----------
 /** How readily each kind of change is taken, against USUAL for one that is not named. MIRRORS is the change of the main branch: the next scene's mirrors arrive over the old one, or the old ones open out. */
@@ -46,6 +47,8 @@ const LIKED = { [FAMILY.ROOM]: 0.3 };
 const LIKED_BY_MIRRORS = { [FAMILY.ROOM]: 12 };
 /** How often mirrors open out rather than close in, where they could do either. More than half: those that have just closed in may not open again, so many of these fall through. */
 const OPENS_OUT = 0.75;
+/** How often mirrors go the way that has the camera dive, where one of the two scenes shrinks away without end (see spots.js) and the other does not. Its own mirrors then stay put: the other's close in over it while the camera falls in, or open out while it comes back up. */
+const DIVES = 0.8;
 /** The same for those with only one kind of transformation: see kindsOf below. */
 const LIKED_ONE_WAY = 0.3;
 /** And for those with none, which take two arrivals of mirrors each time. */
@@ -178,7 +181,7 @@ export function dealer(all) {
         const leaving = way > 0 ? beside : entry;
         if (moving) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
-          const [old, next] = way > 0 ? [from, sc] : [sc, from], free = r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
+          const [old, next] = way > 0 ? [from, sc] : [sc, from], deep = ENDLESS.includes(old.fam) - ENDLESS.includes(next.fam), free = deep && r(150 + draw) < DIVES ? deep < 0 : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
           // (its own mirrors have just come in, or are about to: not out again as well)
           const mine = way > 0 ? past(n - 2) : past(n + 1);
