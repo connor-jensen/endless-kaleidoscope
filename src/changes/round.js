@@ -45,6 +45,8 @@ const mirrored = ([a, b]) => [conj(a), conj(b)];
 /** How many times smaller the disc in a patch of the quilt is drawn, in the middle: four sides, and three. */
 const PRESSED = [1.8542305, 3.0599081];
 const HOME = [[1, 0], [0, 0]];
+/** How far out in a disc the middle of the screen may be while it turns into something flat, against the disc's edge. */
+const NEAR = 0.35;
 
 // ---------- what each layout is made of ----------
 const pieces = new WeakMap();
@@ -135,6 +137,7 @@ function held(sc, hold, seconds) {
   }
   if (sc.fam === F.QUILT) v.own = [at(-(v.flow - hold.flow) / 2), [0, 0]];
   v.pan = [v.pan[0] - hold.cell[0], v.pan[1] - hold.cell[1]];
+  if (hold.middle) { v.pan = plus(v.pan, times(hold.middle, -1)); v.own = [[1, 0], hold.middle]; }
   return v;
 }
 
@@ -156,6 +159,12 @@ function shapeAt(plan, s, a, b) {
   const cut = lerp(A.way.tip, B.way.tip, part(plan, 3, s)), r = 1 / (tip + cut);
   const both = [a, b].map((v, i) => after([A, B][i].piece.k, [A, B][i].to, v.own));
   const t = part(plan, 4, s), mix = (p, q) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+  // Turned and moved evenly. On a ball there is no telling how far round it lies, so there the numbers themselves go from the one to the other
+  const between = ([p, q], [u, v]) => {
+    if (plan.ball) return [mix(p, times(u, plan.sign)), mix(q, times(v, plan.sign))];
+    const on = times(mul(u, conj(p)), plan.sign), half = at(Math.atan2(p[1], p[0]) + t * Math.atan2(on[1], on[0]));
+    return [half, mul(half, mix(over(q, p), over(v, u)))];
+  };
   // both cannot be at work at once, or there would be patches within patches: the strip rolls up into a disc first, or unrolls last
   const both2 = (A.piece.band ?? 0) + (B.piece.band ?? 0) > 0 && (A.piece.quilt ?? 0) + (B.piece.quilt ?? 0) > 0, u = part(plan, 5, s);
   const share = (x, y) => (both2 ? x * (1 - ease(0, 0.5, s)) + y * ease(0.5, 1, s) : lerp(x ?? 0, y ?? 0, u));
@@ -163,7 +172,7 @@ function shapeAt(plan, s, a, b) {
     angle, c, third, k, way,
     c4: cut > 1e-7 ? 2 * r / (1 + k * r * r) : 0,
     pan: mix(a.pan, b.pan), zoom: lerp(a.zoom, b.zoom, t), turn: lerp(a.turn, b.turn + plan.round, t),
-    move: [mix(both[0][0], times(both[1][0], plan.sign)), mix(both[0][1], times(both[1][1], plan.sign))],
+    move: between(both[0], both[1]),
     band: share(A.piece.band ?? 0, B.piece.band ?? 0), quilt: share(A.piece.quilt ?? 0, B.piece.quilt ?? 0),
   };
 }
@@ -208,7 +217,7 @@ function folded(shape, p, word, making) {
       if (word.length === n) break;
     }
   }
-  return { z, grown: w * grown * (1 + k * (z[0] ** 2 + z[1] ** 2)) / Math.max(1e-3, Math.abs(edge)) };
+  return { z, grown: w * grown * (1 + k * (z[0] ** 2 + z[1] ** 2)) / Math.max(1e-3, Math.abs(edge)), whole: 1 + k * (z[0] ** 2 + z[1] ** 2) > 0 };
 }
 
 const LOOKS = [];
@@ -219,7 +228,7 @@ function pathOf(plan, a, b, steps) {
   const far = [];
   for (let i = 0; i < steps; i++) {
     const s = (i + 0.5) / steps, h = 1e-4, here = shapeAt(plan, s - h, a, b), next = shapeAt(plan, s + h, a, b);
-    const seen = LOOKS.map((p) => { const word = [], q = folded(here, p, word, true), r = folded(next, p, word, false); return Math.hypot(q.z[0] - r.z[0], q.z[1] - r.z[1]) / q.grown / (2 * h * steps); });
+    const seen = LOOKS.map((p) => { const word = [], q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0], q.z[1] - r.z[1]) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
     far.push(seen[Math.floor(LOOKS.length * 0.93)]);
   }
@@ -229,7 +238,9 @@ function pathOf(plan, a, b, steps) {
 // ---------- which tile becomes which ----------
 /** The tiles round the one that the screen's middle is in, as ways to bring each to the tile where the texture is: `map`, made after a look in the mirror if `flip`. walls: how many of the far side it takes. */
 function tilesNear(piece, view, many) {
-  const { k } = piece, sides = laid(piece).filter((_, i) => i % 2 === 0).map((way) => ({ ...way, across: after(k, back(way.in), mirrored(way.in)) })), middle = moved(k, view.own, view.pan);
+  const { k } = piece, sides = laid(piece).filter((_, i) => i % 2 === 0).map((way) => ({ ...way, across: after(k, back(way.in), mirrored(way.in)) }));
+  // (or, in a disc, the nearest that is not far out: from there all that shows would be a long way round)
+  const near = k < 0 ? Math.min(1, NEAR / Math.sqrt(-k) / Math.max(1e-9, size(view.pan))) : 1, middle = moved(k, view.own, times(view.pan, near));
   const seen = [], list = [], find = ({ map, flip }, z) => moved(k, map, flip ? conj(z) : z);
   const reflect = (t, i) => ({ map: evened(k, after(k, sides[i].across, mirrored(t.map))), flip: !t.flip, walls: t.walls + (i === 1 ? 1 : 0) });
   const add = (t) => {
@@ -254,6 +265,13 @@ function planFor(a, b, way) {
   if (known && known.a === a && known.b === b) return known;
   const { change, end } = spanOf(first), [ta, tb] = way > 0 ? [change, end] : [end, change], r = (salt) => rnd(first, 3000 + salt);
   const ends = [[a, ta], [b, tb]].map(([sc, t]) => { const hold = fixed(sc, t); return { hold, piece: hold.piece, view: held(sc, hold, t) }; });
+  // A flat floor has no middle of its own to bend round, so it takes the other's
+  for (const [i, sc] of [[0, a], [1, b]]) if (pieceOf(sc).k === 0) {
+    const { hold, view } = ends[i], there = ends[1 - i].view;
+    const { k } = ends[1 - i].piece, near = k < 0 ? Math.min(1, NEAR / Math.sqrt(-k) / Math.max(1e-9, size(there.pan))) : 1;      // (and not far out in a disc: it would be a long way round)
+    hold.middle = plus(view.pan, times(mul(there.pan, at(view.turn * -1 + there.turn)), -near));
+    ends[i].view = held(sc, hold, i ? tb : ta);
+  }
   const round = 2 * Math.PI * Math.round((ends[0].view.turn - ends[1].view.turn) / (2 * Math.PI));
   const windows = Array.from({ length: 6 }, (_, i) => (i === 4 ? [0, 1] : [0.1 * r(i), 1 - 0.1 * r(10 + i)]));
   // Any tile of the one may become any of the other, lying any way round. Take a pair that is nearly in place already
@@ -262,21 +280,20 @@ function planFor(a, b, way) {
     return { ...ends[e], way, tile, to: tile.flip ? mirrored(to) : to };
   })));
   const spots = [[0, 0], [1, 0], [-0.5, 0.8], [-0.5, -0.8]];
-  const place = ({ piece: { k }, view, to }) => { const m = after(k, to, view.own); return spots.map((p) => moved(k, m, plus(times(mul(p, at(-view.turn)), Math.exp(view.zoom)), view.pan))); };
+  const placed = layings.map((some) => some.map((lay) => { const { piece: { k }, view, to } = lay, m = after(k, to, view.own); return { lay, at: spots.map((p) => moved(k, m, plus(times(mul(p, at(-view.turn)), Math.exp(view.zoom)), view.pan))) }; }));
   const tries = [];
-  for (const la of layings[0]) {
-    const pa = place(la);
-    for (const lb of layings[1]) {
-      const pb = place(lb), shift = pa.reduce((sum, p, i) => sum + Math.hypot(p[0] - pb[i][0], p[1] - pb[i][1]), 0) / spots.length;
-      const swirl = [0, 1, 2].reduce((sum, i) => sum + Math.abs(la.way.angle[i] - lb.way.angle[i]) * [2.2, 1, 1][i], 0);
-      tries.push({ la, lb, cost: Math.min(shift, 6) + swirl });
-    }
+  for (const { lay: la, at: pa } of placed[0]) for (const { lay: lb, at: pb } of placed[1]) {
+    const shift = pa.reduce((sum, p, i) => sum + Math.hypot(p[0] - pb[i][0], p[1] - pb[i][1]), 0) / spots.length;
+    const swirl = [0, 1, 2].reduce((sum, i) => sum + Math.abs(la.way.angle[i] - lb.way.angle[i]) * [2.2, 1, 1][i], 0);
+    tries.push({ la, lb, cost: Math.min(shift, 6) + swirl });
   }
   tries.sort((x, y) => x.cost - y.cost);
-  const made = tries.slice(0, 14).map(({ la: A, lb: B }) => {
-    const plan = { a, b, A, B, round, windows, sign: 1 }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
+  const made = tries.slice(0, 12).map(({ la: A, lb: B }) => {
+    // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
+    const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
+    const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 3 ? [w[0] + late, w[1] - early] : w)), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0 }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
-    const path = pathOf(plan, ends[0].view, ends[1].view, 10);
+    const path = pathOf(plan, ends[0].view, ends[1].view, 14);
     plan.length = path.reduce((x, y) => x + y, 0) + 3 * Math.max(...path);
     return plan;
   }).sort((x, y) => x.length - y.length);
@@ -287,7 +304,7 @@ function planFor(a, b, way) {
   const soft = slow.map((_, i) => { let sum = 0, all = 0; for (let j = -4; j <= 4; j++) { const v = slow[Math.min(STEPS - 1, Math.max(0, i + j))], w = 5 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * slow[i]); });
   const sums = [0];
   for (const v of soft) sums.push(sums[sums.length - 1] + v);
-  plan.far = sums[STEPS];
+  plan.far = sums[STEPS]; plan.steps = far; plan.ends = ends; plan.made = made.map((m) => m.length);
   const course = Array.from({ length: 25 }, (_, j) => { const goal = j / 24 * plan.far; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / soft[i]) / STEPS); });
   plan.course = [-course[1], ...course, 2 - course[23]];
   plan.order = Math.floor(r(21) * 3);
@@ -316,9 +333,11 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
       L.anim = [lamp[0], lamp[1], L.anim[2], L.anim[3]];
       L.p0 = [Math.min(1, Math.max(0, k / X.piece.k)), ...L.p0.slice(1)];
     }
+    if (sc.fam === FAMILY.QUILT) L.anim = [1 - ease(0, 0.3, gone), 0, 0, 0];      // how thin the lines are along the mirrors where it has none
     if (sc.fam === FAMILY.SWELL) {                          // the balls sink into the cloth, and all but the one in the middle move away
-      const sunk = ease(0, 0.8, gone), far = (1.1 * corner + Math.hypot(...pan)) / 0.4714, wide = Math.exp(Math.log(Math.max(1, far / sc.L1)) * ease(0, 1, gone));
+      const sunk = ease(0, 0.8, gone), far = (1.1 * corner + Math.hypot(pan[0] + X.hold.middle[0], pan[1] + X.hold.middle[1])) / 0.4714, wide = Math.exp(Math.log(Math.max(1, far / sc.L1)) * ease(0, 1, gone));
       L.p0 = [sc.L1 * wide, L.p0[1], L.p0[2] * (1 - sunk), L.p0[3]];
+      L.cam = [...times(X.hold.middle, 1 - ease(0, 1, gone)), 0, 1];      // from the point that space bends round to the middle of the cell
       L.p1 = [X.hold.odd, L.p1[1] / wide, L.p1[2], L.p1[3]];
       const lamp = mul([L.anim[0], L.anim[1]], at((i ? vb : va).turn - turn));
       L.anim = [lamp[0], lamp[1], 1 - sunk, sc.L1 / sc.tiles];
@@ -352,3 +371,4 @@ export const CHANGES = [
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;
+export const planOf = planFor;

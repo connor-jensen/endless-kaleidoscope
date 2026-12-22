@@ -54,9 +54,11 @@ vec2 textured(vec2 z, bool turned, vec4 m, float unit, out float grown){
   return cmul(vec2(cos(m.x),sin(m.x)),cdiv(z+m.yz,low))/unit;
 }
 
-// The swelling cloth, with its walls and balls wherever they have got to: foldSwell in folds.glsl without the tiles. L is as there, but for p1.x, 1 if the middle cell is an
+// The swelling cloth, with its walls and balls wherever they have got to: foldSwell in folds.glsl without the tiles. L is as there, but for cam.xy, where the
+// middle cell is, p1.x, 1 if the middle cell is an
 // odd one, anim.z, how much of its shade is left, and anim.w, the size of a tile. Returns how much larger a small step becomes.
 float swollen(Layer L, inout vec2 y, out float shade){
+  y+=L.cam.xy;
   Layer room=L;
   room.p0.zw=vec2(0.0,1.0);
   Fold f=foldRoom(room,y);
@@ -83,20 +85,23 @@ float swollen(Layer L, inout vec2 y, out float shade){
     grown=1.0-k+3.0*k*t*t;
   }
   shade=mix(1.0,shade,L.anim.z);
-  y=d;
+  y=d-L.cam.xy;
   return grown;
 }
 
-// What layout L makes of the point z of the triangle: see round_
-Fold landed(Layer L, vec2 z, vec2 lamp, float edge, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float wall){
+// What layout L makes of the point z of the triangle: see round_. off: how far it is from each of the first three mirrors, and edge from the nearest of all.
+Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float wall){
   Fold f=plainFold();
   float grown, k=uMove[1].x, all=mod(met.x+met.y+met.z+(turned ? 1.0 : 0.0),2.0), far=floor(wall/4.0), which=wall-4.0*far;
   f.q=textured(z,turned,m,unit,grown);
   f.size=size*(1.0+k*dot(z,z))*grown;
-  f.edge=edge/(1.0+k*dot(z,z))*(1.0+m.w*unit*unit*dot(f.q,f.q))/unit;
+  float out0=(1.0+m.w*unit*unit*dot(f.q,f.q))/((1.0+k*dot(z,z))*unit);
+  f.edge=edge*out0;
   far=mod(far+(which<0.5 ? met.x : which<1.5 ? met.y : met.z),2.0);
   if(isDisc(L)) f.tint=0.82+0.18*all;
   if(isBand(L)) f.tint=0.82+0.18*mod(all+beyond,2.0);
+  // only the far side of the quilt's tiles has a line: along the others it is drawn thinner and thinner. anim.x: 1 where none is left of it
+  if(isQuilt(L)) f.edge=min(max(which<0.5 ? off.x : which<1.5 ? off.y : off.z,0.0)*out0, f.edge+0.03*L.anim.x/(1.0001-L.anim.x));
   if(isQuilt(L)) f.tint=(0.90+0.10*far)*mix(1.06,0.80,beyond);
   if(abs(L.family-5.0)<0.5){                       // which way its triangle faces, as the light sees it, goes through the same mirrors
     float none, bent=sqrt(max(k,0.0)/m.w);
@@ -151,7 +156,8 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
 
   // how far it is from each mirror
   d3/=1.0+sqrt(max(1.0-k*c*d3,0.0));
-  float edge=min(min(z.y,-dot(z,nrm)),d3);
+  vec3 off=vec3(z.y,-dot(z,nrm),d3);
+  float edge=min(min(off.x,off.y),off.z);
   if(c4>0.0) edge=min(edge, d4/(1.0+sqrt(max(1.0-k*c4*d4,0.0))));
   edge=max(edge,0.0);
 
@@ -162,8 +168,8 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float w=wave(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), uMove[1].w>0.0 ? away : 1.0-away, lead));
   w=w<0.001 ? 0.0 : w>0.999 ? 1.0 : w;
 
-  Fold fa=landed(A,z,lamp,edge,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[5].z);
-  Fold fb=landed(B,z,lamp,edge,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w);
+  Fold fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[5].z);
+  Fold fb=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w);
   if(w<1.0 && dwindles(A)) s.crowding=px*fa.size/roomOf(A);
   if(w>0.0 && dwindles(B)) s.crowding=max(s.crowding,px*fb.size/roomOf(B));
   mostLooks=isQuilt(A) && w<0.5 || isQuilt(B) && w>=0.5 ? 3.0 : 6.0;
