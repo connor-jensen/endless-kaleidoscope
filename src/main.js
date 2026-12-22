@@ -71,7 +71,7 @@ function explain(err) {
 // ---------- pause ----------
 // With reduced motion on, it holds still until asked to play.
 // Pausing and going on again take a moment, so that the picture never stops dead: see clock.js.
-const clock = createClock(matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('paused'));
+const clock = createClock(matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('paused'), params.has('lull') ? Math.min(1, Math.max(0.02, Number(params.get('lull')) || 0)) : undefined);
 
 function showPaused() {
   pauseButton.setAttribute('aria-pressed', String(clock.paused));
@@ -159,7 +159,7 @@ draw();
 requestAnimationFrame(frame);
 
 // ---------- for looking around ----------
-// ?journey=12.6 opens at a position and ?paused holds it still. The same is available from the console:
+// ?journey=12.6 opens at a position and ?paused holds it still. ?lull=0.04 is how slowly it runs while shaders are got ready, against 1: see clock.js. The same is available from the console:
 // kaleidoscope.seek(12.6) jumps, kaleidoscope.scene(13) shows what a scene is made of.
 // kaleidoscope.seconds is the clock itself, to read or to set, and kaleidoscope.frame() what is drawn now.
 window.kaleidoscope = {

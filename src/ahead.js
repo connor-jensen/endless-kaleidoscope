@@ -2,12 +2,11 @@
 //
 // A build of the shader is made in the background, but the graphics driver finishes it only when it first draws, and nothing on the page can move while it does: see
 // `warm` in renderer.js. So that is done while a scene rests, for all that is needed until the next scene that rests for long enough, and for that while the clock is
-// eased down until hardly anything moves. A picture that comes a quarter of a second late then looks like all the others.
+// eased down, until what moves in a quarter of a second is too little to be missed.
 
 import { buildsUntil } from './frame.js';
 
 const GAP = 3;                                              // pictures between one build and the next, so that they come through now and then
-const SLOW = 0.055;                                         // how slowly the clock has to run, against 1
 const SOON = 8, LAST = 3;                                   // seconds before a change: when to warm whatever is ready, and when to wait for the rest
 const PATIENCE = 4000;                                      // ms: how long a page just opened stays that slow for shaders that are not ready to be warmed yet
 
@@ -39,7 +38,7 @@ export function createAhead(renderer, clock) {
       const missing = left < LAST && renderer.cold(own).length > 0;
       clock.slowed = !calm || !busy && (hidden && due || missing || opening > 0 && cold.length > 0);
       free = calm ? free + 1 : 0;
-      if (!calm || !warmable.length || free <= GAP || busy || hidden && clock.rate > SLOW) return false;
+      if (!calm || !warmable.length || free <= GAP || busy || hidden && !clock.lulled) return false;
       renderer.warm(warmable[0]);
       return true;
     },
