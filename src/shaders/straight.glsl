@@ -379,6 +379,16 @@ Tile tileAt(vec2 r){
   vec2 share=vec2(length(v[one]),length(v[two]));
   share/=share+1.6*rest;
   vec2 line=vec2(dot(c,g[one])-off[one],dot(c,g[two])-off[two]), whole=floor(line+0.5), past=line-whole;
+  // So first of all, is it in the nearest one? Then there is no need to search
+  vec2 lines=whole+vec2(off[one],off[two]), left=r;
+  c=vec2(lines.x*g[two].y-lines.y*g[one].y, lines.y*g[one].x-lines.x*g[two].x)/D;
+  float number=uMove[2].y;
+  for(int m=0;m<5;m++){
+    float k=m==one ? whole.x : m==two ? whole.y : ceil(dot(c,g[m])-off[m]);
+    left-=k*v[m]; number+=k;
+  }
+  vec2 u=vec2(cross2(left,v[two]),cross2(v[one],left))/cross2(v[one],v[two]);
+  if(min(u.x,u.y)>=0.0 && max(u.x,u.y)<=1.0) return Tile(v[one],v[two],u,float(one),float(two),whole,number);
   past=sign(past)*(max(abs(past)-0.5*share,0.0)/(1.0-share)+0.01*abs(past));
   past=whole+vec2(off[one],off[two])+past;
   c=vec2(past.x*g[two].y-past.y*g[one].y, past.y*g[one].x-past.x*g[two].x)/D;
@@ -424,10 +434,10 @@ bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, int sty
   float edge=min(away.x,away.y), thin=abs(cross2(t.a,t.b))/max(length(t.a),length(t.b)), unit=uMove[2].z, side=unit*A.cam.w, thinnest=1e3;
   for(int m=0;m<5;m++) for(int k=0;k<m;k++) thinnest=min(thinnest,abs(cross2(edgeOf(m),edgeOf(k)))/max(length(edgeOf(m)),length(edgeOf(k))));
   s.w=uMove[0].z;
-  // (Four looks are enough for that here, but for what is a third of a pixel wide. And nobody can see ribbons a tenth of that wide)
+  // (Four looks are enough for that here. And nobody can see ribbons a tenth of that wide)
   float ribbon=1e3;
   for(int m=0;m<5;m++) ribbon=min(ribbon,length(edgeOf(m)));
-  s.crowding=smoothstep(0.05*px,0.3*px,ribbon)*max(min(0.5*px/thin,0.35), 0.23*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,thinnest)));
+  s.crowding=smoothstep(0.05*px,0.3*px,ribbon)*max(min(0.5*px/thin,0.23), 0.23*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,thinnest)));
   if(first && s.crowding>0.12) return false;
   vec2 pair=mod(uMove[5].zw,10.0);
   bool open=uMove[5].z>99.0 && (t.l==pair.x && t.k==pair.y || t.l==pair.y && t.k==pair.x);
