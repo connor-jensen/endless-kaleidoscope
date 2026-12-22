@@ -62,6 +62,12 @@ that are not joined directly are joined by a route through others.
   camera included, over the 72 to 125 seconds a change has. It never stands still either. Soft at both ends.
 - **Cameras.** Say what is needed with `wish`: carry the old one on where the shape goes on, hand over in full motion where it does not.
 
+### What has been learnt about how they look
+
+- Windows, tiles or shards that do not lie on a mirror of the pattern look like confetti. So does whatever first shows as a few small lone pieces.
+- A change is best when all of it moves as one body and symmetry holds throughout: `tilt`, `weave`, `unroll`, `open`, `bulge`, `holes`.
+- `fan` is close to a wipe. `pleat` on a tracery is the weakest there is. Both are for now and then.
+
 ## Checking
 
 `python3 checks/qa.py` runs everything with no browser. See its own help. A change is not done until it passes.

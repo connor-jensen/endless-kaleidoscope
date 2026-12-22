@@ -1124,12 +1124,15 @@ const float GOLDEN_TURN=2.39996323;
 // How far out a seed is. Far out every seed has the same room. In the middle each is smaller than the last by a fixed share, so there is no first one.
 // ease: how large a share, and so how wide the middle is. grown: exp(ease*age). A seed's age is its number, counted outwards, plus how young the youngest is.
 float seedOut(float grown, float ease){ return sqrt((grown>0.01 ? log(1.0+grown) : grown*(1.0-0.5*grown))/ease); }
+// The same, also so far out that no number could hold `grown`. There the 1 no longer counts.
+float seedOut(float grown, float ease, float age){ return ease*age>60.0 ? sqrt(age) : seedOut(grown,ease); }
 // Seeds whose numbers are a Fibonacci number apart are neighbours, and spirals of them are what one sees. x and y: the two such numbers that show
 // plainest here, one after the other. z and w: how much further round than its neighbour a seed is then.
 vec4 spirals(float out2, float ease){
   float m=floor(log(28.0992589*out2/(1.0-exp(-ease*out2)))/0.96242365), power=pow(1.61803399,m), turn=(mod(m,2.0)<0.5 ? 2.0 : -2.0)*PI/power;
   return vec4(floor(0.4472136*vec2(power,1.61803399*power)+0.5), turn, -0.61803399*turn);
 }
+float nearestSeed=0.0;                           // the number of the seed foldSunflower found last
 Fold foldSunflower(Layer L, vec2 y){
   float S=L.p0.x, young=L.p0.w, ease=fract(L.p1.y), by=floor(0.1*L.p1.y);
   vec2 w=rot(L.p1.x)*(y/S+L.p0.yz);
@@ -1146,7 +1149,7 @@ Fold foldSunflower(Layer L, vec2 y){
   Around near;
   vec2 v;
   for(int pass=0;pass<4;pass++){                  // the grid is bent a little, so a neighbour may turn out to be nearer still
-    float grown=exp(ease*(seed+young)), far=seedOut(grown,ease), a=GOLDEN_TURN*seed;
+    float grown=exp(ease*(seed+young)), far=seedOut(grown,ease,seed+young), a=GOLDEN_TURN*seed;
     vec2 ray=vec2(cos(a),sin(a));
     v=w-far*ray;
     F=spirals(far*far,ease);
@@ -1154,7 +1157,7 @@ Fold foldSunflower(Layer L, vec2 y){
     float nearer=dot(v,v)-1e-7, better=seed;
     for(int c=0;c<4;c++){
       float g=exp(ease*apart.x), co=cos(apart.y), si=sin(apart.y);
-      vec2 d=seedOut(grown*g,ease)*cmul(ray,vec2(co,si))-far*ray, e=seedOut(grown/g,ease)*cmul(ray,vec2(co,-si))-far*ray, h=v-d;
+      vec2 d=seedOut(grown*g,ease,seed+young+apart.x)*cmul(ray,vec2(co,si))-far*ray, e=seedOut(grown/g,ease,seed+young-apart.x)*cmul(ray,vec2(co,-si))-far*ray, h=v-d;
       near.to[2*c]=d; near.to[2*c+1]=e;
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed+apart.x; }
       h=v-e;
@@ -1164,6 +1167,7 @@ Fold foldSunflower(Layer L, vec2 y){
     if(better==seed) break;
     seed=better;
   }
+  nearestSeed=seed;
   Fold f=plainFold();
   float size=sqrt(1.0-exp(-ease*out2));           // how large seeds are here: all alike, but for the small ones in the middle
   f.edge=foldCell(v,near)/size;
