@@ -127,9 +127,9 @@ function planOf(a, b, corner) {
   // a room whose repeats nearly fit a turn as they are, and a floor that need not turn far.
   const seen = eyes.floor(vb, { far: plan.meet, way: 0, meet: plan.meet, roll: plan.roll }), choices = [];
   for (const mirrors of mirrorsOf(a)) for (const gaps of [1, 2, 3]) for (const quarter of [0, 1, 2, 3]) for (const { unit, from, again } of eyes.cuts[quarter % 2]) {
-    const wide = gaps * mirrors.gap, [across, along] = (eyes.period.length ? mul(eyes.period[0], polar(1 / unit, -quarter * QUARTER)) : [0, 0]).map((x) => Math.round(Math.abs(x)));
-    if (across % 2 && gaps !== 2) continue;                 // then a ribbon meets its own mirror image, and has to be one
-    const turns = eyes.size === 1.11 ? common(across, along) : along, repeats = Math.max(1, Math.round(turns * wide / mirrors.again)), fit = turns ? turns * wide / mirrors.again / repeats : 1;
+    const wide = gaps * mirrors.gap, [across, along] = (eyes.period.length ? mul(eyes.period[0], polar(1 / unit, -quarter * QUARTER)) : [0, 0]).map((x) => (Math.abs(x) < 1e-6 ? 0 : Math.abs(x)));
+    if (Math.round(across) % 2 && gaps !== 2) continue;                 // then a ribbon meets its own mirror image, and has to be one
+    const turns = eyes.size === 1.11 ? common(Math.round(across), Math.round(along)) : along, repeats = Math.max(1, Math.round(turns * wide / mirrors.again)), fit = turns ? repeats * mirrors.again / (turns * wide) : 1;
     const lean = -va.turn - mirrors.angle + quarter * QUARTER, way = eyes.turnTo(vb, lean), size = seen.tight[0] - Math.log(unit) - Math.log(Math.min(seen.long, plan.meet));
     choices.push({ mirrors, wide, quarter, unit, from, again, fit, way, off: Math.abs(va.zoom - Math.log(wide) - size) + 3 * Math.abs(Math.log(fit)) + (eyes.size ? 0.7 * Math.abs(way) : 0) });
   }
