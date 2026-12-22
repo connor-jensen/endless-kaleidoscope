@@ -1,14 +1,7 @@
 // How the piece behaves. Everything a visitor could feel as pacing lives here.
 
-/** Left alone, one scene takes about this many seconds to become the next. Each has a length of its own, though: see timeline.js. */
+/** Left alone, one scene takes about this many seconds to become the next. Each has a length of its own, though: see changes/order.js. */
 export const SCENE_SECONDS = 105;
-
-/** How far the start of a scene may move from its even place, as a share of the above. Scenes are then between 1 - UNEVEN and 1 + UNEVEN times as long. */
-export const UNEVEN = 0.28;
-
-/** How long a change takes, from and to. No shorter, or mirrors would have to hurry. Whatever is left of a scene is rest, and at least LEAST_REST. */
-export const CHANGE_SECONDS = [73, 125];
-export const LEAST_REST = 4;
 
 /** Scrolling this many screens also moves one scene on (or back). */
 export const SCREENS_PER_SCENE = 3;

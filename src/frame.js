@@ -4,9 +4,9 @@ import { WIDEST, MORPH_START, MORPH_BAND } from './config.js';
 import { ease, glide, shrink } from './math.js';
 import { spline } from './paths.js';
 import { placeOf, journeyAt, textureTime } from './timeline.js';
-import { scene, opensOut, FAMILY } from './scenes.js';
+import { scene, FAMILY } from './scenes.js';
 import { cameraAt, panOf } from './camera.js';
-import { transformOf } from './changes/index.js';
+import { transformOf, opensOut } from './changes/index.js';
 import { nearHome, walkOf } from './disc.js';
 import { GOLDEN_TURN } from './seeds.js';
 import { rnd } from './random.js';
@@ -344,7 +344,7 @@ function transformed({ change, way }, n, arrival, seconds, corner) {
 /** What the change out of scene n is: its name, and which way it runs. For the checks. */
 export function changeOf(n) {
   const found = transformOf(n);
-  return found ? { kind: found.change.kind, way: found.way } : { kind: `mirrors of ${scene(opensOut(n) ? n : n + 1).fam}`, way: opensOut(n) ? -1 : 1 };
+  return found ? { kind: found.change.kind, way: found.way } : { kind: 'mirrors', way: opensOut(n) ? -1 : 1 };
 }
 
 /** What a frame shows: one scene at rest, two with only the mirrors on the move, or two with their textures morphing. */

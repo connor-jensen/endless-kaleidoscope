@@ -5,8 +5,8 @@
 //
 //   kind           its name, for ?change=, and for telling two alike changes in a row
 //   stages         [first, last]: the numbers of the shader builds it uses, from its group's ten
-//   fits(a, b)     whether scene a, as it is, can become scene b, as it is. Backwards is tried by itself: see `way`
-//   gives(seed)    for ?change=: settings [for a, for b] that make them fit, where they do not by themselves. scene() in scenes.js reads them with `given`
+//   fits(a, b)     whether scene a, as it is, can become scene b, as it is. Backwards is tried by itself: see `way`. It is asked while scenes are still being chosen, so
+//                  it may only go by the shapes of the two (shapeOf in scenes.js) and by how long the change is (spanOf), not by cameras, colours or other scenes
 //   wish(a, b, way)        what it needs of the cameras: { from, to }, as in camera.js
 //   frame(moment)          this moment of it: { stage, move, morph?, layers? }. move: up to 32 numbers, for the shader's uMove. layers: if they are not the two as handed over.
 //                          moment: { a, b, way, share, seconds, corner, layers }. share runs from 0 (all a) to 1 (all b), evenly in time. layers: a's and b's, as at rest
@@ -14,30 +14,28 @@
 // a is always the scene it is written from, and the shader's layer A; b the one it is written to, and layer B. With way -1 it is played backwards: b is on screen
 // first, and share runs from 1 to 0.
 
-import { scene, pinnedChange, give } from '../scenes.js';
+// Which of them comes when is chosen in order.js, which also says how much each is liked.
+
+import { scene } from '../scenes.js';
+import { chooseBy, changeAfter } from '../series.js';
 import { wish } from '../camera.js';
+import { dealer } from './order.js';
 import { CHANGES as straight } from './straight.js';
 import { CHANGES as round } from './round.js';
 import { CHANGES as eyes } from './eyes.js';
 import { CHANGES as circles } from './circles.js';
 
 export const ALL = [...straight, ...round, ...eyes, ...circles];
+chooseBy(dealer(ALL));
 
-/** The transformation out of scene n, { change, way }, or null if the next scene's mirrors arrive as they always did. For now only those asked for by ?change=. */
+/** The transformation out of scene n, { change, way }, or null if mirrors arrive or open out as they always did. */
 export function transformOf(n) {
-  const change = ALL.find((c) => c.kind === pinnedChange());
-  if (!change) return null;
-  if (change.fits(scene(n), scene(n + 1))) return { change, way: 1 };
-  if (change.fits(scene(n + 1), scene(n))) return { change, way: -1 };
-  return null;
+  const { change, way } = changeAfter(n);
+  return change ? { change, way } : null;
 }
 
-// With ?change= and ?pair=a,b the scenes 1 and 2, 3 and 4, and so on are given settings that fit, so look at the changes out of odd-numbered scenes. (Those out of
-// even ones may not fit, and are then as before.)
-give((n) => {
-  const gives = ALL.find((c) => c.kind === pinnedChange())?.gives;
-  return gives ? gives(Math.floor((n + 1) / 2))[Math.abs(n % 2) === 1 ? 0 : 1] : {};
-});
+/** For the other changes, which way they go. False: the next scene's mirrors close in over this one. True: this scene's open out and uncover the next, which is the same change run backwards. */
+export const opensOut = (n) => changeAfter(n).opens;
 
 wish((n) => {
   const found = transformOf(n);
