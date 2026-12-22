@@ -6,6 +6,8 @@
 //
 // The rules:
 //   - no kind of change twice within three changes, and so never one and then its reverse; nor back to the layout just left
+//   - but a layout that no transformation joins to any other can only have mirrors arrive on both sides of it. Then those of two different scenes travel, in different ways,
+//     and never its own in and out again
 //   - of what is left, what was seen lately is less likely, layouts as well as kinds, and two of one group (they move alike) seldom follow one another
 //   - a scene lies between two changes. So its settings are drawn until they fit the first, and are only kept if there is a way on from there
 
@@ -20,6 +22,7 @@ export const MIRRORS = 'mirrors';
 const USUAL = 1;
 const ODDS = {
   tilt: 2, weave: 2, unroll: 2, open: 2, bulge: 2, holes: 2, sink: 2, flatten: 2, curl: 2,
+  bloom: 0,                                                 // never, but for ?change=bloom: it looks like a cut-out laid on top of the room
   fan: 0.25, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
   [MIRRORS]: 1,
 };
@@ -30,6 +33,8 @@ const LONGEST = 150;
 const LIKED = { [FAMILY.ROOM]: 0.3 };
 /** The same for those with only one kind of transformation: see kindsOf below. */
 const LIKED_ONE_WAY = 0.3;
+/** And for those with none, which take two arrivals of mirrors each time. */
+const LIKED_NO_WAY = 0.1;
 /** How many scenes a layout stays away for, at least, unless there is no other way on. The room is needed too often for that. */
 const RESTS = 7, RESTS_OF = { [FAMILY.ROOM]: 3 };
 /** How often a scene does not rest at all, or only for a moment, so that two changes run on into one long one; and how long others rest at most, in seconds. */
@@ -73,8 +78,6 @@ function reachOf(all, fam) {
 const LOOK_BACK = 120;
 /** How many steps back something was last seen in a list, or LOOK_BACK. */
 const ago = (list, x) => { const i = list.indexOf(x); return i < 0 ? LOOK_BACK : i + 1; };
-/** How many kinds of transformation a layout has. Those with only one need the mirrors to arrive on the other side of them, so each such change does best to serve two of them. */
-const kindsOf = (all, fam) => new Set(reachOf(all, fam).map(({ change }) => change)).size;
 const groupOf = (change) => Math.floor(change.stages[0] / 10);
 
 /** Takes one of a list by weight, r from 0 to 1. */
@@ -88,11 +91,20 @@ const mirrors = { kind: MIRRORS };
 
 /** @param {object[]} all the transformations there are. Returns what series.js wants: see chooseBy there. */
 export function dealer(all) {
+  /** The transformations between a layout and any other that may be chosen. */
+  const waysOf = (fam) => reachOf(all, fam).filter(({ change: { kind } }) => ODDS[kind] !== 0 || kind === pins().change);
+  /** How many kinds of them it has. One with a single kind needs mirrors to arrive on the other side of it, so each such change does best to serve two of those. */
+  const kindsOf = (fam) => new Set(waysOf(fam).map(({ change }) => change)).size;
+  const likedOf = (fam) => {
+    if (LIKED[fam] !== undefined) return LIKED[fam];
+    const count = kindsOf(fam);
+    return count > 1 ? 1 : count === 0 ? LIKED_NO_WAY : LIKED_ONE_WAY * Math.min(1, ODDS[waysOf(fam)[0].change.kind] ?? USUAL) ** 0.5;      // (less if that one is not much liked)
+  };
   /** Whether scene sc has a transformation to go on by, to some layout, and not of these kinds. to: the number of the scene it would go to. */
   function leads(sc, to, kinds, layouts, only) {
-    if (!only && !kinds.includes(MIRRORS)) return true;
+    if (!only && (!kinds.includes(MIRRORS) || kindsOf(sc.fam) === 0)) return true;
     const way = to > sc.n ? 1 : -1;
-    return given(Math.min(sc.n, to), () => reachOf(all, sc.fam).some(({ change, side, fam }) => (only ? change === only.change && (only.fam ?? fam) === fam : !kinds.includes(change.kind) && !layouts.includes(fam))
+    return given(Math.min(sc.n, to), () => waysOf(sc.fam).some(({ change, side, fam }) => (only ? change === only.change && (only.fam ?? fam) === fam : !kinds.includes(change.kind) && !layouts.includes(fam))
       && Array.from({ length: DRAWS }, (_, i) => shapeOf(to, fam, RECIPE.VOID, i)).some((other) => (side > 0 ? change.fits(sc, other) : change.fits(other, sc)))));
   }
 
@@ -110,24 +122,25 @@ export function dealer(all) {
     }
     // Before scene 0 the series runs the other way, and there what came "before" is what comes after
     if (way < 0) entryAt(n + LOOK_BACK);
+    const past = (i) => (way < 0 || i >= 0 ? known(i) : undefined);
     const beside = known(n - way), from = scene(n - way), at = Math.min(n, n - way), layouts = [], kinds = [], travels = [];
     for (let i = 1; i <= LOOK_BACK && (way < 0 || n - i >= 0); i++) {
       layouts.push(known(n - i * way).fam);
-      const past = i > 1 || way < 0 ? known(way > 0 ? n - i : n + i) : null;
-      if (past) { kinds.push(past.change?.kind ?? MIRRORS); if (!past.change) travels.push(past.travel); }
+      const gone = i > 1 || way < 0 ? known(way > 0 ? n - i : n + i) : null;
+      if (gone) { kinds.push(gone.change?.kind ?? MIRRORS); if (!gone.change) travels.push(gone.travel); }
     }
-    const lastKinds = kinds.slice(0, 2), last = way > 0 ? known(n - 2)?.change : known(n + 1)?.change;
+    const stranded = kindsOf(from.fam) === 0, lastKinds = kinds.slice(0, 2), banned = stranded ? [] : lastKinds, last = way > 0 ? known(n - 2)?.change : known(n + 1)?.change;
     // with ?change= every second change is that one, if there is any way
     const must = asked && isPinned(at) ? (wanted ? [wanted.kind] : [MIRRORS]) : pair ? [MIRRORS] : null, ahead = wanted && way > 0 && isPinned(n) ? { change: wanted, fam: pair?.[1] } : null;
 
     // A layout should not always come by the same change, nor always go by the same one
-    const lastly = ago(layouts, from.fam), wentBy = kinds[lastly - 1], cameBy = (fam) => kinds[ago(layouts, fam)];
-    const weightOf = (fam, kind) => (LIKED[fam] ?? (kindsOf(all, fam) < 2 ? LIKED_ONE_WAY : 1)) * ago(layouts, fam) ** 2 * (cameBy(fam) === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(all, fam) > 1 ? 0.2 : 1);
+    const wentBy = kinds[layouts.indexOf(from.fam, 1) - 1], cameBy = (fam) => kinds[ago(layouts, fam) - 1];
+    const weightOf = (fam, kind) => likedOf(fam) * ago(layouts, fam) ** 2 * (cameBy(fam) === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? 0.2 : 1);
     const weightOfKind = ({ kind, stages }) => (ODDS[kind] ?? USUAL) * Math.min(1, ago(kinds, kind) / 10) * (stages && last && Math.floor(stages[0] / 10) === groupOf(last) ? 0.35 : 1)
-      * (wentBy === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(all, from.fam) > 1 ? 0.04 : 1);
+      * (wentBy === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? 0.04 : 1);
 
     /** Tries to have scene n be of a layout, reached by one kind of change. */
-    function settle({ change, side, fam }, strict) {
+    function settle({ change, side, fam }, strict, anyhow = false) {
       const { rest: rested } = beside, texture = textureFor(n, fam, beside.texture), rest = restOf(fam), [least, most] = NEEDS[change.kind] ?? SECONDS;
       const moving = change === mirrors;
       for (let draw = 0; draw < DRAWS; draw++) {
@@ -138,7 +151,10 @@ export function dealer(all) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
           const [old, next] = way > 0 ? [from, sc] : [sc, from], free = r(120 + draw) < 0.5, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
-          if (strict && travels.slice(0, 2).includes(entry.found.travel)) continue;
+          // (its own mirrors have just come in, or are about to: not out again as well)
+          const mine = way > 0 ? past(n - 2) : past(n + 1);
+          if (!anyhow && mine && !mine.change && (way > 0 ? !mine.opens && opens : mine.opens && !opens)) continue;
+          if (!anyhow && travels.slice(0, 2).includes(entry.found.travel)) continue;
         } else {
           put(n, entry);
           leaving.long = long;
@@ -156,11 +172,11 @@ export function dealer(all) {
       return false;
     }
 
-    const everywhere = [...reachOf(all, from.fam), ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
+    const everywhere = [...waysOf(from.fam), ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
     let tries = 0;
     for (const { rests, strict } of [{ rests: 1, strict: true }, { rests: 0.5, strict: true }, { rests: 0, strict: true }, { rests: 0, strict: false }]) {
       const away = (fam) => pinned !== undefined || ago(layouts, fam) > Math.max(2, Math.round(rests * (RESTS_OF[fam] ?? RESTS)));
-      let open = everywhere.filter(({ change, fam }) => (must ? must.includes(change.kind) : !lastKinds.includes(change.kind)) && away(fam));
+      let open = everywhere.filter(({ change, fam }) => (must ? must.includes(change.kind) : !banned.includes(change.kind)) && away(fam));
       while (open.length) {
         const by = [...new Set(open.map((o) => o.change))], best = (change) => Math.max(...open.filter((o) => o.change === change).map((o) => weightOf(o.fam, o.change.kind)));
         const change = weighted(by, (c) => weightOfKind(c) * Math.sqrt(best(c)), r(200 + tries)), choice = weighted(open.filter((o) => o.change === change), (o) => weightOf(o.fam, o.change.kind), r(300 + tries));
@@ -171,7 +187,7 @@ export function dealer(all) {
     }
     // Nothing fits by the rules: the mirrors arrive, which they can between any two layouts that do not clash
     const any = everywhere.filter((o) => o.change === mirrors);
-    settle(weighted(any, (o) => weightOf(o.fam, o.change.kind), r(400)), false);
+    settle(weighted(any, (o) => weightOf(o.fam, o.change.kind), r(400)), false, true);
     known(at).forced = !pair && !must;
   };
 }

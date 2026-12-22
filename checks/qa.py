@@ -23,7 +23,8 @@ THE FAULTS
   stretched the same for what is stretched by more than --limit stretch
   pop       the picture itself changed all at once in colour, line or shade, though nothing moved
   broken    the shader gives no number, or the source stops with an error
-  alike     a layout whose appearances all move alike, changes that all take as long, or two changes in a row of one kind
+  alike     a layout whose appearances all move alike, changes that all take as long, or two changes in a row of one kind. And for a source that chooses
+            among its transformations (src/changes/order.js): a kind that comes again after only one other, or a layout that always leaves by the same one
   hands     the page's own clock breaks when it is scrolled or paused: its pace changes all at once, or what changes its pace does
   memory    the same second does not give the same frame, whatever was asked for before (only for a source with frameAt)
 
@@ -392,8 +393,9 @@ def unbroken(root, where, basic, start):
 
 # ---------- sameness ----------
 
-def alike(told, names):
-    """Whether what should surprise is always the same: see `survey` in play.js for what is compared."""
+def alike(told, names, whole_series=False):
+    """Whether what should surprise is always the same: see `survey` in play.js for what is compared. whole_series: the source tells what each change is, and is to keep to the
+    rules for them in src/changes/order.js."""
     faults, scenes, table, sames = [], told['scenes'], [], {}
 
     def apart(a, b):
@@ -442,6 +444,23 @@ def alike(told, names):
             (repeats if way == way2 else backs).append((n, kind))
         elif n in layouts and n + 2 in layouts and layouts[n] == layouts[n + 2]:
             backs.append((n, f'{names[layouts[n]]} and back'))
+    if whole_series:
+        kind_of = {n: kind for n, (kind, _) in changes.items()}
+        near = [(n, kind) for n, kind in kind_of.items() if kind_of.get(n + 2) == kind and n + 1 in kind_of]
+        if near:
+            faults.append(('alike', f'a change comes again after only one other, {len(near)} times in {len(changes)}: ' + ', '.join(f'?journey={n + 0.5} ({kind})' for n, kind in near[:5])))
+        ways = {}                                        # layout -> the kinds it leaves by, and all it is ever seen to come or go by
+        for n, kind in kind_of.items():
+            for end, k in ((n, 0), (n + 1, 1)):
+                if end in layouts:
+                    ways.setdefault(layouts[end], ([], set()))[1].add(kind)
+                    if k == 0:
+                        ways[layouts[end]][0].append(kind)
+        for layout, (left, all_kinds) in ways.items():
+            if len(left) >= 8 and len(all_kinds) > 1 and len(set(left)) == 1:
+                faults.append(('alike', f'{names[layout]} leaves by {left[0]} all {len(left)} times, though it has {len(all_kinds)} kinds of change'))
+        share = {kind: list(kind_of.values()).count(kind) / len(kind_of) for kind in set(kind_of.values())}
+        told['shares'] = ', '.join(f'{kind} {much * 100:.0f}%' for kind, much in sorted(share.items(), key=lambda x: -x[1]))
     for found, words in ((repeats, 'a change is followed by one of the same kind'), (backs, 'a change is followed by the same one in reverse')):
         if found:
             faults.append(('alike', f'{words}, {len(found)} times in {len(changes)}: ' + ', '.join(f'?journey={n + 0.5} ({kind})' for n, kind in found[:5])))
@@ -650,8 +669,10 @@ def check(options, limits, seed, root, where, began):
             general.append(('memory', f'{unlike} pictures the page drew are not what frameAt gives for its clock'))
     table = []
     if surveyed:
-        found, table = alike(surveyed, told['names'])
+        found, table = alike(surveyed, told['names'], (root / 'src/changes/order.js').exists())
         general += found
+        if 'shares' in surveyed:
+            notes.append(f'{len(surveyed["changes"])} changes in a row: {surveyed["shares"]}')
 
     # ---------- the report ----------
     faults = [(run, fault) for run in runs for fault in run.faults]
