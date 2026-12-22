@@ -313,35 +313,50 @@ function takenApart(m) {
   return { turn, lean, long: Math.log(mid + far), short: Math.log(mid - far) };
 }
 const unwinds = new WeakMap();
+/** How the middle goes off and the grid comes to its seats, `u` of the way from the flower to the room. The matrix is from the grid to the layout, and `at` is where the grid's own middle is. */
+function carriedOff({ r, whole, first }, size, middle, u) {
+  // a turn, and a stretch that is the same each way for the flower
+  const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), grown = glide((u - 0.25) / 0.75), long = Math.exp(lerp(Math.log(size), whole.long, grown)), short = Math.exp(lerp(Math.log(size), whole.short, grown));
+  const map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), out = turned([r * size, 0], whole.turn);
+  return { bend, long, short, map, at: first.map((v, i) => lerp(out[i] - size * middle[i], v, away)) };
+}
+/** Whether the flower's middle stays out of sight for as long as the bend is not whole: until then there is a cut behind it, and seeds come up in it all at once. way: 1 if the room goes, -1 if it comes. */
+function unseen(plan, b, way, comes, { change, end }) {
+  for (let u = 0.41; u < 0.8; u += 0.03) {
+    const { bend, long, short, map, at } = carriedOff(plan, b.R1, b.home.middle.map((v) => 0.35 * v), u), c = cameraAt(comes, lerp(change, end, way > 0 ? 1 - u : u)), from = middleOf(c), w = Math.exp(c.zoom);
+    const [x, y] = turned(by2(map, [-plan.r / bend, 0]).map((v, i) => (v + at[i] - from[i]) / w), c.turn);
+    if (Math.hypot(Math.max(Math.abs(x) - 1.85, 0), Math.max(Math.abs(y) - 1, 0)) < 2 * Math.sqrt(long * short) / w) return false;
+  }
+  return true;
+}
 /** What stays the same all through the change between room a and sunflower b. */
 function unwindOf(a, b) {
   const kept = unwinds.get(b)?.get(a);
   if (kept) return kept;
-  const n = Math.min(a.n, b.n), { change, end } = spanOf(n);
-  // the grid, at the nearest distance from the middle that is far enough off the screen: which seeds are next to each other goes by Fibonacci's numbers
-  let r = 0, grid;
-  for (let i = 3, f = 3, g = 5; r * b.R1 < 2.15; i++) {
-    const s = wrapped(GOLDEN * f), t = wrapped(GOLDEN * g);
-    r = (-f * g / (4 * s * t)) ** 0.25 * (a.four ? 1 : 1.12784);                    // where a grid is least like squares it is nearest to triangles, and that is halfway between
-    grid = [f / (2 * r), g / (2 * r), r * s, r * t];                               // its two steps, one in each column
-    [f, g] = [g, f + g];
-  }
-  if (grid[0] * grid[3] - grid[1] * grid[2] < 0) grid = [grid[1], grid[0], grid[3], grid[2]];
-  if (!a.four && grid[0] * grid[1] + grid[2] * grid[3] < 0) grid = [grid[0] + grid[1], grid[1], grid[2] + grid[3], grid[3]];        // the two steps at sixty degrees, not a hundred and twenty
+  const n = Math.min(a.n, b.n), span = spanOf(n), { change, end } = span;
   // The seats of the seeds in the room: the middles of its cells, two of them for one seed where they are narrow, or the corners of its triangles. A seed's sides have to come
   // down on mirrors, so without mirrors across the triangles only every third corner will do.
   const pair = a.four && a.narrow < 0.7 ? 2 : 1, side = 1.6329932 * a.L1, seats = a.four ? [a.L1, 0, 0, a.L1 * a.narrow * pair] : a.across ? [side * 0.8660254, 0, side / 2, side] : [side * 1.7320508, side * 0.8660254, 0, side * 1.5], first = a.four ? [0, a.L1 * a.narrow * (pair - 1) / 2] : [side * 0.5773503, 0];
-  const ways = a.four ? 4 : 6, way = Math.floor(rnd(n, 94) * ways);
-  const steps = times2(seats, a.four ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]][way] : [[1, 0, 0, 1], [0, -1, 1, 1], [-1, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, -1], [1, 1, -1, 0]][way]);
-  const whole = takenApart(times2(steps, back2(grid)));
+  const turns = a.four ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]] : [[1, 0, 0, 1], [0, -1, 1, 1], [-1, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, -1], [1, 1, -1, 0]];
+  // The grid lies at the nearest distance from the middle that keeps this out of sight, as a longer way would be a faster one, and goes any way round that will do: which seeds are
+  // next to each other goes by Fibonacci's numbers
+  let plan;
+  for (let f = 5, g = 8; ; [f, g] = [g, f + g]) {
+    const s = wrapped(GOLDEN * f), t = wrapped(GOLDEN * g), r = (-f * g / (4 * s * t)) ** 0.25 * (a.four ? 1 : 1.12784);      // where a grid is least like squares it is nearest to triangles, and that is halfway between
+    let grid = [f / (2 * r), g / (2 * r), r * s, r * t];                           // its two steps, one in each column
+    if (grid[0] * grid[3] - grid[1] * grid[2] < 0) grid = [grid[1], grid[0], grid[3], grid[2]];
+    if (!a.four && grid[0] * grid[1] + grid[2] * grid[3] < 0) grid = [grid[0] + grid[1], grid[1], grid[2] + grid[3], grid[3]];        // the two steps at sixty degrees, not a hundred and twenty
+    const ways = turns.map((turn) => { const steps = times2(seats, turn); return { r, grid: back2(grid), steps, first, whole: takenApart(times2(steps, back2(grid))) }; });
+    const good = ways.filter((way) => unseen(way, b, a.n < b.n ? 1 : -1, Math.max(a.n, b.n), span));
+    if (good.length || r * b.R1 > 6) { const list = good.length ? good : ways; plan = list[Math.floor(rnd(n, 94) * list.length)]; break; }
+  }
   // which seed goes to the seat in the middle of the screen: the one that is nearest to it anyway
-  const flow = cameraAt(b.n, (change + end) / 2).flow;
-  let seed = 0, least = Infinity;
+  const flow = cameraAt(b.n, (change + end) / 2).flow, { r, whole } = plan;
+  let least = Infinity;
   for (let k = Math.floor(r * r - flow) - 60; k < r * r - flow + 60; k++) {
     const far = Math.hypot((k + flow - r * r) / (2 * r), r * wrapped(GOLDEN * k - whole.turn));
-    if (far < least) { least = far; seed = k; }
+    if (far < least) { least = far; plan.seed = k; }
   }
-  const plan = { r, grid: back2(grid), steps, first, whole, seed };
   if (!unwinds.has(b)) unwinds.set(b, new WeakMap());
   unwinds.get(b).set(a, plan);
   return plan;
@@ -352,11 +367,8 @@ const UNWIND = {
   fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.SUNFLOWER,
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
   frame({ a, b, way, share, seconds, layers }) {
-    const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), { r, grid, steps, first, whole, seed } = unwindOf(a, b), u = 1 - share, n = Math.min(a.n, b.n);
-    const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
-    // from the grid to the screen: a turn, and a stretch that is the same each way for the flower
-    const long = Math.exp(lerp(size, whole.long, grown)), short = Math.exp(lerp(size, whole.short, grown)), map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), from = back2(map);
-    const out = turned([r * B.p0[0], 0], whole.turn), at = first.map((v, i) => lerp(out[i] - B.p0[0] * B.p0[1 + i], v, away)), scale = Math.sqrt(long * short);
+    const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), plan = unwindOf(a, b), { r, grid, steps, first, whole, seed } = plan, u = 1 - share, n = Math.min(a.n, b.n);
+    const { bend, long, short, map, at } = carriedOff(plan, B.p0[0], [B.p0[1], B.p0[2]], u), from = back2(map), scale = Math.sqrt(long * short), seated = ease(0.3, 0.85, u);
     // where the middle seed is, by number and angle. It glides to its seat, but does not turn there before what lies behind the flower's middle is off the screen: that is cut open
     const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - ease(0.52, 0.95, u));
     const late = 0.12 * rnd(n, 95), open = [ease(0.36, 0.88 + late, u), ease(0.46 - late, 1, u)];

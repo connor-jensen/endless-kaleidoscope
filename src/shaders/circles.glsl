@@ -278,7 +278,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float turn=0.0, out3=0.0;
   for(int pass=0;pass<4;pass++){
     out3=outTo(seed+age0,soon,inmost); turn=goldenTurn(seed)+angle0;
-    if(abs(turn)>PI) turn-=sign(turn)*2.0*PI;
+    turn+=2.0*PI*floor((angle-turn)/(2.0*PI)+0.5);  // once less bent there is room for more than one turn, and there the same grid goes on without a seam
     vec2 here=bentTo(out3,turn,far,bend);
     v=by2(uMove[3],g-here);
     // Which four numbers the neighbours have goes by how far out a seed is, and where they change over both sets have to hold every neighbour, or a side of the cell comes up all at
