@@ -270,8 +270,8 @@ function standing(plan, u) {
     const mid = mirrors.find((m) => m.second && m.between[0] === p);
     return !mid || !meets(now.get(p), now.get(mid)) || !meets(now.get(mid), place(q, p));
   });
-  // The wall round everything, given as 1 over its radius. It comes from infinitely far away
-  const first = now.get(mirrors[0]), wall = plan.wall ? ease(0.3, 1, u) * plan.ends / (first.near + 2 / first.bend) : 0;
+  // The wall round everything, given as 1 over its radius. It comes from infinitely far away. The bubbles' is always just outside the mirrors, which start as large as that themselves
+  const first = now.get(mirrors[0]), wall = plan.wall ? (b.fam === FAMILY.BUBBLES ? 1 : ease(0.3, 1, u)) * plan.ends / (first.near + 2 / first.bend) : 0;
   return { wall, mirrors: mirrors.map((m) => now.get(m)), now, open, reach };
 }
 const BULGE = {

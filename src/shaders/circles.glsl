@@ -200,7 +200,8 @@ bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   Fold f=plainFold();
   bool fresh=outer || r<far;                       // the new layout, or the old
   if(fresh){                                       // It grows with the disc it fills, but for what lies behind the mirrors, which has no other to give way to
-    float k=outer ? 1.0 : small;
+    // What lies outside all the mirrors is as far out as those are large. So is what is in it, or it would be too fine to see. By the time that joins the rest it has its own size.
+    float k=outer ? (ringed>0.5 ? pow(wall,filled-1.0) : 1.0) : small;
     z/=k; size/=k; edge/=k; front/=k;
     if(lit) f=inGasket(B,z,J*(1.0/k),G,outer,u);
     else {
