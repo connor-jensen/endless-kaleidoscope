@@ -14,6 +14,7 @@
 
 import { rnd, pick, between } from '../random.js';
 import { ease, glide, lerp } from '../math.js';
+import { spline } from '../paths.js';
 import { FAMILY } from '../scenes.js';
 import { cameraAt, panOf } from '../camera.js';
 import { spanOf } from '../timeline.js';
@@ -138,7 +139,7 @@ function planOf(a, b, corner) {
   plan.step = 2 * Math.round(floorsOf(plan, 0.5 * plan.shut, { va, vb }).apart / 2);
 
   // Pace it by how far the picture moves, with both cameras held
-  const points = [[0, 0]], done = [0], speeds = [];
+  const points = [[0, 0]], speeds = [];
   for (let k = 0; k < 12; k++) for (const out of [0.55, 1]) points.push(polar(out * corner, k * TURN / 12));
   for (let i = 0; i <= STEPS; i++) {
     const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = floorsOf(plan, t - h, { va, vb }), y = floorsOf(plan, t + h, { va, vb });
@@ -151,9 +152,12 @@ function planOf(a, b, corner) {
       sum += (1 - x.open) * (Math.hypot(own[0], own[1] / x.fit) / slope / (2 * h)) ** 6 + x.open * (Math.hypot(...its) / slope / (2 * h)) ** 6;
     }
     speeds.push((sum / points.length) ** (1 / 6));
-    if (i) done.push(done[i - 1] + (speeds[i - 1] + speeds[i]) / 2 / STEPS);
   }
-  Object.assign(plan, { speeds, done, effort: done[STEPS] });
+  // (rounded off, as a pace that changes too quickly is a push)
+  const at = (i) => speeds[Math.min(STEPS, Math.max(0, i))], round = speeds.map((_, i) => [-3, -2, -1, 0, 1, 2, 3].reduce((sum, k) => sum + at(i + k) * [20, 15, 6, 1][Math.abs(k)] / 64, 0)), done = [-2 * round[0] / STEPS];
+  for (let i = -1; i <= STEPS + 2; i++) done.push(done[done.length - 1] + (round[Math.min(STEPS, Math.max(0, i - 1))] + round[Math.min(STEPS, Math.max(0, i))]) / 2 / STEPS);
+  const first = spline(done, 2);
+  Object.assign(plan, { speeds, done, first, effort: spline(done, STEPS + 2) - first });
   plans.set(b, plan);
   return plan;
 }
@@ -165,10 +169,7 @@ function homeward(b, { zoom, turn, pan }) {
 }
 
 /** How much of all the moving is done when it is at t of its way. */
-function doneAt({ speeds, done, effort }, t) {
-  const i = Math.min(STEPS - 1, Math.floor(t * STEPS)), f = t * STEPS - i, g = 1 - f, h = 1 / STEPS;
-  return (g * g * (1 + 2 * f) * done[i] + f * f * (3 - 2 * f) * done[i + 1] + h * f * g * (g * speeds[i] - f * speeds[i + 1])) / effort;
-}
+const doneAt = ({ done, first, effort }, t) => (spline(done, 2 + t * STEPS) - first) / effort;
 /** And how far along that is when the change has run `share` of its time. */
 function pathAt(plan, share) {
   if (share <= 0 || share >= 1) return Math.min(1, Math.max(0, share));
