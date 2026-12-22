@@ -323,9 +323,38 @@ bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown 
   return true;
 }
 
+// ---------- 13. Pleat: a floor is folded into pleats along its walls, and another comes out from between them ----------
+// Bands of A and bands of B by turns. A's narrow while B's widen. uMove[0]: the middle of a band of A on screen, which way is across the bands, and the share. For A in uMove[1] and
+// uMove[2], and for B in uMove[3] and uMove[4]: how wide a band is now on screen, how wide at rest in the layout, 1 if it is swallowed by a mirror along its middle and 0 if it goes out of sight
+// at its sides, and which way is across in the layout; then the point in the layout that lies in the middle of the band.
+bool pleat(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  vec2 r=vec2(dot(p-uMove[0].xy,vec2(cos(uMove[0].z),sin(uMove[0].z))), dot(p-uMove[0].xy,vec2(-sin(uMove[0].z),cos(uMove[0].z))));
+  float wa=uMove[1].x, wb=uMove[3].x, both=wa+wb, i=floor(r.x/both+0.5), x=r.x-i*both;
+  bool isB=abs(x)>0.5*wa;
+  Layer L=A;
+  if(isB) L=B;
+  vec4 band=uMove[1], lie=uMove[2];
+  if(isB){ band=uMove[3]; lie=uMove[4]; if(x<0.0) i-=1.0; x-=(x<0.0 ? -0.5 : 0.5)*both; }
+  float edge=max(0.5*band.x-abs(x),0.0), narrow=min(wa,wb), zoom=L.cam.w;
+  s.crowding=max(0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow)), 0.5*px/max(band.x,1e-6));
+  if(first && s.crowding>0.12) return false;
+  if(band.z>0.5) x=(x<0.0 ? -1.0 : 1.0)*(0.5*band.y-edge*zoom);
+  else x*=zoom;
+  vec2 y=vec2(i*band.y+x, r.y*zoom);
+  y=lie.xy+vec2(cos(band.w)*y.x-sin(band.w)*y.y, sin(band.w)*y.x+cos(band.w)*y.y);
+  s.style=uStyle[0];
+  if(isB) s.style=uStyle[1];
+  s.F=fields(L,s.style,fold(L,y),px*zoom,rad,1.0);
+  s.w=uMove[0].w;
+  s.F.blend=1.0;
+  s.F.dark=over(s.F.dark, 0.9*line(edge,min(0.006,0.08*narrow),1.4*px,1.0)*smoothstep(2.0*px,9.0*px,narrow));
+  return true;
+}
+
 bool straight(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   if(STAGE==10) return weave(p,px,rad,first,A,B,s);
   if(STAGE==11) return tilt(p,px,rad,first,A,B,s);
   if(STAGE==12) return fan(p,px,rad,first,A,B,s);
+  if(STAGE==13) return pleat(p,px,rad,first,A,B,s);
   return true;
 }

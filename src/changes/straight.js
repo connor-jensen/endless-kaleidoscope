@@ -10,9 +10,9 @@ const FULL = 2 * Math.PI;
 
 // ---------- 10. Weave: one tiling opens up between the tiles of another ----------
 // See straight.glsl. A tiling is given as [kind, how long its sides are, how long the others are or where its lines lie, how many axes], in its layout's own units.
-// A layout with no straight-edged tiles of its own is cut up as a star with its own number of points.
 
-const TILED = [FAMILY.ROOM, FAMILY.INTERLOCK, FAMILY.TRACERY, FAMILY.PENROSE, FAMILY.WEDGE, FAMILY.ORIGAMI, FAMILY.TWELVEFOLD, FAMILY.BLOCKS];
+/** The layouts that stand in rooms, wall to wall. */
+const FLOORS = [FAMILY.ROOM, FAMILY.INTERLOCK, FAMILY.TRACERY];
 /** How large tiles should be, seen on screen. Smaller ones go together, `by` by `by`, or there would be too many to follow. */
 const ROOMY = 0.8;
 /** The cells of a room with walls so far apart, whichever layout stands in it, or null. */
@@ -22,26 +22,26 @@ function wallsOf(sc) {
   return sc.four ? { x: sc.L1, y: sc.L1 * (sc.narrow ?? 1) } : { tall: Math.SQRT2 * sc.L1 };
 }
 const nearest = (x, step) => Math.round(x / step) * step;
-/**
- * The tiling that scene sc is taken for: [tiling, a corner of it], `heart`, a point near `at` that its mirrors turn about, which way they cross there (so many of them), and
- * how long its sides are. middle: whether to have the middle of a tile there, and not a corner.
- */
-function tilingOf(sc, zoom, at, middle, long) {
+/** How many cells of scene sc go together each way, so that they make a square about `size` wide on screen, or null if no few of them do. */
+function squareOf(sc, zoom, size = ROOMY) {
   const walls = wallsOf(sc);
-  // Penrose's own tiles: each side is a step along one of five axes, and with their lines moved over by a tenth they make the very tiling that foldPenrose cuts out
-  if (sc.fam === FAMILY.PENROSE) return { tiling: [2, sc.tile, -0.1, 5], corner: [0, 0], heart: [0, 0], mirrors: 5, long: sc.tile };
-  if (!walls) {
-    const count = sc.count, axes = sc.fam === FAMILY.TWELVEFOLD ? 6 : count % 3 === 0 && count > 6 ? (count === 12 ? 6 : 3) : count % 2 ? count : count === 4 ? 4 : count / 2;
-    return { tiling: [2, long * zoom, axes % 2 ? 0.2 : 0, axes], corner: [0, 0], heart: [0, 0], mirrors: count, long: long * zoom };
+  if (!walls || walls.tall) return null;
+  let best = null;
+  for (let i = 1; i < 9; i++) for (let k = 1; k < 9; k++) {
+    const long = i * walls.x, off = Math.abs(Math.log(long / zoom / size));
+    if (Math.abs(k * walls.y / long - 1) < 0.004 && (!best || off < best.off)) best = { by: [i, k], long, off };
   }
-  if (walls.tall) {
-    const side = 1.1547005 * walls.tall, by = Math.max(1, Math.round(ROOMY * 1.2 / (side / zoom)));
-    const e = [side * Math.cos(Math.PI / 6), side / 2], i = Math.round((at[0] - walls.tall / 1.5) / e[0]), k = Math.round((at[1] - i * e[1]) / side), heart = [walls.tall / 1.5 + i * e[0], i * e[1] + k * side];
-    return { tiling: [1, side * by, 0, 3], corner: heart, heart, mirrors: 6, long: side * by };
-  }
-  const { x, y } = walls, by = Math.max(1, Math.round(ROOMY / (Math.sqrt(x * y) / zoom))), size = [x, y], half = middle && by % 2 ? 0 : 0.5;
-  const heart = size.map((s, i) => nearest(at[i] - half * s, s) + half * s);
-  return { tiling: [0, x * by, y * by, 2], corner: middle ? heart.map((h, i) => h - by * size[i] / 2) : heart, heart, mirrors: x === y ? 4 : 2, long: Math.sqrt(x * y) * by };
+  return best;
+}
+/** The square tiling that scene sc is taken for: its tiles, a corner of one, and `heart`, the point near `at` that it is symmetrical about: the middle of a tile, or a corner. */
+function tilingOf(sc, zoom, at, middle, size) {
+  const { x, y } = wallsOf(sc), { by, long } = squareOf(sc, zoom, size), heart = [x, y].map((v, i) => { const half = middle && by[i] % 2 ? 0 : 0.5; return nearest(at[i] - half * v, v) + half * v; });
+  return { tiling: [0, long, long, 2], corner: middle ? heart.map((h) => h - long / 2) : heart, heart, long };
+}
+/** The corner of a triangle nearest to `at`, in a room with three walls. */
+function cornerOf(sc, at) {
+  const tall = Math.SQRT2 * sc.L1, side = 1.1547005 * tall, e = [side * Math.cos(Math.PI / 6), side / 2], i = Math.round((at[0] - tall / 1.5) / e[0]);
+  return [tall / 1.5 + i * e[0], i * e[1] + Math.round((at[1] - i * e[1]) / side) * side];
 }
 
 /** Where scene sc's camera is: the point of the layout in the middle of the screen, the turn, and the zoom. */
@@ -50,29 +50,21 @@ function viewOf(sc, seconds) {
   return { pan: panOf(view), turn: view.turn, zoom: Math.exp(view.zoom) };
 }
 const spun = ([x, y], a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
-const lcm = (a, b) => { let m = a; while (m % b) m += a; return m; };
 /** Where three lines met in one point there would be no telling which two cross first, and in a symmetrical picture they often would. So one tiling is moved over by about a pixel. */
 const ASKEW = [0.00131, 0.00083];
 const lies = new WeakMap();
 /**
- * How the two tilings lie on the ground, which is settled for the whole change: about as the cameras have them when it is half done, but moved a little, so that a point
- * that mirrors of the one turn about lies on such a point of the other, and some of their mirrors on one another. Then the picture is symmetrical all the way.
+ * How the two tilings lie on the ground, which is settled for the whole change: about as the cameras have them when it is half done, but moved a little, so that every tile of
+ * the one lies in the same way among those of the other. They are parallel, with tiles as long, and corners where the others have their middles. Or one is turned by an eighth, and its
+ * tiles are longer by the square root of two. Either way the picture is symmetrical all the while.
  */
 function lieOf(a, b) {
   let lie = lies.get(a);
   if (lie?.b === b) return lie;
-  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)], long = between(0.55, 0.85, rnd(n, 121));
-  const A = tilingOf(a, from.zoom, from.pan, rnd(n, 122) < 0.5, long), where = A.heart.map((h, i) => (h - from.pan[i]) / from.zoom), off = to.turn - from.turn;
-  const guess = spun(where, -off).map((v, i) => v * to.zoom + to.pan[i]);
-  let middle = rnd(n, 123) < 0.5, turn = nearest(off, Math.PI / lcm(A.mirrors, 12));
-  let B = tilingOf(b, to.zoom, guess, middle, long);
-  turn = nearest(off, Math.PI / lcm(A.mirrors, B.mirrors));
-  if (A.tiling[0] === B.tiling[0] && A.tiling[0] < 2) {     // tilings of one kind may not lie exactly on one another
-    if (A.tiling[0] === 1 || rnd(n, 124) < 0.5) turn = nearest(off - Math.PI / A.mirrors, 2 * Math.PI / A.mirrors) + Math.PI / A.mirrors;
-    else { turn = nearest(off, Math.PI / 2); B = tilingOf(b, to.zoom, guess, rnd(n, 122) >= 0.5, long); }
-  }
-  // sides about as long, too
-  const scale = Math.min(1.3 * to.zoom, Math.max(to.zoom / 1.3, B.long / A.long * from.zoom)), heart = spun(where, -turn);
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)], middle = rnd(n, 122) < 0.5, turned = rnd(n, 124) < 0.5;
+  const A = tilingOf(a, from.zoom, from.pan, middle), where = A.heart.map((h, i) => (h - from.pan[i]) / from.zoom), off = to.turn - from.turn, eighth = turned ? Math.PI / 4 : 0, turn = nearest(off - eighth, Math.PI / 2) + eighth;
+  const long = A.long / from.zoom, sizes = turned ? [long * Math.SQRT2, long / Math.SQRT2] : [long], size = sizes.sort((x, y) => squareOf(b, to.zoom, x).off - squareOf(b, to.zoom, y).off)[0];
+  const B = tilingOf(b, to.zoom, spun(where, -off).map((v, i) => v * to.zoom + to.pan[i]), !middle, size), scale = B.long / size, heart = spun(where, -turn);
   lie = { b, from, to, turn, scale, A, B, offset: B.heart.map((h, i) => h - scale * heart[i] + ASKEW[i] * scale) };
   lies.set(a, lie);
   return lie;
@@ -83,7 +75,7 @@ const straightened = (layer, left) => ({ ...layer, p1: [layer.p1[0] * left, laye
 
 const weave = {
   kind: 'weave', stages: [10, 10],
-  fits: (a, b) => TILED.includes(a.fam) && TILED.includes(b.fam),
+  fits: (a, b) => FLOORS.includes(a.fam) && FLOORS.includes(b.fam) && a.fam !== FAMILY.ROOM && b.fam !== FAMILY.INTERLOCK && !!squareOf(a, 1) && !!squareOf(b, 1),
   frame({ a, b, share, seconds, layers }) {
     const { from, turn, scale, offset, A, B } = lieOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)];
     const t = Math.min(0.99999, Math.max(0.00001, glide(share))), facing = lerp(now.turn, then.turn - turn, ease(0, 1, share));
@@ -120,7 +112,7 @@ function tiltOf(a, b) {
     // a face becomes two triangles of the room, wide open or half as wide, whichever takes less turning. (Its sides turn while it opens, too)
     const turning = (angle) => starts - to.turn - angle / 2 - Math.PI / 6, effort = (angle) => Math.abs(turning(angle) - nearest(turning(angle), Math.PI / 3)) + (Math.PI - angle) / 2;
     const angle = effort(Math.PI / 3) < effort(2 * Math.PI / 3) ? Math.PI / 3 : 2 * Math.PI / 3;
-    const k = Math.round(turning(angle) / (Math.PI / 3)), { heart } = tilingOf(b, 1, under(to, shown(from, placeIn(a, origin, corner))), false, 1);
+    const k = Math.round(turning(angle) / (Math.PI / 3)), heart = cornerOf(b, under(to, shown(from, placeIn(a, origin, corner))));
     const side = 1.1547005 * Math.SQRT2 * b.L1;
     plan = { b, axis, origin, corner, angle, way: Math.PI / 6 + k * Math.PI / 3, long: [side, side], place: heart };
     tilts.set(a, plan);
@@ -162,7 +154,7 @@ const tilt = {
 function crossingOf(sc, at) {
   if ([FAMILY.WEDGE, FAMILY.ORIGAMI, FAMILY.PENROSE, FAMILY.TWELVEFOLD].includes(sc.fam)) return { x: [0, 0], count: sc.count, way: 0 };
   if (sc.fam !== FAMILY.ROOM) return null;
-  if (!sc.four) return { x: tilingOf(sc, 1, at, false, 1).heart, count: sc.across ? 6 : 3, way: Math.PI / 6 };
+  if (!sc.four) return { x: cornerOf(sc, at), count: sc.across ? 6 : 3, way: Math.PI / 6 };
   const step = [sc.L1, sc.L1 * sc.narrow].map((v) => (sc.across ? v / 2 : v)), off = sc.across ? 0 : 0.5, i = step.map((v, k) => Math.round(at[k] / v - off));
   // (where the slanting mirrors of a square cross too, both numbers are even, or both odd)
   if (sc.across && sc.narrow === 1 && (i[0] + i[1]) % 2) i[0] += at[0] / step[0] > i[0] ? 1 : -1;
@@ -206,4 +198,53 @@ const fan = {
   },
 };
 
-export const CHANGES = [tilt, fan];
+// ---------- 13. Pleat: a floor is folded into pleats along its walls, and another comes out from between them ----------
+/** When an interlocking floor has straight sides, and the pleats may begin. */
+const STRAIGHT = 0.35;
+/** The walls of scene sc that run one way, for each way they run: which way is across them, how far apart they are, and where the first is. */
+function linesOf(sc) {
+  const walls = wallsOf(sc);
+  if (walls.tall) return [0, 1, 2].map((i) => ({ way: 2 * Math.PI / 3 * i, step: walls.tall, first: -walls.tall / 3 }));
+  return [{ way: 0, step: walls.x, first: walls.x / 2 }, { way: Math.PI / 2, step: walls.y, first: walls.y / 2 }];
+}
+const across = (v, way) => v[0] * Math.cos(way) + v[1] * Math.sin(way);
+const pleats = new WeakMap();
+function pleatOf(a, b) {
+  let plan = pleats.get(a);
+  if (plan?.b === b) return plan;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)], wide = between(0.6, 1, rnd(n, 121));
+  // those walls of the two that lie most nearly the same way
+  let least = Infinity, turn, A, B;
+  for (const one of linesOf(a)) for (const two of linesOf(b)) {
+    const off = to.turn + two.way - from.turn - one.way, round = nearest(off, Math.PI);
+    if (Math.abs(off - round) < least - 1e-6) { least = Math.abs(off - round); turn = -round; A = one; B = two; }
+  }
+  // a band is some walls wide. With a mirror along its middle it is swallowed there; what a ball shows of itself on two sides of a wall is not alike, so that goes out at the sides
+  const band = (sc, line, view, near, border) => {
+    const size = Math.max(1, Math.round(wide * view.zoom / line.step)) * line.step, ball = sc.fam === FAMILY.TRACERY, off = border ? size / 2 : 0, at = across(near, line.way) + off;
+    const middle = nearest(at - line.first, line.step) + line.first;
+    return { ...line, size, folds: ball ? 0 : 1, x: near.map((v, i) => v + (middle - at) * [Math.cos(line.way), Math.sin(line.way)][i]), off: border ? size / 2 : 0 };
+  };
+  const one = band(a, A, from, from.pan, false), two = band(b, B, to, under(to, shown(from, one.x)), true);
+  plan = { b, turn, A: one, B: two };
+  pleats.set(a, plan);
+  return plan;
+}
+const pleat = {
+  kind: 'pleat', stages: [13, 13],
+  fits: (a, b) => FLOORS.includes(a.fam) && FLOORS.includes(b.fam) && a.fam !== FAMILY.ROOM && b.fam !== FAMILY.INTERLOCK,
+  frame({ a, b, share, seconds, layers }) {
+    const { turn, A, B } = pleatOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], bends = a.fam === FAMILY.INTERLOCK, t = glide(bends ? Math.max(0, (share - STRAIGHT) / (1 - STRAIGHT)) : share), over = ease(0, 1, share);
+    // turned round, what is on one side of a band of B is on the other
+    const flip = Math.round(turn / Math.PI) % 2 ? Math.PI : 0, [p, q] = [shown(now, A.x), shown(then, B.x)];
+    const wayB = B.way + flip, middle = B.x.map((v, i) => v + B.off * [Math.cos(wayB), Math.sin(wayB)][i]);
+    return {
+      stage: 13, morph: t,
+      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), lerp(now.turn + A.way, then.turn + B.way + turn, over) % FULL, t,
+        A.size / now.zoom * (1 - t), A.size, A.folds, A.way,  ...A.x, 0, 0,  B.size / then.zoom * t, B.size, B.folds, wayB,  ...middle, 0, 0],
+      layers: bends ? [straightened(layers[0], 1 - ease(0, STRAIGHT, share)), layers[1]] : layers,
+    };
+  },
+};
+
+export const CHANGES = [tilt, fan, pleat];
