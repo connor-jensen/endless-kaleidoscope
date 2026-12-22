@@ -13,7 +13,9 @@ kernel void places(constant float4 *all [[buffer(0)]], device float4 *out [[buff
   Picture P;
   QA_INPUTS
   uint2 cell=uint2(id.x%k.width, id.x/k.width);
-  float2 p=((float2(cell)+0.5)/float2(k.width,k.height)*2.0-1.0)*float2(k.spanX,k.spanY)+(id.y==1 ? float2(k.step,0.0) : id.y==2 ? float2(0.0,k.step) : float2(0.0));
+  // Each point stands somewhere else in its cell, the same in every frame. In straight rows a level edge would pass a whole row of them in one frame, which looks like a jump.
+  float2 within=0.1+0.8*fract(float2(0.5+0.618034*float(cell.y)+0.3247*float(cell.x), 0.5+0.618034*float(cell.x)+0.3247*float(cell.y)));
+  float2 p=((float2(cell)+within)/float2(k.width,k.height)*2.0-1.0)*float2(k.spanX,k.spanY)+(id.y==1 ? float2(k.step,0.0) : id.y==2 ? float2(0.0,k.step) : float2(0.0));
   P.gl_FragCoord=float4(1.0); P.uRes=float2(1e4);
   P.qaSeen[0]=float4(0.0); P.qaSeen[1]=float4(0.0);
   float crowding, settled;
