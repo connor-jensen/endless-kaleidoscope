@@ -189,8 +189,8 @@ function shapeAt(plan, s, a, b, corner = 2.1) {
   const pan = mix(a.pan, b.pan);
   let cell = null;                                          // the swelling cloth's own floor: all its balls but the one in the middle move away
   for (const [i, X] of [A, B].entries()) if ([plan.a, plan.b][i].fam === FAMILY.SWELL) {
-    const { L1, four } = [plan.a, plan.b][i], gone = ease(0, 1, i ? 1 - s : s), { middle } = X.hold, far = (1.1 * corner + size(plus(pan, middle))) / 0.4714;
-    cell = { four, size: L1 * Math.exp(Math.log(Math.max(1, far / L1)) * gone), off: times(middle, 1 - gone) };      // (off: from the point that space bends round to the middle of the cell)
+    const sc = [plan.a, plan.b][i], { L1, four } = sc, gone = ease(0, 1, i ? 1 - s : s), { middle } = X.hold, far = (1.1 * corner + size(plus(pan, middle))) / 0.4714;
+    cell = { four, size: L1 * Math.exp(Math.log(Math.max(1, far / L1)) * gone), off: times(middle, 1 - gone), reach: sc.rim * sc.L1, deep: 0.96 * sc.swell * (1 - ease(0, 0.8, i ? 1 - s : s)) };      // (off: from the point that space bends round to the middle of the cell)
   }
   const zoom = lerp(a.zoom, b.zoom, t);
   return {
@@ -249,9 +249,15 @@ function quiltedAt(y, { k, quilt, four }, word, making) {
   const found = map(z), beside = map([z[0] + 1e-6, z[1]]);
   return { z: found, grown: n * Math.hypot(found[0] - beside[0], found[1] - beside[1]) * 1e6 };
 }
+/** The cloth's own floor and balls: z in the cell in the middle, and how much larger a small step becomes. On top of a ball everything is up to three times larger than it is below, and as much faster. */
+function clothed(y, { cell }, word, making) {
+  if (!cell) return { z: y, grown: 1 };
+  const { off, four, size: wide, reach, deep } = cell, d = floored(plus(y, off), four, wide * (four ? 0.5 : 0.47140452), word.cell, making), t = size(d) / reach, up = t < 1 ? deep * (1 - t * t) : 0;
+  return { z: plus(times(d, 1 - up), times(off, -1)), grown: t < 1 ? 1 - up + deep * t * t : 1 };
+}
 /** Follows a point of the screen into the triangle. `word` is the list of mirrors it met: given one it goes by that, and else it makes it. */
 function folded(shape, p, word, making) {
-  const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), cloth = shape.cell ? plus(floored(plus(y, shape.cell.off), shape.cell.four, shape.cell.size * (shape.cell.four ? 0.5 : 0.47140452), word.cell, making), times(shape.cell.off, -1)) : y, strip = unrolledAt(cloth, shape), patch = quiltedAt(strip.z, shape, word, making), first = patch.z, grown = strip.grown * patch.grown;
+  const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), cloth = clothed(y, shape, word, making), strip = unrolledAt(cloth.z, shape), patch = quiltedAt(strip.z, shape, word, making), first = patch.z, grown = cloth.grown * strip.grown * patch.grown;
   const edge = 1 + k * (first[0] ** 2 + first[1] ** 2);
   let z = moved(k, move, edge < 0 ? times(first, 1 / (1 - edge)) : first), step = 0;
   if (shape.rows) {                                         // in the limit: how far along its row it is, and how far from the wall
@@ -289,10 +295,10 @@ for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) MANY.push([(i + 0.5) *
 function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
   const far = [];
   for (let i = 0; i < steps; i++) {
-    const s = (i + 0.5) / steps, h = 1e-4, [a, b] = views(s), here = shapeAt(plan, along(s - h), a, b), next = shapeAt(plan, along(s + h), a, b), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
+    const h = 1e-4, half = (i + 0.5) / steps, s = half + (along(half - h) < ROWS && along(half + h) >= ROWS ? 2 * h : 0), here = shapeAt(plan, along(s - h), ...views(s - h)), next = shapeAt(plan, along(s + h), ...views(s + h)), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
     const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0] * grew, q.z[1] - r.z[1] * grew) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
-    const top = seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about)
+    const top = here.rows ? seen.slice(Math.floor(looks.length * 0.95), Math.floor(looks.length * 0.99)) : seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
     yield;
   }
@@ -395,10 +401,11 @@ function* planning(a, b, way) {
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
     made.push(yield* judged(plan, few, 4, FEW));
   }
-  made = made.sort(shorter).slice(0, 4);
+  made = made.sort(shorter).slice(0, 8);
   for (const plan of made) yield* judged(plan, dozen, 12, LOOKS);
   made.sort(shorter);
-  const good = made.filter((p) => p.length < 1.2 * made[0].length), plan = good[Math.floor(good.length * r(20))];
+  const good = made.filter((p) => p === made[0] || p.length < Math.min(1.2 * made[0].length, 0.1 * Math.abs(tb - ta))),      // (one of the shorter ones, but the shortest where time is short)
+     plan = good[Math.floor(good.length * r(20))];
 
   // Evenly paced: `course` is how far the shape has come after each 48th of the time, so that the picture always moves about equally fast
   const STEPS = 48, total = (list) => { const sums = [0]; for (const v of list) sums.push(sums[sums.length - 1] + v); return sums; };
@@ -407,12 +414,15 @@ function* planning(a, b, way) {
   const smooth = (list, by) => list.map((_, i) => { let sum = 0, all = 0; for (let j = -by; j <= by; j++) { const v = list[Math.min(STEPS - 1, Math.max(0, i + j))], w = by + 1 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * list[i]); });
   /** Where to be after each part of the time, so that equal times take equal parts of a way that is this long over each of its steps. */
   const even = (list) => { const sums = total(list); return Array.from({ length: STEPS + 1 }, (_, j) => { const goal = j / STEPS * sums[STEPS]; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / list[i]) / STEPS); }); };
-  const steady = (list) => [-list[1], ...list, 2 - list[STEPS - 1]], guess = steady(even(smooth(slow, 4)));
-  // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast
-  const along = (u) => Math.min(1, Math.max(0, spline(guess, 1 + STEPS * u)));
-  const again = yield* pathOf(plan, (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); }, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v) => Math.max(v, least)), 2);
-  plan.far = total(left)[STEPS];
-  plan.course = steady(even(left).map(along));
+  const steady = (list) => [-list[1], ...list, 2 - list[STEPS - 1]], during = (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); };
+  plan.course = steady(even(smooth(slow, 4)));
+  // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast. And once more
+  for (let i = 0; i < 2; i++) {
+    const before = plan.course, along = (u) => Math.min(1, Math.max(0, spline(before, 1 + STEPS * u)));
+    const again = yield* pathOf(plan, during, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v, i) => Math.max(v, least, again[i - 1] ?? 0, again[i + 1] ?? 0)), 2);      // (what is fast comes and goes within a step or two)
+    plan.far = total(left)[STEPS];
+    plan.course = steady(even(left).map(along));
+  }
   plan.order = Math.floor(r(21) * 3);
   plan.spread = 0.5 * r(22) - 0.25;                         // the middle of the screen first, or its corners, by this much
   for (const X of [plan.A, plan.B]) {
