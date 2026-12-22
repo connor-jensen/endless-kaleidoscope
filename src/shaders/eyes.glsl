@@ -54,8 +54,8 @@ vec2 openFloor(vec2 p, vec2 inverse, vec2 at, vec2 tight, bool far, float shut, 
   vec2 z=p-at, x=cmul(z,inverse), one=vec2(1.0,0.0), xx=cmul(x,x), square=(1.0-shut)*one+xx;
   away=length(x);
   float r=length(square);
-  vec2 root=vec2(sqrt(max(0.5*(r+square.x),0.0)),sqrt(max(0.5*(r-square.x),0.0)));
-  if(square.y<0.0) root.y=-root.y;
+  float larger=max(sqrt(0.5*(r+abs(square.x))),1e-9), other=0.5*square.y/larger;      // (neither is what is left of two numbers nearly alike)
+  vec2 root=square.x<0.0 ? vec2(abs(other),square.y<0.0 ? -larger : larger) : vec2(larger,other);
   size=min(length(tight)/sqrt(max(r,1e-9)),1e6);
   if(far) return cmul(tight,cmul(z,one-cmul(xx,one/6.0-0.075*xx)));
   size*=length(inverse);

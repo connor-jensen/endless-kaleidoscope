@@ -113,7 +113,7 @@ const EYES = {
 // down into it come to an end on a flat floor, which grows until it is all there is. Instead of the logarithm the map is its kin asinh, which is flat out to about 1 and a
 // logarithm from there on. That turns half round two points, one at either end of the opening, so there both patterns have to look the same turned half round.
 // The room's ribbons are widest in the eye, and taper off along the arms.
-const DEEP = -6;                                            // how small the opening is at first, as a logarithm: about two pixels
+const DEEP = -5.5;                                          // how small the opening is at first, as a logarithm: about four pixels of a large screen, and its tiles two
 const FLAT = 0.2;                                           // how far along the way back the opening is as large as the screen
 const TAPER = [0.3, 3];                                     // from where to where a spiral's ribbons widen, as logarithms of how many openings away: see eyes.glsl
 function opening(b) {
@@ -124,14 +124,14 @@ function opening(b) {
   const small = (view, lock) => div(less(add(lock, mul(C, [Math.LN2, 0])), rest(view)), C);
   return {
     period: [mul(C, [0, TURN])], cuts: SQUARES, around,
-    /** The floor's middle, out of all that will do: so that the opening is as small as it has to be when the spiral is at rest, and lies the right way when it is large. */
-    lockFor(atRest, wanted, atMeet) {
+    /** All that will do for the floor's middle, so that the opening is about as small as it has to be when the spiral is at rest, and lies about the way it should when it is large. */
+    locksFor(atRest, wanted, atMeet) {
       const base = less(add(rest(atRest), mul(C, [DEEP, 0])), around).map(Math.round), found = [];
       for (let i = -12; i <= 12; i++) for (let k = -12; k <= 12; k++) {
-        const lock = add(add(base, [i, k]), around), size = small(atRest, lock)[0], turn = small(atMeet, lock)[1];
-        found.push({ lock, off: Math.abs(nearest(turn - wanted, TURN)) + 2 * Math.abs(size - DEEP) });
+        const lock = add(add(base, [i, k]), around), size = small(atRest, lock)[0] - DEEP, turn = nearest(small(atMeet, lock)[1] - wanted, TURN);
+        if (Math.abs(size - 0.1) < 0.35 && Math.abs(turn) < 0.6) found.push({ lock, off: 1.3 * Math.abs(turn) - 1.8 * size });
       }
-      return found.sort((p, q) => p.off - q.off)[0].lock;
+      return found;
     },
     floor(view, { t, plan }) {
       const [size, turn] = small(view, plan.lock), span = (Math.log(plan.meet) - plan.deep + Math.log(FLAT)) / (1 - FLAT);
@@ -171,21 +171,27 @@ function planOf(a, b, corner, opens = false) {
   Object.assign(plan, pick(choices.filter((c) => c.off < best + 0.35), r(2)));
   plan.ribbons = [between(0, 0.15, r(4)), between(0.94, 1, r(5))];
   if (opens) {
-    const atRest = viewOf(b.n, secondsAt(1));
-    plan.lock = eyes.lockFor(atRest, plan.way, vb);
-    plan.deep = 0;
-    plan.deep = eyes.floor(atRest, { t: 1, plan }).small;
-    // the room is held where it, too, looks the same turned half round at both ends of the opening
-    const { half, again } = plan.mirrors, end = mul(eyes.around, polar(plan.fit * plan.wide, -plan.quarter * QUARTER))[1], here = floorsOf(plan, FLAT, { va, vb }).floorA[1] * plan.wide;
-    plan.hold = (half - end + 0.5 * again * Math.round((here - half + end) / (0.5 * again))) / plan.wide;
+    // the camera has far to go as it is, so the room should have little left to do
+    const atRest = viewOf(b.n, secondsAt(1)), all = [];
+    for (const choice of choices) for (const { lock, off } of eyes.locksFor(atRest, choice.way, vb)) {
+      const { half, again } = choice.mirrors, it = { ...plan, ...choice, lock, deep: 0 };
+      it.deep = eyes.floor(atRest, { t: 1, plan: it }).small;
+      const { floorA, apart } = floorsOf(it, FLAT, { va, vb }), end = mul(eyes.around, polar(it.fit * it.wide, -it.quarter * QUARTER))[1];
+      // the room is held where it, too, looks the same turned half round at both ends of the opening
+      it.hold = (half - end + 0.5 * again * Math.round((floorA[1] * it.wide - half + end) / (0.5 * again))) / it.wide;
+      all.push({ it, off: off + 1.5 * choice.off + Math.hypot(nearest(apart, 2), it.hold - floorA[1]) * it.wide * Math.exp(-va.zoom) });
+    }
+    const least = Math.min(...all.map((c) => c.off));
+    Object.assign(plan, pick(all.filter((c) => c.off < least + 0.25), r(2)).it);
   }
   plan.step = 2 * Math.round(floorsOf(plan, 0.5 * plan.shut, { va, vb }).apart / 2);
 
-  // Pace it by how far the picture moves, with both cameras held
+  // Pace it by how far the picture moves, with both cameras held. (But as an eye opens, the spiral's own running into it or out of it is a good part of the way.)
+  const seenAt = (t) => (opens ? { va: viewOf(a.n, secondsAt(t)), vb: viewOf(b.n, secondsAt(t)) } : { va, vb });
   const points = [[0, 0]], speeds = [];
   for (let k = 0; k < 12; k++) for (const out of [0.55, 1]) points.push(polar(out * corner, k * TURN / 12));
   for (let i = 0; i <= STEPS; i++) {
-    const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = floorsOf(plan, t - h, { va, vb }), y = floorsOf(plan, t + h, { va, vb });
+    const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = floorsOf(plan, t - h, seenAt(t - h)), y = floorsOf(plan, t + h, seenAt(t + h));
     let sum = 0;
     for (const p of points) {
       const [u, slope, out] = onFloor(plan, x, p), [v] = onFloor(plan, y, p), open = opens ? tapered(x.open, out) : x.open;
@@ -282,9 +288,10 @@ const curl = {
   frame: (moment) => drawn(moment, 30, false),
 };
 
+const LONG = 98;                                            // seconds: in less, the camera would fall too fast
 const open = {
   kind: 'open', stages: [31, 31],
-  fits: (a, b) => a.fam === F.ROOM && b.fam === F.SPIRAL && (a.four || a.across),
+  fits: (a, b) => a.fam === F.ROOM && b.fam === F.SPIRAL && (a.four || a.across) && spanOf(Math.min(a.n, b.n)).end - spanOf(Math.min(a.n, b.n)).change > LONG,
   wish: (a, b, way) => (way > 0 ? { from: 'free', to: { spot: {}, by: 0.5 } } : { from: { spot: {}, by: 0.5 }, to: 'free' }),
   frame: (moment) => drawn(moment, 31, true),
 };
@@ -303,4 +310,4 @@ function drawn({ a, b, share, seconds, corner }, stage, opens) {
 
 export const CHANGES = [curl, open];
 /** For looking into it: see checks. */
-export const curlPlan = planOf;
+export const curlPlan = planOf, whereIs = pathAt;
