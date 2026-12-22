@@ -107,7 +107,7 @@ Fold inGasket(Layer L, vec2 z, mat2 J, vec2 G, bool outer, float done){
   return f;
 }
 
-// Where a point of the screen has got to. Following it there is slow. So the many looks that a crowded pixel takes all go on from where the first of them landed.
+// Where a point of the screen has got to. Following it there is slow. So the many looks that a crowded pixel takes all go on from where the first of them seenLast.
 struct Landed {
   vec2 from;      // the point it holds for
   vec2 z;         // where that is in the cell
@@ -117,7 +117,7 @@ struct Landed {
   float par;      // how many mirrors it met on the way
   float edge;     // how far it is from the nearest
 };
-Landed landed;
+Landed seenLast;
 // The direction, of those in which it all begins again, that is nearest to z. Only 1, 2, 3, 4 or 6 times the same is ever asked for.
 vec2 nearestWay(vec2 z, float ways){
   vec2 s=vec2(z.x<0.0 ? -1.0 : 1.0, z.y<0.0 ? -1.0 : 1.0), a=abs(z);
@@ -135,7 +135,7 @@ bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   int count=int(code-10.0*ways+0.5);
   bool lit=isGasket(B);
   vec2 facing1=vec2(cos(spin),sin(spin)), y=camFwd(B,p)/R;
-  Landed at=landed;
+  Landed at=seenLast;
   if(placeHeld){
     // Mirrors round and straight, however many, come to one map of the kind (az+b)/(cz+d). Its value, step and slope in one point give all of it, so this is no guess, however far the look is.
     vec2 way=y-at.from, bow=conj(at.slope);
@@ -190,7 +190,7 @@ bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
     at.flip=-at.flip; at.par+=1.0;
     if(dot(at.step1,at.step1)>fine*fine) break;
   }
-  if(!placeHeld) landed=at;
+  if(!placeHeld) seenLast=at;
   vec2 z=cmul(at.z,conj(facing1)), t=cmul(at.step1,conj(facing1))/R, G=at.slope/R;
   float par=at.par, edge=at.edge, size=length(t);
   mat2 J=mat2(t,at.flip*vec2(-t.y,t.x));
