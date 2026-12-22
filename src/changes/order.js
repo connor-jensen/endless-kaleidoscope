@@ -48,7 +48,7 @@ const PASSING = 0.25, PASSING_OF = { [FAMILY.ROOM]: 0.65 }, LONGEST_REST = 40;
 
 // ---------- which layouts can become which ----------
 const LAYOUTS = Object.values(FAMILY);
-const DRAWS = 12;                                           // how many draws of its settings a scene gets to fit
+const DRAWS = 12, DRAWS_ASKED = 48;                         // how many draws of its settings a scene gets to fit, and where a change is asked for by name
 const PROBES = 24, PROBE = 1 << 30;                         // a place in the series that nobody ever gets to, to try things out in
 const probes = new Map(), reaches = new Map();
 const samplesOf = (fam, n) => {
@@ -115,7 +115,7 @@ export function dealer(all) {
     if (!only && (!kinds.includes(MIRRORS) || kindsOf(sc.fam) === 0)) return true;
     for (const { change, side, fam } of waysOf(sc.fam)) {
       if (only ? change !== only.change || (only.fam ?? fam) !== fam : kinds.includes(likeOf(change.kind)) || layouts.includes(fam)) continue;
-      for (let draw = 0; draw < DRAWS; draw++) {
+      for (let draw = 0; draw < (only ? DRAWS_ASKED : DRAWS); draw++) {
         const other = shapeOf(to, fam, RECIPE.VOID, draw);
         if (given(Math.min(sc.n, to), LONGEST, () => (side > 0 ? change.fits(sc, other) : change.fits(other, sc)))) return true;
         yield;
@@ -161,7 +161,7 @@ export function dealer(all) {
     function* settle({ change, side, fam }, strict, anyhow = false) {
       const { rest: rested } = beside, texture = textureFor(n, fam, beside.texture), rest = restOf(fam), [least, most] = NEEDS[change.kind] ?? SECONDS;
       const moving = change === mirrors;
-      for (let draw = 0; draw < DRAWS; draw++) {
+      for (let draw = 0; draw < (must && wanted ? DRAWS_ASKED : DRAWS); draw++) {
         const sc = shapeOf(n, fam, texture, draw), long = between(draw < 4 ? least : draw < 8 ? Math.max(least, 100) : most, draw < 8 ? most : LONGEST, r(100 + draw));
         const entry = { n, fam, texture, draw, start: way > 0 ? beside.start + rested + long : beside.start - long - rest, rest };
         const leaving = way > 0 ? beside : entry;
@@ -204,7 +204,8 @@ export function dealer(all) {
     }
     // Nothing fits by the rules: the mirrors arrive, which they can between any two layouts that do not clash
     const any = everywhere.filter((o) => o.change === mirrors);
-    yield* settle(weighted(any, (o) => weightOf(o.fam, o.change.kind), r(400)), false, true);
+    const found = weighted(any, (o) => weightOf(o.fam, o.change.kind), r(400));
+    if (!(ahead && (yield* settle(found, true, true)))) yield* settle(found, false, true);      // (between the changes asked for by name, the same arrival over and over: but still one that leads there)
     known(at).forced = !pair && !must;
   };
 }
