@@ -20,7 +20,7 @@ by a transformation of the pattern itself, seen through a camera that never jerk
 
 `main` keeps two clocks (`journey`, `motionTime`) and winds state on frame by frame, so the picture depends on how a moment was
 reached. On the `bridges` branch that made scrolling back over a change jump. Here there is one clock, `seconds`, and **everything
-drawn is a pure function of it** (and of the screen's shape). Playing adds to it, scrolling adds to or takes from it, smoothly.
+drawn is a pure function of it** (and of the screen's size class: `roomy` in `src/frame.js`, so that reshaping a window changes no plan). Playing adds to it, scrolling adds to or takes from it, smoothly.
 Nothing is remembered between frames, except caches that give the same answer whether they are full or empty.
 
 Scenes have lengths of their own, chosen with them (see below), so `src/timeline.js` maps seconds to a journey position

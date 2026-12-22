@@ -6,8 +6,9 @@
 
 import { clamp01 } from './math.js';
 import { createRenderer } from './renderer.js';
-import { frameAt, buildFor, buildsOf } from './frame.js';
-import { placeOf, journeyAt, secondsAt, openingFrom } from './timeline.js';
+import { frameAt, buildFor, roomy } from './frame.js';
+import { createAhead } from './ahead.js';
+import { placeOf, spanOf, journeyAt, secondsAt, openingFrom } from './timeline.js';
 import { lookAhead } from './series.js';
 import { planAhead } from './changes/index.js';
 import { createClock } from './clock.js';
@@ -31,7 +32,6 @@ const OPENINGS = 400;
 const opening = params.has('journey') ? Number(params.get('journey')) || 0 : openingFrom(1 + Math.floor(Math.random() * OPENINGS));
 
 let seconds = secondsAt(opening);
-let preparedFor = null;          // the scene whose shaders were last asked for
 let owed = true;                 // a picture is due even if nothing moves: the last one could not be drawn yet, or was wiped
 
 // Some graphics hardware refuses the shader of one scene or another. Then it opens at the next scene that works.
@@ -42,7 +42,7 @@ let renderer = null;
 try {
   renderer = await createRenderer(canvas, openings.map((at) => buildFor(frameAt(at, 2))));
   seconds = openings[renderer.opening];
-  renderer.onrestored = () => { preparedFor = null; owed = true; };
+  renderer.onrestored = () => { ahead?.forget(); owed = true; };
 } catch (err) {
   console.error('The kaleidoscope cannot start:', err);
   document.documentElement.classList.add('no-gl');
@@ -101,19 +101,19 @@ pauseButton.addEventListener('click', () => { clock.paused = !clock.paused; show
 
 addEventListener('resize', () => { owed = true; });
 
-/** Gets the shaders for this scene and its neighbours on either side under way, each time the scene changes. */
-function prepare() {
-  const { n } = placeOf(seconds);
-  if (n === preparedFor) return;
-  preparedFor = n;
-  renderer.prepare([n, n + 1, n - 1].flatMap((scene) => buildsOf(scene)));
+const ahead = renderer && createAhead(renderer, clock);
+
+/** The size of screen that is planned for. If the window outgrows it in the middle of a change, that goes on as it was planned. */
+let planned = 0;
+function cornerNow() {
+  const corner = Math.hypot(canvas.clientWidth, canvas.clientHeight) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
+  if (!planned || !placeOf(seconds).arrival) planned = roomy(corner);
+  return planned;
 }
 
 function draw() {
   if (!renderer) return;
-  prepare();
-  const corner = Math.hypot(canvas.clientWidth, canvas.clientHeight) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
-  const picture = frameAt(seconds, corner);
+  const picture = frameAt(seconds, cornerNow());
   const build = buildFor(picture);
   owed = !renderer.draw(picture, build, clamp01(parseFloat(document.body.dataset.calm) || 0));
   if (owed && renderer.broken(build)) seconds = secondsAt(placeOf(seconds).n + 1);      // this hardware refuses it: on to the next scene
@@ -145,11 +145,12 @@ function frame(now) {
   seconds += clock.take(dt, scrolledScreens(dt, now));
   lookAhead(placeOf(seconds).n + AHEAD);
 
+  const { n } = placeOf(seconds), warmed = ahead?.step(n, spanOf(n).change - seconds, scrolledWithin(800, now));
   // A still picture is not redrawn at all.
-  if (clock.moving || owed || scrolledWithin(300, now)) {
+  if (warmed || clock.moving || owed || scrolledWithin(300, now)) {
     planAhead(placeOf(seconds).n);
     draw();
-    drewLastFrame = true;
+    drewLastFrame = !warmed && renderer?.settled();              // (what comes late because of that says nothing about how fast it draws)
   }
   requestAnimationFrame(frame);
 }

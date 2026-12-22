@@ -28,7 +28,7 @@ export function pretendGraphics(schema, keep = null) {
       return slot === undefined ? null : { slot };
     },
     getProgramParameter: () => true, getShaderParameter: () => true, isContextLost: () => false, getShaderInfoLog: () => '', getProgramInfoLog: () => '',
-    getExtension: () => null, getParameter: () => 'pretend', getError: () => 0,
+    getExtension: () => null, getParameter: () => 'pretend', getError: () => 0, getSyncParameter: () => 1,
     drawArrays: () => { drawn++; },
     // the labyrinth is the one picture the page makes for itself
     texImage2D: (...a) => { const pixels = a[a.length - 1]; if (keep && ArrayBuffer.isView(pixels)) keep(pixels); },
