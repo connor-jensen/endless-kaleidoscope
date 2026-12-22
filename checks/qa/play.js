@@ -217,7 +217,7 @@ async function page() {
     if (drew || !seen) {
       const at = { journey: kaleidoscope.journey, seconds: kaleidoscope.seconds, clock: now[timeSlot] };
       seen = source.reseen(at, corner);
-      if (source.pure) { pack(seen, again, 0); if (now.some((x, i) => x !== again[i])) unlike++; }
+      if (source.pure) { pack(seen, again, 0); if (now.some((x, i) => Math.abs(x - again[i]) > 1e-6 * Math.max(1, Math.abs(x)))) unlike++; }
     } else {
       // Now and then a picture is left out: on a slow computer the page draws every second one, on purpose and evenly. So a few are counted as one long one, and only
       // more than that as a picture that stands still

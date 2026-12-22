@@ -209,6 +209,7 @@ src/
   changes/            the transformations, in four groups. index.js lists them, order.js chooses what comes next
   timeline.js         when each scene rests and changes, and the clock the textures drift by
   clock.js            how the time runs on, eased when it is paused or scrolled
+  ahead.js            gets the shaders of the coming scenes ready while one rests, with the clock eased while the graphics are held up
   camera.js           how the camera moves over each layout, and how a change can say where it has to be
   spots.js            the exact places a camera can dive into, layout by layout
   paths.js            smooth lines through random points, and smooth walks

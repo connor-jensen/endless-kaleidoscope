@@ -21,8 +21,8 @@ import { rnd, between } from '../random.js';
 export const MIRRORS = 'mirrors';
 const USUAL = 1;
 const ODDS = {
-  stack: 3, collapse: 3, tilt: 3, unroll: 3, open: 5, unwind: 3, settle: 3, unreel: 3, holes: 2, sink: 2, flatten: 2, curl: 2,
-  drift: 1.5,
+  stack: 3, collapse: 3, tilt: 3, unroll: 3, open: 5, unwind: 3, settle: 3, unreel: 3, crystal: 3, holes: 2, sink: 2, flatten: 2, curl: 2,
+  drift: 1.5, slice: 1.5,
   weave: 1.2, bulge: 0.8,                                   // good, but they take 10 to 15 ms to draw at 3456x2234, where 8.3 is the aim
   fan: 0.15, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
   [MIRRORS]: 1,
@@ -31,8 +31,10 @@ const ODDS = {
 const LIKE = { drift: 'fan' };
 /** Where a kind is not at its best, how readily it is taken between two such scenes, against what it is otherwise. */
 const WEAKER = { drift: (a) => (a.count < 5 ? 0.3 : 1) };        // (stars of three or four mirrors)
+/** That, and what the change itself says of the two: see `odds` in index.js. */
+const readiness = (change, a, b) => (WEAKER[change.kind]?.(a, b) ?? 1) * (change.odds?.(a, b) ?? 1);
 /** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [76, 125], NEEDS = { tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [105, 135], flatten: [105, 135], sink: [80, 125] };
+const SECONDS = [80, 125], NEEDS = { tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [120, 145], flatten: [118, 142], unwind: [122, 146], sink: [80, 125] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
@@ -175,7 +177,7 @@ export function dealer(all) {
         } else {
           const fits = given(at, long, () => (side > 0 ? change.fits(from, sc) : change.fits(sc, from)));
           yield;
-          if (!fits || strict && r(140 + draw) >= (WEAKER[change.kind]?.(...(side > 0 ? [from, sc] : [sc, from])) ?? 1)) continue;
+          if (!fits || strict && r(140 + draw) >= readiness(change, ...(side > 0 ? [from, sc] : [sc, from]))) continue;
         }
         if (strict && !(yield* leads(sc, n + way, [likeOf(change.kind), lastKinds[0]], [from.fam, fam], ahead))) continue;
         put(n, entry);
