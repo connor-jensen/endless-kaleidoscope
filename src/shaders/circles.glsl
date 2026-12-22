@@ -279,7 +279,9 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     if(abs(turn)>PI) turn-=sign(turn)*2.0*PI;
     vec2 here=bentTo(out3,turn,far,bend);
     v=by2(uMove[3],g-here);
-    F=spirals(max(mix(far*far,out3,bend),1e-7),soon);
+    // Which four numbers the neighbours have goes by how far out a seed is, and where they change over both sets have to hold every neighbour, or a side of the cell comes up all at
+    // once. So they change a little sooner than at rest: here the seeds are pulled apart one way as well, and the next number is needed first
+    F=spirals(1.3*max(mix(far*far,out3,bend),1e-7),soon);
     vec2 apart=vec2(F.y-F.x,F.w-F.z), next=F.xz;
     float nearer=dot(v,v)-1e-7, better=seed;
     for(int c=0;c<4;c++){
