@@ -54,7 +54,7 @@ function together([a, b], way, { carry, scale, turn, at }) {
 const begun = (a, b) => Math.min(a.n, b.n) > 0;
 /** What a transformation wishes of the cameras, from its link. */
 const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES && !roomy(b) ? 0.65 : 0 } });
-const rest = (x) => x - 2 * Math.PI * Math.floor(x / (2 * Math.PI));
+const rest = (x, full = 2 * Math.PI) => x - full * Math.floor(x / full);
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
 function likeMiddle(y, size, narrow, four) {
@@ -313,7 +313,7 @@ function ringBeyond({ heart, rings }, far) {
 const BLOOM = {
   kind: 'bloom',
   stages: [42, 42],
-  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && ([FAMILY.ROSE, FAMILY.SUNFLOWER, FAMILY.LAGOONS, FAMILY.FRACTAL].includes(b.fam)
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && ([FAMILY.ROSE, FAMILY.LAGOONS, FAMILY.FRACTAL].includes(b.fam)
     || [FAMILY.MOONS, FAMILY.SNOWFLAKE].includes(b.fam) && (b.count || b.four === a.four && (b.four || b.fam === FAMILY.MOONS))),
   gives(seed) { const four = rnd(seed, 90) < 0.65; return [{ four }, { four, starred: true }]; },
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
@@ -329,16 +329,81 @@ const BLOOM = {
     else if (b.fam === FAMILY.LAGOONS) { edge = EDGE.petals; many = b.power; deep = 0.06; far /= 1 - 2 * deep; }
     else if (b.fam === FAMILY.FRACTAL) { edge = EDGE.petals; many = rnd(n, 93) < 0.5 ? 4 : 8; deep = between(0.08, 0.16, rnd(n, 91)); far /= 1 - 2 * deep; }
     else if (b.fam === FAMILY.SNOWFLAKE) { edge = EDGE.star; many = b.count || 4; far /= 0.9 * b.notch; }
-    else if (b.fam === FAMILY.SUNFLOWER) {
-      const { change, end } = spanOf(way > 0 ? a.n : b.n);
-      edge = EDGE.seeds; far += 0.6;
-      // It starts with few seeds, and more grow round it
-      const share1 = lerp(0.22, 1, opened), young = b.flowRate * (seconds - (way > 0 ? end : change));
-      many = 1.35 * (far / b.R1 * share1) ** 2 + young; drawn /= share1;
-    }
     return { stage: 42, morph: share, layers: [A, B], move: [size, narrow, drawn, far, edge, many, deep, u] };
   },
   link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
 };
 
-export const CHANGES = [HOLES, BULGE, BLOOM];
+// ---------- a room and a sunflower ----------
+// Go by the numbers of a sunflower's seeds and by their angles, and they lie on a grid. Seen from far enough out it is a grid on the screen as well, only bent round the
+// flower's middle, and at some distances from that its cells are square. So the middle drifts off the screen until such a place is in view, the bend straightens
+// out, and every seed has become a cell of a room, turned and as large as it has to be. The room's own picture opens in the middle of every seed. Backwards the rows
+// of a room start to bend, and wind up into spirals.
+
+const GOLDEN = Math.PI * (3 - Math.sqrt(5)), wrapped = (x) => x - 2 * Math.PI * Math.round(x / (2 * Math.PI));
+const by2 = ([a, b, c, d], [x, y]) => [a * x + b * y, c * x + d * y];                // (a matrix is held row by row)
+const times2 = ([a, b, c, d], [e, f, g, h]) => [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h];
+const back2 = ([a, b, c, d]) => { const det = a * d - b * c; return [d / det, -b / det, -c / det, a / det]; };
+const spun = (a) => [Math.cos(a), -Math.sin(a), Math.sin(a), Math.cos(a)];
+/** A matrix as a turn and a stretch along two directions square to each other: its logarithm, for going there evenly. */
+function takenApart(m) {
+  const turn = Math.atan2(m[2] - m[1], m[0] + m[3]), [p, q, , r] = times2(spun(-turn), m), mid = (p + r) / 2, far = Math.hypot((p - r) / 2, q), lean = Math.atan2(q, (p - r) / 2) / 2;
+  return { turn, lean, long: Math.log(mid + far), short: Math.log(mid - far) };
+}
+const unwinds = new WeakMap();
+/** What stays the same all through the change between room a and sunflower b. */
+function unwindOf(a, b) {
+  const kept = unwinds.get(b)?.get(a);
+  if (kept) return kept;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n);
+  // the grid, at the nearest distance from the middle that is far enough off the screen: which seeds are next to each other goes by Fibonacci's numbers
+  let r = 0, grid;
+  for (let i = 3, f = 3, g = 5; r * b.R1 < 2.15; i++) {
+    const s = wrapped(GOLDEN * f), t = wrapped(GOLDEN * g);
+    r = (-f * g / (4 * s * t)) ** 0.25 * (a.four ? 1 : 1.12784);                    // where a grid is least like squares it is nearest to triangles, and that is halfway between
+    grid = [f / (2 * r), g / (2 * r), r * s, r * t];                               // its two steps, one in each column
+    [f, g] = [g, f + g];
+  }
+  if (grid[0] * grid[3] - grid[1] * grid[2] < 0) grid = [grid[1], grid[0], grid[3], grid[2]];
+  if (!a.four && grid[0] * grid[1] + grid[2] * grid[3] < 0) grid = [grid[0] + grid[1], grid[1], grid[2] + grid[3], grid[3]];        // the two steps at sixty degrees, not a hundred and twenty
+  // The seats of the seeds in the room: the middles of its cells, two of them for one seed where they are narrow, or the corners of its triangles. A seed's sides have to come
+  // down on mirrors, so without mirrors across the triangles only every third corner will do.
+  const pair = a.four && a.narrow < 0.7 ? 2 : 1, side = 1.6329932 * a.L1, seats = a.four ? [a.L1, 0, 0, a.L1 * a.narrow * pair] : a.across ? [side * 0.8660254, 0, side / 2, side] : [side * 1.7320508, side * 0.8660254, 0, side * 1.5], first = a.four ? [0, a.L1 * a.narrow * (pair - 1) / 2] : [side * 0.5773503, 0];
+  const ways = a.four ? 4 : 6, way = Math.floor(rnd(n, 94) * ways);
+  const steps = times2(seats, a.four ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]][way] : [[1, 0, 0, 1], [0, -1, 1, 1], [-1, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, -1], [1, 1, -1, 0]][way]);
+  const whole = takenApart(times2(steps, back2(grid)));
+  // which seed goes to the seat in the middle of the screen: the one that is nearest to it anyway
+  const flow = cameraAt(b.n, (change + end) / 2).flow;
+  let seed = 0, least = Infinity;
+  for (let k = Math.floor(r * r - flow) - 60; k < r * r - flow + 60; k++) {
+    const far = Math.hypot((k + flow - r * r) / (2 * r), r * wrapped(GOLDEN * k - whole.turn));
+    if (far < least) { least = far; seed = k; }
+  }
+  const plan = { r, grid: back2(grid), steps, first, whole, seed };
+  if (!unwinds.has(b)) unwinds.set(b, new WeakMap());
+  unwinds.get(b).set(a, plan);
+  return plan;
+}
+const UNWIND = {
+  kind: 'unwind',
+  stages: [43, 43],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.SUNFLOWER,
+  wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
+  frame({ a, b, way, share, seconds, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), { r, grid, steps, first, whole, seed } = unwindOf(a, b), u = 1 - share, n = Math.min(a.n, b.n);
+    const away = glide(u / 0.5), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
+    // from the grid to the screen: a turn, and a stretch that is the same each way for the flower
+    const long = Math.exp(lerp(size, whole.long, grown)), short = Math.exp(lerp(size, whole.short, grown)), map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), from = back2(map);
+    const out = turned([r * B.p0[0], 0], whole.turn), at = first.map((v, i) => lerp(out[i] - B.p0[0] * B.p0[1 + i], v, away)), scale = Math.sqrt(long * short);
+    // where the middle seed is, by number and angle. It glides to its seat
+    const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - seated);
+    const late = 0.12 * rnd(n, 95), open = [ease(0.36, 0.88 + late, u), ease(0.46 - late, 1, u)];
+    return {
+      stage: 43, morph: share, layers: [A, B],
+      move: [...from, ...by2(from, at).map((v) => -v), r, bend, age, angle, b.ease / Math.max(1 - ease(0.39, 0.48, u), 1e-4), rest(seed, b.by), ...map.map((v) => v / scale), ...grid, ...steps, ...first, ...open, scale, Math.exp((whole.long + whole.short) / 2), (scale / B.p0[0]) ** 0.7],
+    };
+  },
+  link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
+};
+
+export const CHANGES = [HOLES, BULGE, BLOOM, UNWIND];
