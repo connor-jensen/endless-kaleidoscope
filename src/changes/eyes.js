@@ -172,6 +172,8 @@ function planOf(a, b, corner, kind = 'curl') {
   plan.meet = corner + 0.1 + Math.max(...[0.2, 0.35, 0.5, 0.7].map((s) => Math.hypot(...viewOf(b.n, secondsAt(s), plan.slip).middle)));
   plan.shut = opens ? FLAT : eyes.period.length ? plan.near / (plan.near + plan.meet) : 0.9;
 
+  if (kind === 'curl') plan.still = viewOf(b.n, secondsAt(0.42), plan.slip);
+
   // Which mirrors are cut along, and how many of their gaps make one ribbon. Some of what goes well together: tiles about as large as the other scene's are when its eye comes in,
   // a room whose repeats nearly fit a turn as they are, and a floor that need not turn far.
   const seen = opens ? { tight: logOf(b.C), long: plan.meet } : eyes.floor(vb, { t: 0.5, plan, far: plan.meet, way: 0, meet: plan.meet, roll: plan.roll }), choices = [];
@@ -248,8 +250,18 @@ function pathAt(plan, share) {
   return (lo + hi) / 2;
 }
 
+/**
+ * What a scene's camera does to its floor while the eye is far off: hardly anything. It zooms and turns round the eye, and the farther that is the faster the picture would go by.
+ * So the floor stays as at one moment, `still`, and takes all that up as the eye comes in. t: how far along that is, and shut: when it may be on screen.
+ */
+function calmed(view, still, t, shut) {
+  const w = ease(0.5 * shut, Math.min(1, 1.3 * shut), t);
+  return { ...view, zoom: lerp(still.zoom, view.zoom, w), turn: lerp(still.turn, view.turn, w), flow: lerp(still.flow, view.flow, w) };
+}
+
 /** The floors at t of the way: where the map is held, how steep it is, and what it is there on the floors of a and b, in ribbons. */
 function floorsOf(plan, t, { va, vb }) {
+  if (plan.still) vb = calmed(vb, plan.still, t, plan.shut);
   const { eyes, mirrors, wide, quarter, unit, from, meet } = plan, settled = ease(0, plan.shut, t), far = t <= 0 ? Infinity : plan.near * (1 - t) / t;
   const found = eyes.floor(vb, { t, plan, far, way: eyes.size ? plan.way * (1 - ease(plan.shut, 1, t)) : plan.way, meet, roll: plan.roll });
   // the room's own: how steep, and where the held point is
@@ -390,7 +402,9 @@ function windOf(a, b, corner) {
 
 /** Where both floors are at t of the way, as floorsOf has it. The map is that of the one whose eye is the nearer. */
 function windsOf(plan, t, views) {
-  const { sides, flat } = plan, now = t < 0.5 ? 0 : 1, side = sides[now], s = Math.abs(2 * t - 1), { eyes, near, meet, roll, shut } = side, round = curled(s), settled = ease(0, shut, s);
+  const { sides, flat } = plan, now = t < 0.5 ? 0 : 1, side = sides[now], s = Math.abs(2 * t - 1);
+  views = views.map((view, k) => calmed(view, sides[k].view, k === now ? s : 0, sides[k].shut));
+  const { eyes, near, meet, roll, shut } = side, round = curled(s), settled = ease(0, shut, s);
   const seen = sides.map((it, k) => it.eyes.floor(views[k], { far: k !== now ? Infinity : near * (1 - round) / Math.max(round, 1e-7), way: it.eyes.size && k === now ? it.way * (1 - ease(shut, 1, s)) : it.way, meet: it.meet, roll: it.roll }));
   const found = seen[now], reach = Math.log(found.long), beyond = reach - Math.log(meet), long = beyond > 0 ? Math.log(meet) + 0.3 * Math.tanh(beyond / 0.3) : reach;
   const own = [found.tight[0] - Math.log(side.unit) - long, found.tight[1] - side.quarter * QUARTER - found.turn], steep = [lerp(flat[0], own[0], settled), flat[1] + settled * nearest(own[1] - flat[1], TURN)], M = polar(Math.exp(steep[0]), steep[1]);
