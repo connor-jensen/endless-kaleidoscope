@@ -175,8 +175,22 @@ vec2 spun(vec2 t, float twist){
   return vec2(0.5*abs(part.z==m ? k.x-k.y : part.x==m ? k.y-k.z : k.z-k.x), 0.27*m);
 }
 
+// Many layouts have every second tile lighter, or light and dark the other way about. But while no whole number of tiles fits round a corner, the mirrors run on through the
+// middles of other tiles, where the picture meets itself but such a count would jump. So before the angles go that swap draws back into one side of each tile, and once the
+// new ones are nearly there it spreads from it again. The front is a mirror's line. Returns whether this place has it. by: how far it is from that side, and how far one
+// can be. swap: how far the front has come, 0 to 1. edge: how far the nearest line is, on the scale `out0`.
+float swapped(float is, vec2 by, float swap, float out0, inout float edge){
+  if(swap>=1.0) return is;
+  if(is<0.5 || swap<=0.0) return 0.0;
+  float d=by.x-swap*by.y;
+  edge=min(edge,abs(d)*out0);
+  return d<0.0 ? 1.0 : 0.0;
+}
+// How far the triangle's far corner is, going from its first one along `dir`: to the third mirror, or the fourth if that is nearer
+float reached(float p, float c, float k){ return c/max(1e-4,p+sqrt(max(p*p+k*c*c,0.0))); }
+
 // What layout L makes of the point z of the triangle: see round_. off: how far it is from each of the first three mirrors, and edge from the nearest of all.
-Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float fit, float wall, vec2 tile, float kind){
+Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float fit, float wall, vec2 tile, float kind, vec3 tall, float swap){
   Fold f=plainFold();
   float grown, k=uMove[1].x, all=mod(met.x+met.y+met.z+(turned ? 1.0 : 0.0),2.0), far=floor(wall/4.0), which=wall-4.0*far;
   f.q=textured(z,turned,m,unit,fit,grown);
@@ -184,9 +198,10 @@ Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 m
   float out0=fit*(1.0+m.w*unit*unit*dot(f.q,f.q))/((1.0+k*dot(z,z))*unit);
   f.edge=edge*out0;
   far=mod(far+(which<0.5 ? met.x : which<1.5 ? met.y : met.z),2.0);
-  if(isDisc(L)) f.tint=0.82+0.18*all;
-  if(isBand(L)) f.tint=0.82+0.18*mod(all+beyond,2.0);
-  float wide=max(which<0.5 ? off.x : which<1.5 ? off.y : off.z,0.0)*out0;      // from the far side, the only one of the quilt's that has a line, and where the cloth swaps light and dark
+  if(isDisc(L)) f.tint=0.82+0.18*swapped(all,vec2(off.z,tall.z),swap,out0,f.edge);
+  if(isBand(L)) f.tint=0.82+0.18*swapped(mod(all+beyond,2.0),vec2(off.z,tall.z),swap,out0,f.edge);
+  vec2 by=which<0.5 ? vec2(off.x,tall.x) : which<1.5 ? vec2(off.y,tall.y) : vec2(off.z,tall.z);
+  float wide=max(by.x,0.0)*out0;      // from the far side, the only one of the quilt's that has a line, and where the cloth swaps light and dark
   if(isQuilt(L)) f.edge=min(wide, f.edge+0.03*L.anim.x/(1.0001-L.anim.x));        // along the others it is drawn thinner and thinner. anim.x: 1 where none is left of it
   if(isQuilt(L)) f.tint=(0.90+0.10*far)*mix(1.06,0.80,beyond);
   if(abs(L.family-5.0)<0.5){                       // which way its triangle faces, as the light sees it, goes through the same mirrors
@@ -197,14 +212,15 @@ Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 m
   if(isLimit(L)){
     float S=L.p0.x;
     f.odd=L.p0.y>0.5 ? kind : all;                 // while new rows come, rowed() knows
+    if(f.odd<1.5) f.odd=swapped(f.odd,vec2(off.z,tall.z),swap,out0,f.edge);
     f.q=spun(L.p0.y>0.5 ? tile : f.q/S-vec2(0.5,0.0),L.p1.y);
     f.edge/=S; f.size/=S;
     f.tint=f.odd>1.5 ? 0.9 : 1.06;
   }
   if(L.family>29.5){
     f.tint=shade;
-    f.odd=far;
     if(L.p1.z>0.5) f.edge=wide;
+    f.odd=swapped(far,by,L.p1.z>0.5 ? swap : 1.0,out0,f.edge);
   }
   return f;
 }
@@ -299,12 +315,19 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   if(away>=0.0) edge=away;
 
   // When a tile's texture changes: it spreads from one corner, or from the side across from it, or from all its sides
-  float flags=floor(uMove[4].w), soon=uMove[4].w-flags-0.5, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order=2.0*edge/(plain*uMove[4].z);
-  if(kind>0.5){ order=clamp(2.0*d3/(plain*c),0.0,1.0); if(kind>1.5) order=1.0-order; }
+  float flags=floor(uMove[4].w), soon=uMove[4].w-flags-0.5, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order;
+  // how far each corner is from the mirror across from it. The last of the old texture, and the first of the new, has to lie on a mirror: off them all it would be loose specks
+  float tip=reached(-dot(third,way),c,k), near0=reached(-third.x,c,k);
+  if(c4>0.0) tip=min(tip,reached(sqrt(max(1.0-k*c4*c4,0.0)),c4,k));
+  vec3 tall=vec3(tip*way.y,near0*way.y,0.5*c);
+  if(kind<0.5) order=1.0-off.x/tall.x*(1.0+k*tip*tip)/plain;
+  else order=kind>1.5 ? 1.0-2.0*d3/(plain*c) : 2.0*d3/(plain*c);
+  order=clamp(order,0.0,1.0);
+  float swaps=fract(uMove[5].z), swapA=clamp(1.0-2.0*swaps,0.0,1.0), swapB=swaps>0.9985 ? 1.0 : clamp(2.0*swaps-1.0,0.0,1.0);
   float wallB=floor(uMove[5].z/8.0), lead=0.5*abs(soon), outer=clamp(rad/2.2,0.0,1.0);
   float w=uMorph;
   if(w>0.0 && w<1.0){
-    w=swept(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), soon>0.0 ? outer : 1.0-outer, lead));
+    w=swept(mix(order+0.48*order*(1.0-order)*(noise(z*4.0+7.7)-0.5), soon>0.0 ? outer : 1.0-outer, lead));
     // Where a tile is only a few pixels wide the front is as sharp as they are, and so many looks at a pixel need only one texture each
     float few=px*size*plain/(4.0*uMove[4].z);
     w=clamp((w-0.5)*(1.0+60.0*smoothstep(0.03,0.15,few))+0.5,0.0,1.0);
@@ -313,11 +336,11 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
 
   if(!first){
     if(w<0.5){
-      Fold f=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,uMove[5].z-8.0*wallB,tile,tileKind);
+      Fold f=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,floor(uMove[5].z)-8.0*wallB,tile,tileKind,tall,swapA);
       if(dwindles(A)) s.crowding=px*f.size/roomOf(A);
       s.w=0.0; s.F=fields(A,uStyle[0],f,px,rad,1.0);
     } else {
-      Fold f=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,tile,tileKind);
+      Fold f=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,tile,tileKind,tall,swapB);
       if(dwindles(B)) s.crowding=px*f.size/roomOf(B);
       s.w=1.0; s.F=fields(B,uStyle[1],f,px,rad,1.0); s.style=uStyle[1];
     }
@@ -325,11 +348,11 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   }
   Fold fa=plainFold(), fb=plainFold();
   if(w<1.0){
-    fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,uMove[5].z-8.0*wallB,tile,tileKind);
+    fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,floor(uMove[5].z)-8.0*wallB,tile,tileKind,tall,swapA);
     if(dwindles(A)) s.crowding=px*fa.size/roomOf(A);
   }
   if(w>0.0){
-    fb=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,tile,tileKind);
+    fb=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,tile,tileKind,tall,swapB);
     if(dwindles(B)) s.crowding=max(s.crowding,px*fb.size/roomOf(B));
   }
   mostLooks=isQuilt(A) && w<0.5 || isQuilt(B) && w>=0.5 || w>0.0 && w<1.0 ? 3.0 : 6.0;

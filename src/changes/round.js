@@ -484,12 +484,14 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
     }
     return L;
   });
+  // how far every second tile's own light and dark have drawn back, up to a half, and the new ones' have spread: see swapped() in round.glsl. (A limit's do while its last rows come.)
+  const swaps = 0.5 * (glide((s - (a.fam === FAMILY.LIMIT ? 0.33 : 0)) / 0.24) + glide((s - 0.68) / 0.31));
   const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order;
   const spin = at(-turn);
   return {
     stage: 20, layers: mine, morph: a.fam === FAMILY.LIMIT ? glide((s - ROWS) / (0.96 - ROWS)) : glide((share - 0.08) / 0.84),
     move: [...pan, ...times(spin, w), k, shape.band * Math.sqrt(Math.abs(k)), shape.quilt * Math.sqrt(Math.abs(k)) / steep, plan.A.way.c / c, ...move[0], ...move[1], ...along, ...third,
-      c, c4, inside(shape), flags + 0.5 + plan.spread, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall + 8 * plan.B.wall, plan.B.way.c / c, ...plan.A.texture, ...plan.B.texture],
+      c, c4, inside(shape), flags + 0.5 + plan.spread, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall + 8 * plan.B.wall + 0.999 * swaps, plan.B.way.c / c, ...plan.A.texture, ...plan.B.texture],
   };
 }
 
