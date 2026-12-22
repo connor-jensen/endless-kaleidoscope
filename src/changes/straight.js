@@ -93,7 +93,7 @@ const weave = {
 // swing back together to a square, with the new scene in it, while the third shrinks to nothing and takes the other two kinds of face with it.
 const CLOSED = 0.42;                                        // when the faces are closed
 /** When the room is there, and its walls may bend. */
-const BENT = 0.72;
+const BENT = 0.78;
 const polar = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
 /** Where a point of the layout is on screen. */
 const shown = (view, y) => spun([(y[0] - view.pan[0]) / view.zoom, (y[1] - view.pan[1]) / view.zoom], view.turn);

@@ -302,24 +302,24 @@ bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown 
 // at rest in the layout, and the same for B. uMove[3]: for A along both axes and for B, 1 if there is a mirror along the middle, and 0 if a band just goes out of sight at its sides.
 // uMove[4] and [5]: for A and for B the point in the layout in the middle of its first tile, and which way the first axis runs there.
 
-// How far along an axis of its layout the floor shown at r is, seen from the middle of the first tile. w and rest: how wide a band is now and at rest, folds: as above. out1: how far past the band this is
-float along(float r, float both, float w, float rest, float folds, float zoom, out float out1){
+// How far along an axis of its layout the floor shown at r is, seen from the middle of the first tile. w and rest: how wide a band is now and at rest, folds: as above. And how far past the band this is
+vec2 along(float r, float both, float w, float rest, float folds, float zoom){
   float i=floor(r/both+0.5), x=r-i*both;
-  out1=abs(x)-0.5*w;
-  return i*rest+(folds>0.5 ? (x<0.0 ? -1.0 : 1.0)*(0.5*rest+out1*zoom) : x*zoom);
+  float past=abs(x)-0.5*w;
+  return vec2(i*rest+(folds>0.5 ? (x<0.0 ? -1.0 : 1.0)*(0.5*rest+past*zoom) : x*zoom), past);
 }
 bool pleat(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   vec2 d=p-uMove[0].xy, u=vec2(cos(uMove[0].z),sin(uMove[0].z)), r=vec2(dot(d,u),dot(d,vec2(-u.y,u.x)));
-  vec2 both=vec2(uMove[1].x+uMove[1].z,uMove[2].x+uMove[2].z), past, pastB;
-  vec2 ya=vec2(along(r.x,both.x,uMove[1].x,uMove[1].y,uMove[3].x,A.cam.w,past.x), along(r.y,both.y,uMove[2].x,uMove[2].y,uMove[3].y,A.cam.w,past.y));
-  vec2 yb=vec2(along(r.x-0.5*both.x,both.x,uMove[1].z,uMove[1].w,uMove[3].z,B.cam.w,pastB.x), along(r.y-0.5*both.y,both.y,uMove[2].z,uMove[2].w,uMove[3].w,B.cam.w,pastB.y));
+  vec2 both=vec2(uMove[1].x+uMove[1].z,uMove[2].x+uMove[2].z);
+  vec2 ax=along(r.x,both.x,uMove[1].x,uMove[1].y,uMove[3].x,A.cam.w), ay=along(r.y,both.y,uMove[2].x,uMove[2].y,uMove[3].y,A.cam.w), past=vec2(ax.y,ay.y);
+  vec2 bx=along(r.x-0.5*both.x,both.x,uMove[1].z,uMove[1].w,uMove[3].z,B.cam.w), by=along(r.y-0.5*both.y,both.y,uMove[2].z,uMove[2].w,uMove[3].w,B.cam.w);
   // past is above 0 in the bands of B, and says there how far the next tile of A is; and the other way round in those of A
   bool isB=past.x+past.y>0.0, strip=past.x*past.y<0.0;
   float edge=strip ? 0.7071*abs(past.x+past.y) : 1.0, narrow=min(min(uMove[1].x,uMove[1].z),min(uMove[2].x,uMove[2].z));
   Layer L=A;
   if(isB) L=B;
   vec4 lie=isB ? uMove[5] : uMove[4];
-  vec2 y=isB ? yb : ya;
+  vec2 y=isB ? vec2(bx.x,by.x) : vec2(ax.x,ay.x);
   float zoom=L.cam.w;
   s.crowding=0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow));
   if(first && s.crowding>0.12) return false;
