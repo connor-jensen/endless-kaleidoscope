@@ -85,7 +85,7 @@ Fold inGasket(Layer L, vec2 z, mat2 J, vec2 G, bool outer, float done){
   else {
     float a=(floor(atan(z.y,z.x)/(2.0*gap))+0.5)*2.0*gap;
     vec2 e=vec2(cos(a),-sin(a));
-    float wide=t*mix(3.5,1.0,uMove[1].x);          // while the wall is still far off there is much more room here, and what is in it is larger to match
+    float wide=t*mix(2.0,1.0,uMove[1].x);          // while the wall is still far off there is much more room here, and what is in it is larger to match
     u=(cmul(z,e)-vec2(1.0/c,0.0))/wide;
     float b=0.57735027/tan(0.25*PI+0.5*gap); b=(b-1.0)/(b+1.0)*smoothstep(0.5,1.0,done);
     vec2 q=vec2(1.0,0.0)-b*u, D=cmul(cdiv(vec2(1.0-b*b,0.0),cmul(q,q)),e)/wide;
