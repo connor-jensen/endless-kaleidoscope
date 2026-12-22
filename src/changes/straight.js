@@ -1,3 +1,149 @@
 // Straight-edged tiles: stages 10 to 19. What goes in here is at the top of index.js.
 
-export const CHANGES = [];
+import { FAMILY } from '../scenes.js';
+import { cameraAt, panOf } from '../camera.js';
+import { spanOf } from '../timeline.js';
+import { ease, glide, lerp } from '../math.js';
+import { rnd, between } from '../random.js';
+
+const FULL = 2 * Math.PI;
+
+// ---------- 10. Weave: one tiling opens up between the tiles of another ----------
+// See straight.glsl. A tiling is given as [kind, how long its sides are, how long the others are or where its lines lie, how many axes], in its layout's own units.
+// A layout with no straight-edged tiles of its own is cut up as a star with its own number of points.
+
+const TILED = [FAMILY.ROOM, FAMILY.INTERLOCK, FAMILY.TRACERY, FAMILY.PENROSE, FAMILY.WEDGE, FAMILY.ORIGAMI, FAMILY.TWELVEFOLD, FAMILY.BLOCKS];
+/** How large tiles should be, seen on screen. Smaller ones go together, `by` by `by`, or there would be too many to follow. */
+const ROOMY = 0.8;
+/** The cells of a room with walls so far apart, whichever layout stands in it, or null. */
+function wallsOf(sc) {
+  if (sc.fam === FAMILY.TRACERY) return sc.four ? { x: sc.R1, y: sc.R1 } : { tall: Math.SQRT2 * 0.61237244 * sc.R1 };
+  if (![FAMILY.ROOM, FAMILY.INTERLOCK, FAMILY.BLOCKS].includes(sc.fam)) return null;
+  return sc.four ? { x: sc.L1, y: sc.L1 * (sc.narrow ?? 1) } : { tall: Math.SQRT2 * sc.L1 };
+}
+const nearest = (x, step) => Math.round(x / step) * step;
+/**
+ * The tiling that scene sc is taken for: [tiling, a corner of it], `heart`, a point near `at` that its mirrors turn about, which way they cross there (so many of them), and
+ * how long its sides are. middle: whether to have the middle of a tile there, and not a corner.
+ */
+function tilingOf(sc, zoom, at, middle, long) {
+  const walls = wallsOf(sc);
+  // Penrose's own tiles: each side is a step along one of five axes, and with their lines moved over by a tenth they make the very tiling that foldPenrose cuts out
+  if (sc.fam === FAMILY.PENROSE) return { tiling: [2, sc.tile, -0.1, 5], corner: [0, 0], heart: [0, 0], mirrors: 5, long: sc.tile };
+  if (!walls) {
+    const count = sc.count, axes = sc.fam === FAMILY.TWELVEFOLD ? 6 : count % 3 === 0 && count > 6 ? (count === 12 ? 6 : 3) : count % 2 ? count : count === 4 ? 4 : count / 2;
+    return { tiling: [2, long * zoom, axes % 2 ? 0.2 : 0, axes], corner: [0, 0], heart: [0, 0], mirrors: count, long: long * zoom };
+  }
+  if (walls.tall) {
+    const side = 1.1547005 * walls.tall, by = Math.max(1, Math.round(ROOMY * 1.2 / (side / zoom)));
+    const e = [side * Math.cos(Math.PI / 6), side / 2], i = Math.round((at[0] - walls.tall / 1.5) / e[0]), k = Math.round((at[1] - i * e[1]) / side), heart = [walls.tall / 1.5 + i * e[0], i * e[1] + k * side];
+    return { tiling: [1, side * by, 0, 3], corner: heart, heart, mirrors: 6, long: side * by };
+  }
+  const { x, y } = walls, by = Math.max(1, Math.round(ROOMY / (Math.sqrt(x * y) / zoom))), size = [x, y], half = middle && by % 2 ? 0 : 0.5;
+  const heart = size.map((s, i) => nearest(at[i] - half * s, s) + half * s);
+  return { tiling: [0, x * by, y * by, 2], corner: middle ? heart.map((h, i) => h - by * size[i] / 2) : heart, heart, mirrors: x === y ? 4 : 2, long: Math.sqrt(x * y) * by };
+}
+
+/** Where scene sc's camera is: the point of the layout in the middle of the screen, the turn, and the zoom. */
+function viewOf(sc, seconds) {
+  const view = cameraAt(sc.n, seconds);
+  return { pan: panOf(view), turn: view.turn, zoom: Math.exp(view.zoom) };
+}
+const spun = ([x, y], a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+const lcm = (a, b) => { let m = a; while (m % b) m += a; return m; };
+/** Where three lines met in one point there would be no telling which two cross first, and in a symmetrical picture they often would. So one tiling is moved over by about a pixel. */
+const ASKEW = [0.00131, 0.00083];
+const lies = new WeakMap();
+/**
+ * How the two tilings lie on the ground, which is settled for the whole change: about as the cameras have them when it is half done, but moved a little, so that a point
+ * that mirrors of the one turn about lies on such a point of the other, and some of their mirrors on one another. Then the picture is symmetrical all the way.
+ */
+function lieOf(a, b) {
+  let lie = lies.get(a);
+  if (lie?.b === b) return lie;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)], long = between(0.55, 0.85, rnd(n, 121));
+  const A = tilingOf(a, from.zoom, from.pan, rnd(n, 122) < 0.5, long), where = A.heart.map((h, i) => (h - from.pan[i]) / from.zoom), off = to.turn - from.turn;
+  const guess = spun(where, -off).map((v, i) => v * to.zoom + to.pan[i]);
+  let middle = rnd(n, 123) < 0.5, turn = nearest(off, Math.PI / lcm(A.mirrors, 12));
+  let B = tilingOf(b, to.zoom, guess, middle, long);
+  turn = nearest(off, Math.PI / lcm(A.mirrors, B.mirrors));
+  if (A.tiling[0] === B.tiling[0] && A.tiling[0] < 2) {     // tilings of one kind may not lie exactly on one another
+    if (A.tiling[0] === 1 || rnd(n, 124) < 0.5) turn = nearest(off - Math.PI / A.mirrors, 2 * Math.PI / A.mirrors) + Math.PI / A.mirrors;
+    else { turn = nearest(off, Math.PI / 2); B = tilingOf(b, to.zoom, guess, rnd(n, 122) >= 0.5, long); }
+  }
+  // sides about as long, too
+  const scale = Math.min(1.3 * to.zoom, Math.max(to.zoom / 1.3, B.long / A.long * from.zoom)), heart = spun(where, -turn);
+  lie = { b, from, to, turn, scale, A, B, offset: B.heart.map((h, i) => h - scale * heart[i] + ASKEW[i] * scale) };
+  lies.set(a, lie);
+  return lie;
+}
+
+/** An interlocking floor whose sides have only this much of their bend left. */
+const straightened = (layer, left) => ({ ...layer, p1: [layer.p1[0] * left, layer.p1[1] * left, ...layer.p1.slice(2)] });
+
+const weave = {
+  kind: 'weave', stages: [10, 10],
+  fits: (a, b) => TILED.includes(a.fam) && TILED.includes(b.fam),
+  frame({ a, b, share, seconds, layers }) {
+    const { from, turn, scale, offset, A, B } = lieOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)];
+    const t = Math.min(0.99999, Math.max(0.00001, glide(share))), facing = lerp(now.turn, then.turn - turn, ease(0, 1, share));
+    const offA = from.pan.map((v, i) => (v - now.pan[i]) * (1 - t) / now.zoom), offB = spun(offset.map((v, i) => v - then.pan[i]), turn).map((v) => v * t / then.zoom);
+    return {
+      stage: 10, morph: t,
+      move: [(1 - t) * from.zoom / now.zoom, t * scale / then.zoom, offA[0] + offB[0], offA[1] + offB[1],  facing % FULL, t, 1, a.fam === FAMILY.INTERLOCK ? 1 : 0,
+        from.zoom, 0, ...from.pan,  scale * Math.cos(turn), -scale * Math.sin(turn), ...offset,  ...A.tiling, ...B.tiling, ...A.corner, ...B.corner],
+      layers: a.fam === FAMILY.INTERLOCK ? [straightened(layers[0], 1 - ease(0, 0.6, share)), layers[1]] : layers,
+    };
+  },
+};
+
+// ---------- 11. Tilt: a stack of cubes turns till one kind of face closes edge-on, and opens again as the squares of a room ----------
+// The three edges of a cube are three arrows on screen. Two of them swing apart till they lie in one line, and the faces between them are closed. Then they
+// swing back together to a square, with the new scene in it, while the third shrinks to nothing and takes the other two kinds of face with it.
+const CLOSED = 0.42;                                        // when the faces are closed
+const polar = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+/** Where a point of the layout is on screen. */
+const shown = (view, y) => spun([(y[0] - view.pan[0]) / view.zoom, (y[1] - view.pan[1]) / view.zoom], view.turn);
+/** And the other way. */
+const under = (view, p) => spun(p, -view.turn).map((v, i) => v * view.zoom + view.pan[i]);
+const tilts = new WeakMap();
+/** What is settled for the whole change: which faces go, and which corner of a cube becomes which corner of the room. */
+function tiltOf(a, b) {
+  let plan = tilts.get(a);
+  if (plan?.b === b) return plan;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)];
+  const axis = Math.floor(3 * rnd(n, 121)), origin = [Math.SQRT2 * a.L1 / 1.5, 0], px = (from.pan[0] - origin[0]) / a.side * 0.57735027, py = (from.pan[1]) / a.side;
+  const corner = [Math.round(-px - py / 3), Math.round(px - py / 3)];
+  corner.push(-corner[0] - corner[1]);
+  const starts = -Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + from.turn, k = Math.round((starts - to.turn - Math.PI / 4) / (Math.PI / 2));
+  const step = [b.L1, b.L1 * b.narrow].map((v) => (b.across ? v / 2 : v)), off = b.across ? 0 : 0.5;
+  const place = under(to, shown(from, placeIn(a, origin, corner))).map((v, i) => (Math.round(v / step[i] - off) + off) * step[i]);
+  plan = { b, axis, origin, corner, k, long: k % 2 ? [step[1], step[0]] : step, place };
+  tilts.set(a, plan);
+  return plan;
+}
+/** Where a corner of a cube is in the blocks' layout. */
+const placeIn = (a, origin, [x, y, z]) => [origin[0] + a.side * 0.8660254 * (y - x), origin[1] + a.side * (z - (x + y) / 2)];
+
+const tilt = {
+  kind: 'tilt', stages: [11, 11],
+  fits: (a, b) => a.fam === FAMILY.BLOCKS && b.fam === FAMILY.ROOM && b.four,
+  frame({ a, b, share, seconds, layers }) {
+    const { axis, origin, corner, k, long, place } = tiltOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share);
+    const facing = lerp(-Math.PI / 6 + 2 * Math.PI / 3 * (axis - 1) + Math.PI + now.turn, then.turn + (k + 0.5) * Math.PI / 2, over);
+    const apart = Math.PI * (share < CLOSED ? 2 / 3 + ease(0, CLOSED, share) / 3 : 1 - ease(CLOSED, 1, share) / 2), first = ease(0, CLOSED, share), unit = a.side / now.zoom;
+    const last = unit * (1 - ease(0.1, 1, share)), edges = [];
+    edges[axis] = polar(last, facing + Math.PI);
+    edges[(axis + 1) % 3] = polar(lerp(unit, long[0] / then.zoom, first), facing - apart / 2);
+    edges[(axis + 2) % 3] = polar(lerp(unit, long[1] / then.zoom, first), facing + apart / 2);
+    const [p, q] = [shown(now, placeIn(a, origin, corner)), shown(then, place)], turned = k * Math.PI / 2;
+    return {
+      stage: 11, morph: t,
+      move: [...edges.flat(), lerp(p[0], q[0], over), lerp(p[1], q[1], over),  ...corner, axis,  t, share >= CLOSED ? 1 : 0, ...place,
+        ...long, Math.round(Math.cos(turned)), Math.round(Math.sin(turned)),  last, share < CLOSED ? 0 : ease(0, 0.35, Math.sin(apart))],
+      layers,
+    };
+  },
+};
+
+export const CHANGES = [tilt];
