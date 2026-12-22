@@ -92,6 +92,9 @@ let W = 48, H = 32, N = W * H, STEP: Float = 5e-4, ABOUT = 22
 /// Frames either side over which a bend in a point's line is measured: see play.js.
 let SHORT = 2, LONG = 8, KEPT = 2 * LONG + 1
 /// Tiles this many times smaller than life are too small to tell how their speed changes: a point passes from one to the next in a few frames.
+/// Breaks in the speed are held against this many points at least. Some point or other always bends, as where it lies passes a mirror. In tiles so small that a dozen are left to go by, two
+/// or three such would be a good part of the picture.
+let FEW = N / 4
 let CROWD: Float = 6
 /// What is kept of each frame for the graph: see qa.py, which reads them in this order.
 let KINDS = 13
@@ -260,8 +263,8 @@ func handle(_ job: Job) {
             if f >= 2 * LONG {
                 let m = f - LONG, pace = Float(max(1, number(m, 1), number(m + 1, 1), number(m - 1, 1)))
                 var over = bends.filter { $0 > job.corner * pace }, hard = jolts.filter { $0 > job.jolt * pace * pace }
-                keep(m, .corner, Float(over.count) / Float(max(bends.count, N / 20))); keep(m, .cornerSize, quantile(&over, 0.5))
-                keep(m, .jolt, Float(hard.count) / Float(max(jolts.count, N / 20))); keep(m, .joltSize, quantile(&hard, 0.5))
+                keep(m, .corner, Float(over.count) / Float(max(bends.count, FEW))); keep(m, .cornerSize, quantile(&over, 0.5))
+                keep(m, .jolt, Float(hard.count) / Float(max(jolts.count, FEW))); keep(m, .joltSize, quantile(&hard, 0.5))
             }
             if let drawn {
                 let now = drawn.contents().bindMemory(to: Float.self, capacity: n * PW * PH * 3) + i * PW * PH * 3
