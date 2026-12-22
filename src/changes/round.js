@@ -564,8 +564,8 @@ const needs = (a, b) => {
 const COSTS = { SPOTS: 5.1, FILIGREE: 4.9, AGATE: 4.7, CRYSTALS: 4.2, KNOTS: 3.8, QUASICRYSTAL: 3.6, CAUSTICS: 3.5, POLYPS: 3.4, STRATA: 3.3, CHLADNI: 3.2, MARBLE: 3, SILK: 2.8, GIRIH: 2.8, VEINS: 2.8, LABYRINTH: 2, WHIRLPOOLS: 1.7 };
 const costs = new Map(Object.entries(COSTS).map(([name, cost]) => [RECIPE[name], cost])), CROWDED = [[DISC, 1.2], [BAND, 1.05], [QUILT, 0.92], [LIMIT, 0.69]];
 const slowest = (...two) => (CROWDED.find(([fam]) => two.some((sc) => sc.fam === fam))?.[1] ?? 0.5) * two.reduce((sum, sc) => sum + (costs.get(sc.recipe) ?? 3.5), 0);
-/** A quilt whose patches have three corners, and are small. While it forms or goes, one of those may cross the screen, and next to it everything races. To go slower there would only keep it on screen for longer. */
-const sharp = (sc) => !sc.four && sc.R1 < 1.68;
+/** A quilt whose patches are small, for how many corners they have. While it forms or goes, one of those may cross the screen, and next to it everything races. To go slower there would only keep it on screen for longer. */
+const sharp = (sc) => sc.R1 < (sc.four ? 1.25 : 1.68);
 const make = (kind, from, to) => ({
   kind, stages: [20, 20],
   fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b) && !(a.fam === QUILT && sharp(a)),
