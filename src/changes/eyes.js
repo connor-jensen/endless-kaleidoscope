@@ -31,15 +31,16 @@ const angleOf = (z) => Math.atan2(z[1], z[0]);
 /** Takes a turn to the one nearest to 0 that looks the same. */
 const nearest = (x, every) => x - every * Math.round(x / every);
 
-/** The families of parallel mirrors a room has: the way across them, how far apart they are, where the first is, and how far along them the room repeats. */
+/** The families of parallel mirrors a room has: the way across them, how far apart they are, where the first is, how far along them the room repeats, and
+ * where along them it looks the same turned half round, there and every half repeat on, if anywhere. */
 function mirrorsOf({ four, across, narrow, L1 }) {
   if (four) {
-    const step = across ? 0.5 : 1, first = across ? 0 : 0.5, list = [0, 1].map((k) => { const size = L1 * (k ? narrow : 1); return { angle: k * QUARTER, gap: step * size, first: first * size, again: 2 * step * L1 * (k ? 1 : narrow) }; });
-    if (across && narrow > 0.999) for (const k of [0.5, 1.5]) list.push({ angle: k * QUARTER, gap: Math.SQRT1_2 * L1, first: 0, again: Math.SQRT2 * L1 });
+    const step = across ? 0.5 : 1, first = across ? 0 : 0.5, list = [0, 1].map((k) => { const size = L1 * (k ? narrow : 1); return { angle: k * QUARTER, gap: step * size, first: first * size, again: 2 * step * L1 * (k ? 1 : narrow), half: first * L1 * (k ? 1 : narrow) }; });
+    if (across && narrow > 0.999) for (const k of [0.5, 1.5]) list.push({ angle: k * QUARTER, gap: Math.SQRT1_2 * L1, first: 0, again: Math.SQRT2 * L1, half: 0 });
     return list;
   }
-  const tall = Math.SQRT2 * L1, list = [0, 1, 2].map((k) => ({ angle: k * TURN / 3, gap: tall, first: -tall / 3, again: 2 * tall / (across ? Math.sqrt(3) : Math.sqrt(1 / 3)) }));
-  if (across) for (let k = 0; k < 3; k++) list.push({ angle: k * TURN / 3 - TURN / 12, gap: tall / Math.sqrt(3), first: 0, again: 2 * tall });
+  const tall = Math.SQRT2 * L1, list = [0, 1, 2].map((k) => ({ angle: k * TURN / 3, gap: tall, first: -tall / 3, again: 2 * tall / (across ? Math.sqrt(3) : Math.sqrt(1 / 3)), half: across ? 0 : null }));
+  if (across) for (let k = 0; k < 3; k++) list.push({ angle: k * TURN / 3 - TURN / 12, gap: tall / Math.sqrt(3), first: 0, again: 2 * tall, half: tall / 3 });
   return list;
 }
 
@@ -107,35 +108,77 @@ const EYES = {
   }),
 };
 
+// ---------- open ----------
+// The same floors and ribbons, but here the eye does not come from anywhere. The camera falls into it, and the room lies in there: what was a point opens up, and the arms that ran
+// down into it come to an end on a flat floor, which grows until it is all there is. Instead of the logarithm the map is its kin asinh, which is flat out to about 1 and a
+// logarithm from there on. That turns half round two points, one at either end of the opening, so there both patterns have to look the same turned half round.
+// The room's ribbons are widest in the eye, and taper off along the arms.
+const DEEP = -6;                                            // how small the opening is at first, as a logarithm: about two pixels
+const FLAT = 0.2;                                           // how far along the way back the opening is as large as the screen
+const TAPER = [0.3, 3];                                     // from where to where a spiral's ribbons widen, as logarithms of how many openings away: see eyes.glsl
+function opening(b) {
+  const { C } = b, around = mul(C, [0, Math.PI / 2]);        // from the middle to either of the two points, on the floor
+  /** What the spiral's floor has beside C times the logarithm of a place on screen. */
+  const rest = (view) => add(mul(C, [view.zoom - Math.log(R0), -view.turn - angleOf(b.dir)]), [0.5 - view.flow, 0.5]);
+  /** How large the opening is, as a logarithm, and how it is turned, if the floor's middle is to stay at `lock`. */
+  const small = (view, lock) => div(less(add(lock, mul(C, [Math.LN2, 0])), rest(view)), C);
+  return {
+    period: [mul(C, [0, TURN])], cuts: SQUARES, around,
+    /** The floor's middle, out of all that will do: so that the opening is as small as it has to be when the spiral is at rest, and lies the right way when it is large. */
+    lockFor(atRest, wanted, atMeet) {
+      const base = less(add(rest(atRest), mul(C, [DEEP, 0])), around).map(Math.round), found = [];
+      for (let i = -12; i <= 12; i++) for (let k = -12; k <= 12; k++) {
+        const lock = add(add(base, [i, k]), around), size = small(atRest, lock)[0], turn = small(atMeet, lock)[1];
+        found.push({ lock, off: Math.abs(nearest(turn - wanted, TURN)) + 2 * Math.abs(size - DEEP) });
+      }
+      return found.sort((p, q) => p.off - q.off)[0].lock;
+    },
+    floor(view, { t, plan }) {
+      const [size, turn] = small(view, plan.lock), span = (Math.log(plan.meet) - plan.deep + Math.log(FLAT)) / (1 - FLAT);
+      const long = t <= 0 ? Infinity : Math.exp(plan.deep - Math.log(t) + span * (1 - t) + ease(0.35, 1, t) * (size - plan.deep));
+      return { at: view.middle, long, turn, tight: logOf(C), native: plan.lock, small: size };
+    },
+  };
+}
+
 // ---------- one change ----------
 const plans = new WeakMap();
 const STEPS = 160;
 
 /** Everything about one change that is settled once. */
-function planOf(a, b, corner) {
+function planOf(a, b, corner, opens = false) {
   const held = plans.get(b);
-  if (held?.a === a && held.corner === corner) return held;
+  if (held?.a === a && held.corner === corner && held.opens === opens) return held;
   const n = Math.min(a.n, b.n), onward = a.n < b.n, r = (salt) => rnd(n, 3000 + salt), { change, end } = spanOf(n), secondsAt = (share) => lerp(change, end, onward ? share : 1 - share);
-  const eyes = EYES[b.fam](b), plan = { a, b, corner, eyes, near: 2, roll: between(0.45, 1, r(1)), step: 0, slip: homeward(b, viewOf(b.n, secondsAt(0.6))) };
+  const eyes = opens ? opening(b) : EYES[b.fam](b), plan = { a, b, corner, opens, eyes, near: 2, roll: between(0.45, 1, r(1)), step: 0, slip: homeward(b, viewOf(b.n, secondsAt(0.6))) };
   const meet = secondsAt(0.3), va = viewOf(a.n, meet), vb = viewOf(b.n, meet, plan.slip);
 
   // The nearest that an eye can be while none is on screen. From there on, everything has to meet itself round it.
   plan.meet = corner + 0.1 + Math.max(...[0.2, 0.35, 0.5, 0.7].map((s) => Math.hypot(...viewOf(b.n, secondsAt(s), plan.slip).middle)));
-  plan.shut = eyes.period.length ? plan.near / (plan.near + plan.meet) : 0.9;
+  plan.shut = opens ? FLAT : eyes.period.length ? plan.near / (plan.near + plan.meet) : 0.9;
 
   // Which mirrors are cut along, and how many of their gaps make one ribbon. Some of what goes well together: tiles about as large as the other scene's are when its eye comes in,
   // a room whose repeats nearly fit a turn as they are, and a floor that need not turn far.
-  const seen = eyes.floor(vb, { far: plan.meet, way: 0, meet: plan.meet, roll: plan.roll }), choices = [];
+  const seen = opens ? { tight: logOf(b.C), long: plan.meet } : eyes.floor(vb, { far: plan.meet, way: 0, meet: plan.meet, roll: plan.roll }), choices = [];
   for (const mirrors of mirrorsOf(a)) for (const gaps of [1, 2, 3]) for (const quarter of [0, 1, 2, 3]) for (const { unit, from, again } of eyes.cuts[quarter % 2]) {
     const wide = gaps * mirrors.gap, [across, along] = (eyes.period.length ? mul(eyes.period[0], polar(1 / unit, -quarter * QUARTER)) : [0, 0]).map((x) => (Math.abs(x) < 1e-6 ? 0 : Math.abs(x)));
-    if (Math.round(across) % 2 && gaps !== 2) continue;                 // then a ribbon meets its own mirror image, and has to be one
+    if ((Math.round(across) % 2 || opens) && gaps !== 2 || opens && mirrors.half === null) continue;      // then a ribbon meets its own mirror image, and has to be one
     const turns = eyes.size === 1.11 ? common(Math.round(across), Math.round(along)) : along, repeats = Math.max(1, Math.round(turns * wide / mirrors.again)), fit = turns ? repeats * mirrors.again / (turns * wide) : 1;
-    const lean = -va.turn - mirrors.angle + quarter * QUARTER, way = eyes.turnTo(vb, lean), size = seen.tight[0] - Math.log(unit) - Math.log(Math.min(seen.long, plan.meet));
+    const lean = -va.turn - mirrors.angle + quarter * QUARTER, way = opens ? angleOf(b.C) - lean : eyes.turnTo(vb, lean), size = seen.tight[0] - Math.log(unit) - Math.log(Math.min(seen.long, plan.meet));
     choices.push({ mirrors, wide, quarter, unit, from, again, fit, way, off: Math.abs(va.zoom - Math.log(wide) - size) + 3 * Math.abs(Math.log(fit)) + (eyes.size ? 0.7 * Math.abs(way) : 0) });
   }
   const best = Math.min(...choices.map((c) => c.off));
   Object.assign(plan, pick(choices.filter((c) => c.off < best + 0.35), r(2)));
   plan.ribbons = [between(0, 0.15, r(4)), between(0.94, 1, r(5))];
+  if (opens) {
+    const atRest = viewOf(b.n, secondsAt(1));
+    plan.lock = eyes.lockFor(atRest, plan.way, vb);
+    plan.deep = 0;
+    plan.deep = eyes.floor(atRest, { t: 1, plan }).small;
+    // the room is held where it, too, looks the same turned half round at both ends of the opening
+    const { half, again } = plan.mirrors, end = mul(eyes.around, polar(plan.fit * plan.wide, -plan.quarter * QUARTER))[1], here = floorsOf(plan, FLAT, { va, vb }).floorA[1] * plan.wide;
+    plan.hold = (half - end + 0.5 * again * Math.round((here - half + end) / (0.5 * again))) / plan.wide;
+  }
   plan.step = 2 * Math.round(floorsOf(plan, 0.5 * plan.shut, { va, vb }).apart / 2);
 
   // Pace it by how far the picture moves, with both cameras held
@@ -145,11 +188,11 @@ function planOf(a, b, corner) {
     const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = floorsOf(plan, t - h, { va, vb }), y = floorsOf(plan, t + h, { va, vb });
     let sum = 0;
     for (const p of points) {
-      const [u, slope] = onFloor(b, x, p), [v] = onFloor(b, y, p);
+      const [u, slope, out] = onFloor(plan, x, p), [v] = onFloor(plan, y, p), open = opens ? tapered(x.open, out) : x.open;
       // the room's ribbons and the other scene's, each by how much of the picture they are
       if (Math.hypot(...less(v, u)) > 0.5) continue;       // (just where one turn round an eye ends and the next begins)
       const own = add(less(y.floorA, x.floorA), [v[0] - u[0], v[1] * y.fit - u[1] * x.fit]), its = add(less(y.floorB, x.floorB), less(v, u));
-      sum += (1 - x.open) * (Math.hypot(own[0], own[1] / x.fit) / slope / (2 * h)) ** 6 + x.open * (Math.hypot(...its) / slope / (2 * h)) ** 6;
+      sum += (1 - open) * (Math.hypot(own[0], own[1] / x.fit) / slope / (2 * h)) ** 6 + open * (Math.hypot(...its) / slope / (2 * h)) ** 6;
     }
     speeds.push((sum / points.length) ** (1 / 6));
   }
@@ -182,7 +225,7 @@ function pathAt(plan, share) {
 /** The floors at t of the way: where the map is held, how steep it is, and what it is there on the floors of a and b, in ribbons. */
 function floorsOf(plan, t, { va, vb }) {
   const { eyes, mirrors, wide, quarter, unit, from, meet } = plan, settled = ease(0, plan.shut, t), far = t <= 0 ? Infinity : plan.near * (1 - t) / t;
-  const found = eyes.floor(vb, { far, way: eyes.size ? plan.way * (1 - ease(plan.shut, 1, t)) : plan.way, meet, roll: plan.roll });
+  const found = eyes.floor(vb, { t, plan, far, way: eyes.size ? plan.way * (1 - ease(plan.shut, 1, t)) : plan.way, meet, roll: plan.roll });
   // the room's own: how steep, and where the held point is
   const steepA = [va.zoom - Math.log(wide), -va.turn - mirrors.angle];
   const y = add(mul(by(found.at, Math.exp(va.zoom)), polar(1, -va.turn)), va.pan), floorA = by(mul(less(y, polar(mirrors.first, mirrors.angle)), polar(1, -mirrors.angle)), 1 / wide);
@@ -193,8 +236,8 @@ function floorsOf(plan, t, { va, vb }) {
   const f = by(mul(found.native, polar(1, -quarter * QUARTER)), 1 / unit), floorB = [f[0] - from / unit + 0.5 + plan.step, f[1]];
   const turn = steepA[1] + nearest(steepB[1] - steepA[1], TURN);
   const steep = settled <= 0 ? steepA : [lerp(steepA[0], steepB[0], settled), lerp(steepA[1], turn, settled)];
-  const x = lerp(floorA[0], floorB[0], settled);
-  return { apart: floorA[0] - floorB[0], at: found.at, long: found.long, turn: found.turn, steep, open: ease(...plan.ribbons, t), fit: Math.exp(settled * Math.log(plan.fit)), floorA: [x, floorA[1]], floorB: [x, floorB[1]] };
+  const x = lerp(floorA[0], floorB[0], settled), along = plan.hold === undefined ? floorA[1] : lerp(floorA[1], plan.hold, settled);
+  return { apart: floorA[0] - floorB[0], at: found.at, long: found.long, turn: found.turn, steep, open: plan.opens ? ease(0.93, 1, t) : ease(...plan.ribbons, t), fit: Math.exp(settled * Math.log(plan.fit)), floorA: [x, along], floorB: [x, floorB[1]] };
 }
 
 const SLOPE = [0.8345338990989534, -0.8343304644753774], HOME = [Math.PI / 4, Math.PI / 4], NOME = 0.0432139;
@@ -214,10 +257,19 @@ function mapped(fam, x) {
   const u = add(one, x);
   return fam === F.INSIDEOUT ? [div(x, u), div(one, mul(u, u))] : [logOf(u), div(one, u)];
 }
-/** A point of the screen on the floor, against where that is held, and how large a step is there. */
-function onFloor(b, { at, long, turn, steep }, p) {
-  const M = polar(Math.exp(steep[0]), steep[1]), [g, slope] = mapped(b.fam, mul(less(p, at), polar(1 / long, -turn)));
-  return [mul(mul(M, polar(long, turn)), g), Math.max(1e-9, Math.hypot(...M) * Math.hypot(...slope))];
+/** The same for an eye that opens: asinh. */
+function opened(x) {
+  if (x[0] < 0) { const [g, slope] = opened(by(x, -1)); return [by(g, -1), slope]; }
+  if (Math.hypot(...x) < 1e-3) return [x, [1, 0]];
+  const [size, turn] = logOf(add([1, 0], mul(x, x))), root = polar(Math.exp(size / 2), turn / 2);
+  return [logOf(add(x, root)), div([1, 0], root)];
+}
+/** How wide the spiral's ribbons are, so many openings from the middle. */
+const tapered = (all, out) => lerp(ease(...TAPER, Math.log(Math.max(out, 1e-9))), 1, all);
+/** A point of the screen on the floor, against where that is held, how large a step is there, and how far out it is. */
+function onFloor({ b, opens }, { at, long, turn, steep }, p) {
+  const M = polar(Math.exp(steep[0]), steep[1]), x = mul(less(p, at), polar(1 / long, -turn)), [g, slope] = opens ? opened(x) : mapped(b.fam, x);
+  return [mul(mul(M, polar(long, turn)), g), Math.max(1e-9, Math.hypot(...M) * Math.hypot(...slope)), Math.hypot(...x)];
 }
 
 const FAR = 20;                                             // farther than this, and the map is told by its first few terms: see eyes.glsl
@@ -227,19 +279,28 @@ const curl = {
   fits: (a, b) => a.fam === F.ROOM && EYES[b.fam] !== undefined,
   // Close to one of several eyes, all the others are out of sight. So there the camera keeps from diving into one
   wish: (a, b, way) => { const near = EYES[b.fam](b).size ? { spot: {}, by: 0.5 } : 'free'; return way > 0 ? { from: 'free', to: near } : { from: near, to: 'free' }; },
-  frame({ a, b, share, seconds, corner }) {
-    const plan = planOf(a, b, corner), t = pathAt(plan, share), now = floorsOf(plan, t, { va: viewOf(a.n, seconds), vb: viewOf(b.n, seconds, plan.slip) });
-    const { mirrors, wide, quarter, unit, from, again, eyes } = plan, far = now.long > FAR ? 1 : 0, M = polar(Math.exp(now.steep[0]), now.steep[1]), once = eyes.period.length ? 2 : 0;
-    return { stage: 30, move: [
-      ...polar(1 / now.long, -now.turn), ...now.at,
-      ...(far ? M : mul(M, polar(now.long, now.turn))), far, now.fit,
-      once ? nearest(now.floorA[0], 2) : now.floorA[0], now.floorA[1], once ? nearest(now.floorB[1], again / unit) : now.floorB[1], now.open,
-      ...polar(1, mirrors.angle), wide, mirrors.first,
-      ...[[1, 0], [0, 1], [-1, 0], [0, -1]][quarter], unit, from,
-    ] };
-  },
+  frame: (moment) => drawn(moment, 30, false),
 };
 
-export const CHANGES = [curl];
+const open = {
+  kind: 'open', stages: [31, 31],
+  fits: (a, b) => a.fam === F.ROOM && b.fam === F.SPIRAL && (a.four || a.across),
+  wish: (a, b, way) => (way > 0 ? { from: 'free', to: { spot: {}, by: 0.5 } } : { from: { spot: {}, by: 0.5 }, to: 'free' }),
+  frame: (moment) => drawn(moment, 31, true),
+};
+
+function drawn({ a, b, share, seconds, corner }, stage, opens) {
+  const plan = planOf(a, b, corner, opens), t = pathAt(plan, share), now = floorsOf(plan, t, { va: viewOf(a.n, seconds), vb: viewOf(b.n, seconds, plan.slip) });
+  const { mirrors, wide, quarter, unit, from, again, eyes } = plan, far = now.long > FAR ? 1 : 0, M = polar(Math.exp(now.steep[0]), now.steep[1]), once = eyes.period.length ? 2 : 0;
+  return { stage, move: [
+    ...polar(1 / now.long, -now.turn), ...now.at,
+    ...(far ? M : mul(M, polar(now.long, now.turn))), far, now.fit,
+    once ? nearest(now.floorA[0], 2) : now.floorA[0], now.floorA[1], once ? nearest(now.floorB[1], again / unit) : now.floorB[1], now.open,
+    ...polar(1, mirrors.angle), wide, mirrors.first,
+    ...[[1, 0], [0, 1], [-1, 0], [0, -1]][quarter], unit, from,
+  ] };
+}
+
+export const CHANGES = [curl, open];
 /** For looking into it: see checks. */
 export const curlPlan = planOf;

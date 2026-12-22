@@ -48,6 +48,22 @@ vec2 eyeFloor(Layer B, vec2 p, vec2 inverse, vec2 at, vec2 tight, bool far, out 
   return cmul(tight,sum);
 }
 
+// The same where the eye opens: asinh, which is flat out to about 1, and a logarithm from there on. It turns half round the two points i and -i.
+// shut: from 0 to 1 those two come together, until it is a logarithm all over. By then they are closer than two pixels.
+vec2 openFloor(vec2 p, vec2 inverse, vec2 at, vec2 tight, bool far, float shut, out float size, out float away){
+  vec2 z=p-at, x=cmul(z,inverse), one=vec2(1.0,0.0), xx=cmul(x,x), square=(1.0-shut)*one+xx;
+  away=length(x);
+  float r=length(square);
+  vec2 root=vec2(sqrt(max(0.5*(r+square.x),0.0)),sqrt(max(0.5*(r-square.x),0.0)));
+  if(square.y<0.0) root.y=-root.y;
+  size=min(length(tight)/sqrt(max(r,1e-9)),1e6);
+  if(far) return cmul(tight,cmul(z,one-cmul(xx,one/6.0-0.075*xx)));
+  size*=length(inverse);
+  float side=x.x*root.x+x.y*root.y<0.0 ? -1.0 : 1.0;      // the sum of two numbers that do not cancel out
+  if(shut>0.0) return cmul(tight,unrolled(x+side*root));    // the same, but for half a turn round one of the two
+  return side*cmul(tight,unrolled(side*x+root));
+}
+
 // The tile of layout B at v, on its floor. size: how large a small step on screen is there. See the layouts' own folds in folds.glsl.
 Fold eyeTile(Layer B, vec2 v, float size){
   vec2 at;
@@ -87,9 +103,16 @@ Fields besides(Fields a, Fields b, float w){
 }
 
 // 30. Curl: a room to a layout with an eye.
+// 31. Open: the same, but the room lies in the eye. The spiral's ribbons widen from there outwards.
 bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float open=uMove[2].w, fit=uMove[1].w, wide=uMove[3].z, unit=uMove[4].z, size;
-  vec2 u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
+  bool far=uMove[1].z>0.5;
+vec2 u;
+  if(STAGE==31){
+    float away;
+    u=openFloor(p,uMove[0].xy,uMove[0].zw,uMove[1].xy,far,open,size,away);
+    open=mix(smoothstep(0.3,3.0,log(max(away,1e-9))),1.0,open);
+  } else u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,far,size);
   float x=uMove[2].x+u.x, share=inRibbons(x,open,px*size);
 
   Fold fa=plainFold(), fb=plainFold();
@@ -98,7 +121,7 @@ bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     vec2 y=vec2((middle+(x-middle)*fit)*wide+uMove[3].w,(uMove[2].y+u.y*fit)*wide);
     fa=foldRoom(A,cmul(y,uMove[3].xy));
     fa.size=size*wide*fit;
-    s.crowding=2.0*px*size*smoothstep(0.0,0.1,1.0-open);
+    s.crowding=px*fa.size/min(0.25*wide,(hairlines(A) ? 0.25 : 0.5)/A.mat.w)*smoothstep(0.0,0.1,1.0-open);      // see roomOf
   }
   if(share>0.0) fb=eyeTile(B,cmul(vec2((x-0.5)*unit+uMove[4].w,(uMove[2].z+u.y)*unit),uMove[4].xy),size*unit);
   if(open>0.0) s.crowding=max(s.crowding,px*(share>0.0 ? fb.size : size*unit)/roomOf(B)*smoothstep(0.0,0.1,open));
