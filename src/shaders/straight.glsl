@@ -270,8 +270,52 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown
   return true;
 }
 
+// ---------- 12. Fan: one star of mirrors folds shut like a fan while another opens between its leaves ----------
+// Every leaf is a pair of mirror images, left and right of its middle line. A's leaves narrow, and what is in them slides into that line; B's come out of theirs. All of them share
+// one centre and always fill the whole turn. uMove[0]: the centre on screen, how far it is turned, and the share. uMove[1]: how many leaves A has and B has, and 1 if a leaf of B lies
+// on the axis that the whole is symmetrical about, or 0 for one of A. uMove[2]: half the angle of a leaf now, of A and of B, and at rest. uMove[3] and [4], for A and for B: the centre in the
+// layout, the direction of a mirror there, and 1 if a leaf's middle line is the other mirror.
+bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  vec2 d=p-uMove[0].xy;
+  float r=length(d), at=r>0.0 ? atan(d.y,d.x)-uMove[0].z : 0.0, a=uMove[2].x, b=uMove[2].y;
+  at=abs(at-2.0*PI*floor(at/(2.0*PI)+0.5));                // it is symmetrical, so half a turn is enough
+  bool axisB=uMove[1].z>0.5;
+  float i=0.0, j=0.0, from=0.0, middle=0.0, half1=0.0, nextA=0.0, nextB=0.0;
+  bool isB=false, wasB=axisB;
+  for(int k=0;k<32;k++){                                   // leaf after leaf from the axis on. Those of either kind are spread evenly between the others
+    nextA=(axisB ? i+0.5 : i)/uMove[1].x; nextB=(axisB ? j : j+0.5)/uMove[1].y;
+    wasB=k==0 ? axisB : isB;
+    isB=nextB<nextA;
+    half1=isB ? b : a;
+    middle=k==0 ? 0.0 : from+half1;
+    from=middle+half1;
+    if(isB) j+=1.0; else i+=1.0;
+    if(at<=from) break;
+  }
+  nextA=(axisB ? i+0.5 : i)/uMove[1].x; nextB=(axisB ? j : j+0.5)/uMove[1].y;
+  float off=abs(at-middle), narrow=2.0*r*min(a,b);
+  bool other=isB!=(at<middle ? wasB : nextB<nextA);        // whether what lies past the nearer side is of the other kind
+  float edge=r*sin(clamp(half1-off,0.0,0.5*PI));
+  Layer L=A;
+  if(isB) L=B;
+  vec4 lie=isB ? uMove[4] : uMove[3];
+  float whole=isB ? uMove[2].w : uMove[2].z, own=px*L.cam.w;
+  s.crowding=max(other && edge<1.5*px && narrow<3.0*px ? 0.45 : 0.0, 0.5*px/max(2.0*r*half1,1e-6));
+  if(first && s.crowding>0.12) return false;
+  // the sides of a leaf keep what they show, and the middle line gives out more of it or takes it in
+  float way=lie.z+(lie.w>0.5 ? half1-off : whole-half1+off);
+  s.style=uStyle[0];
+  if(isB) s.style=uStyle[1];
+  s.F=fields(L,s.style,fold(L,lie.xy+r*L.cam.w*vec2(cos(way),sin(way))),own,rad,1.0);
+  s.w=uMove[0].w;
+  s.F.blend=1.0;
+  if(other) s.F.dark=over(s.F.dark, 0.9*line(edge,min(0.006,0.08*narrow),1.4*px,1.0)*smoothstep(2.0*px,9.0*px,narrow));
+  return true;
+}
+
 bool straight(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   if(STAGE==10) return weave(p,px,rad,first,A,B,s);
   if(STAGE==11) return tilt(p,px,rad,first,A,B,s);
+  if(STAGE==12) return fan(p,px,rad,first,A,B,s);
   return true;
 }

@@ -146,4 +146,53 @@ const tilt = {
   },
 };
 
-export const CHANGES = [tilt];
+// ---------- 12. Fan: one star of mirrors folds shut like a fan while another opens between its leaves ----------
+/** The point of scene sc nearest to `at` where the most mirrors cross: where that is, how many, and which way one of them runs. Null for a scene without. */
+function crossingOf(sc, at) {
+  if ([FAMILY.WEDGE, FAMILY.ORIGAMI, FAMILY.PENROSE, FAMILY.TWELVEFOLD].includes(sc.fam)) return { x: [0, 0], count: sc.count, way: 0 };
+  if (sc.fam !== FAMILY.ROOM) return null;
+  if (!sc.four) return { x: tilingOf(sc, 1, at, false, 1).heart, count: sc.across ? 6 : 3, way: Math.PI / 6 };
+  const step = [sc.L1, sc.L1 * sc.narrow].map((v) => (sc.across ? v / 2 : v)), off = sc.across ? 0 : 0.5, i = step.map((v, k) => Math.round(at[k] / v - off));
+  // (where the slanting mirrors of a square cross too, both numbers are even, or both odd)
+  if (sc.across && sc.narrow === 1 && (i[0] + i[1]) % 2) i[0] += at[0] / step[0] > i[0] ? 1 : -1;
+  return { x: i.map((v, k) => (v + off) * step[k]), count: sc.across && sc.narrow === 1 ? 4 : 2, way: 0 };
+}
+const twos = (n) => { let k = 0; while (n % 2 === 0) { n /= 2; k++; } return k; };
+const fans = new WeakMap();
+function fanOf(a, b) {
+  let plan = fans.get(a);
+  if (plan?.b === b) return plan;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), half = (change + end) / 2, [from, to] = [viewOf(a, half), viewOf(b, half)];
+  const A = crossingOf(a, from.pan), centre = shown(from, A.x), B = crossingOf(b, under(to, centre)), [hA, hB] = [A, B].map((c) => Math.PI / c.count);
+  // Which kind has a leaf on the axis, and which of its mirrors is in the middle of a leaf: of all the ways there are, the one that turns the picture least from the one scene to the
+  // other. Never may two leaves want the same place, so sometimes only one kind will do for the axis
+  const [i, j] = [twos(A.count), twos(B.count)];
+  let least = Infinity;
+  for (const axisB of i === j ? [false, true] : [i > j]) for (const other of [[false, false], [false, true], [true, false], [true, true]]) {
+    const turnA = A.way + (other[0] ? hA : 0) - (axisB ? hA : 0), turnB = B.way + (other[1] ? hB : 0) - (axisB ? 0 : hB), off = from.turn + turnA - to.turn - turnB, round = nearest(off, 2 * hB);
+    if (Math.abs(off - round) < least - 1e-6) { least = Math.abs(off - round); plan = { b, A, B, hA, hB, axisB, other, turnA, turnB: turnB + round }; }
+  }
+  fans.set(a, plan);
+  return plan;
+}
+const fan = {
+  kind: 'fan', stages: [12, 12],
+  fits: (a, b) => a.fam !== FAMILY.ROOM && !!crossingOf(a, [0, 0]) && !!crossingOf(b, [0, 0]),
+  // a wedge is always in view, but these two have a single point where all their mirrors cross, and may have wandered far from it
+  wish(a, b, way) {
+    const spot = { x: 0, y: 0 }, far = (sc) => sc.fam === FAMILY.PENROSE || sc.fam === FAMILY.TWELVEFOLD, [old, next] = way > 0 ? [a, b] : [b, a];
+    return { from: far(old) ? { spot, by: 0.45, over: 160 } : undefined, to: far(next) ? { spot, by: 0.55, over: 160 } : undefined };
+  },
+  frame({ a, b, share, seconds, layers }) {
+    const { A, B, hA, hB, axisB, other, turnA, turnB } = fanOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)], t = glide(share), over = ease(0, 1, share);
+    const [p, q] = [shown(now, A.x), shown(then, B.x)];
+    return {
+      stage: 12, morph: t,
+      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), lerp(now.turn + turnA, then.turn + turnB, over) % FULL, t,  A.count, B.count, axisB ? 1 : 0, 0,
+        hA * (1 - t), hB * t, hA, hB,  ...A.x, A.way, other[0] ? 1 : 0,  ...B.x, B.way, other[1] ? 1 : 0],
+      layers,
+    };
+  },
+};
+
+export const CHANGES = [tilt, fan];
