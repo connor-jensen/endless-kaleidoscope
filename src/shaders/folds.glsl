@@ -1183,6 +1183,8 @@ Fold foldSunflower(Layer L, vec2 y){
   f.q=v/size; f.size=1.0/(S*size);
   v.y*=L.anim.w;
   f.back=S*(L.anim.xy-L.p0.yz+cmul(v,vec2(cos(L.anim.z),sin(L.anim.z))));
+  // In the piece the scene starts in nothing has been folded. What rounding makes of that is off by a tenth of a pixel, and all of the scene behind would move by that much when this one is gone
+  if(dot(f.back-y,f.back-y)<4e-10*S*S) f.back=y;
   f.order=clamp(1.1*f.edge,0.0,1.0);
   f.odd=mod(seed+floor(mod(L.p1.y,10.0)),by)<0.5 ? 1.0 : 0.0;       // every second or third seed is of the other kind, which brings out one family of spirals
   f.tint=mix(0.86,1.1,f.odd)*mix(0.62,1.05,smoothstep(0.0,0.6,f.edge));      // and each is rounded, so that it stands out from its neighbours

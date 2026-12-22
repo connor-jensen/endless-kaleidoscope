@@ -254,12 +254,12 @@ function* paceOf(plan, way) {
       for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (bentBy({ pace }, mid) < u) lo = mid; else hi = mid; }
       const seen = screen(lo);
       bend.push(movedBy(plan, at(u, seen), at((x + du) ** SOON, seen)) / du);
-      yield;
+      if (i % 2) yield;
     }
     for (const i of knots) {
       const share = lerp(0.002, 0.997, i / KNOTS), u = Math.min(0.998, Math.max(0.002, bentBy({ pace }, share)));
       own.push(movedBy(plan, at(u, screen(share)), at(u, screen(share + du))) / du);
-      yield;
+      if (i % 2) yield;
     }
     const usual = bend.reduce((x, y) => x + y) / bend.length, way1 = smoothed(bend.map((x) => x + 0.1 * usual)), all = way1.sums[KNOTS] / KNOTS;
     // as fast altogether as it takes to be done in time
