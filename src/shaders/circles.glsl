@@ -1,5 +1,301 @@
 // ================= TRANSFORMATIONS: Circles, and the layouts hardest to join =================
 // Stages 40 to 49. A point p on screen is given its Fields in `s`, as picture() in main.glsl does for the other stages. See Shown in shade.glsl.
-bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+//
+// All of these find the one real cell first, with mirrors that are on the move, and only then ask which of the two scenes that place in it belongs to. So the
+// line between the two is mirrored like everything else.
+const float CROWDED_ROOM=0.12;                   // CROWDED in main.glsl, which comes after this
+
+// Hands over the fields of one scene. f: where the point is in it. px: the size of a pixel in its layout, before any mirror.
+bool shown(Layer L, Style st, float which, Fold f, float px, float rad, float room, bool first, inout Shown s){
+  s.crowding=px*f.size/room;
+  if(first && s.crowding>CROWDED_ROOM) return false;
+  s.F=fields(L,st,f,px,rad,1.0); s.style=st; s.w=which; s.light=f.traps;
   return true;
+}
+float roomIn(Layer L){ return min(0.5,0.5/L.mat.w); }        // the size of what there is to see in a room
+
+// A place in the middle cell of the old room, from its middle, given its own mirrors there. The mirrors round it have been dealt with. narrow: as foldRoom has it, but as it
+// is now: a room that turns square on its way still has no mirrors on its diagonals.
+Fold inRoom(Layer L, vec2 u, float narrow){
+  if(L.p0.y<0.5) return foldRoom(L,u);
+  Fold f=plainFold();
+  vec2 a=0.5*vec2(1.0,narrow)*L.p0.x-abs(u);
+  f.edge=max(min(a.x,a.y),0.0);
+  if(L.p0.z>0.5){
+    u=abs(u);
+    f.edge=min(f.edge,min(u.x,u.y));
+    if(L.p0.w>0.999){ f.edge=min(f.edge,abs(u.x-u.y)*0.7071); if(u.x<u.y) u=u.yx; }
+  }
+  f.q=u;
+  return f;
+}
+
+// 40. Holes: foldPortholes again, with round mirrors that grow from the crossings of the walls. uMove[0]: how far the new room has grown, how far its
+// portholes have, and how near two of the walls still are.
+bool holes(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float R=B.p0.x, grown=uMove[0].x, deep=uMove[0].y, narrow=uMove[0].z, rim=B.p0.z*deep, heart=B.p1.x*deep, size=1.0/R, par=0.0, ring=1.0, edge=1.0, k=1.0;
+  bool four=B.p0.y>0.5;
+  Layer room=B;
+  room.p0=four ? vec4(1.0,1.0,0.0,narrow) : vec4(0.61237244,0.0,0.0,1.0);
+  vec2 z=camFwd(B,p)/R, d=vec2(0.0), corner=vec2(0.0);
+  for(int i=0;i<7;i++){
+    Fold walls=foldRoom(room,z);
+    z=walls.back;
+    if(four) corner=0.5*vec2(z.x<0.0 ? -1.0 : 1.0, z.y<0.0 ? -narrow : narrow);
+    else { float a=round((z.x==0.0 && z.y==0.0 ? 0.0 : atan(z.y,z.x))/(2.0*PI/3.0))*2.0*PI/3.0; corner=0.57735027*vec2(cos(a),sin(a)); }
+    d=z-corner; k=length(d);
+    float m=length(z);
+    ring=min(k-rim, heart>0.0 ? m-heart : 1.0);
+    edge=min(walls.edge,ring);
+    if(k<rim){ size*=throughPorthole(d,rim,B.p0.w,par); z=corner+d; continue; }
+    if(m<heart){ size*=throughPorthole(z,heart,B.p1.y,par); continue; }
+    break;
+  }
+  float odd=mod(par,2.0), far=(four ? 0.75 : 0.62)*grown;          // as far as the new room has got from each crossing: in the end past the middle of the cell
+  ring=min(ring,abs(k-far));
+  edge=max(min(edge,ring),0.0); ring=max(ring,0.0);
+  float small=max(grown,1e-4);
+  Fold f=plainFold();
+  if(k<far){
+    f.q=corner+d/small; f.size=size/small; f.edge=edge/small; f.rimDist=ring/small;
+    rosetteFold(f.q, four ? 4.0 : 3.0, 0.0);
+    f.tint=0.74+0.32*odd;
+    return shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s);
+  }
+  float scale=A.cam.w/B.cam.w*R;                   // from the units here to those of the old room
+  f=inRoom(A,z*scale,narrow);
+  f.size=size*R; f.edge=min(f.edge,edge*scale); f.tint=mix(1.0,0.74+0.32*odd,grown);
+  if(!shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s)) return false;
+  if(grown>0.0) s.F.rim=line(ring/small, RIM, 1.5*px*B.cam.w*size/small, 1.0)*0.9*(1.0-s.F.wash);
+  return true;
+}
+
+// 41. Bulge: the walls of a room bend back into round mirrors, and more of those grow from its corners. uMove[0]: how many mirrors there are, plus ten times how many times the same it all
+// lies round the middle, and negative if the new layout is turned by half a step against this; how far all of it has got; and how far the disc has glided. uMove[1]: 1 over the radius of the wall
+// round everything, how far the new texture has filled the cell, how far out that is, and how far out the cell goes. Then the mirrors, one each: direction, nearest point, bend.
+
+// What the gasket makes of a place in its real pieces: see foldGasket. J and G: what a small step on screen becomes there, and the slope of the logarithm of its size.
+// done: how far the change has got. The pieces are round only at the end. Before that they reach further, and light that takes them for balls would have an edge where they meet, so it
+// comes on as they close.
+Fold inGasket(Layer L, vec2 z, mat2 J, vec2 G, bool outer, float done){
+  Fold f=plainFold();
+  float gap=PI/L.p0.y, c=cos(gap), t=tan(gap), corners=L.p0.y, mid=(1.0-L.p0.z)*c;
+  vec2 u;
+  if(!outer){ u=z/mid; J=J*(1.0/mid); }
+  else {
+    float a=(floor(atan(z.y,z.x)/(2.0*gap))+0.5)*2.0*gap;
+    vec2 e=vec2(cos(a),-sin(a));
+    float wide=t*mix(3.5,1.0,uMove[1].x);          // while the wall is still far off there is much more room here, and what is in it is larger to match
+    u=(cmul(z,e)-vec2(1.0/c,0.0))/wide;
+    float b=0.57735027/tan(0.25*PI+0.5*gap); b=(b-1.0)/(b+1.0)*smoothstep(0.5,1.0,done);
+    vec2 q=vec2(1.0,0.0)-b*u, D=cmul(cdiv(vec2(1.0-b*b,0.0),cmul(q,q)),e)/wide;
+    G+=2.0*b*cdiv(vec2(1.0,0.0),vec2(q.x,-q.y))*mat2(e,vec2(-e.y,e.x))/wide*J;
+    J=mat2(D,vec2(-D.y,D.x))*J;
+    u=cdiv(u-vec2(b,0.0),q);
+    corners=3.0;
+  }
+  f.size=length(J[0]);
+  float room=max(1.0-dot(u,u),1e-6);
+  vec2 lean=(2.0*u/room*J+G)*(0.5*room/f.size);
+  lean/=max(1.0,dot(lean,lean));
+  float h=PI/corners, l=length(u), a=l>0.0 ? atan(u.y,u.x) : 0.0;
+  a=abs(mod(a+h,2.0*h)-h);
+  f.q=l*vec2(cos(a),sin(a));
+  f.edge=max(length(f.q-vec2(1.0/cos(h),0.0))-tan(h),0.0);
+  float lamp=smoothstep(0.6,1.0,done);
+  f.tint=mix(0.94,0.56+0.62*max(dot(facing(lean),facing(L.anim.zw)),0.0),lamp*lamp);
+  return f;
+}
+
+// Where a point of the screen has got to. Following it there is slow. So the many looks that a crowded pixel takes all go on from where the first of them landed.
+struct Landed {
+  vec2 from;      // the point it holds for
+  vec2 z;         // where that is in the cell
+  vec2 step1;     // what a small step on screen becomes there: turned and sized by this
+  float flip;     // -1 if that is a mirror image, and has to be flipped first
+  vec2 slope;     // the slope, on screen, of the logarithm of its size
+  float par;      // how many mirrors it met on the way
+  float edge;     // how far it is from the nearest
+};
+Landed landed;
+// The direction, of those in which it all begins again, that is nearest to z. Only 1, 2, 3, 4 or 6 times the same is ever asked for.
+vec2 nearestWay(vec2 z, float ways){
+  vec2 s=vec2(z.x<0.0 ? -1.0 : 1.0, z.y<0.0 ? -1.0 : 1.0), a=abs(z);
+  if(ways<1.5) return vec2(1.0,0.0);
+  if(ways<2.5) return vec2(s.x,0.0);
+  if(ways<3.5) return 0.8660254*a.y>1.5*z.x ? vec2(-0.5,0.8660254*s.y) : vec2(1.0,0.0);
+  if(ways<4.5) return a.x>=a.y ? vec2(s.x,0.0) : vec2(0.0,s.y);
+  return 0.8660254*a.y>0.5*a.x ? vec2(0.5*s.x,0.8660254*s.y) : vec2(s.x,0.0);
+}
+vec2 conj(vec2 z){ return vec2(z.x,-z.y); }
+
+bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float R=B.p0.x, code=abs(uMove[0].x), ways=floor(0.1*code+0.01), wall=uMove[1].x, filled=uMove[1].y, far=uMove[1].z, reach=uMove[1].w, spin=uMove[0].x<0.0 ? -PI/B.p0.y : 0.0, u=uMove[0].y;
+  float small=max(filled,1e-4), heart=isBubbles(B) ? B.p1.z*small : 0.0;
+  int count=int(code-10.0*ways+0.5);
+  bool lit=isGasket(B);
+  vec2 facing1=vec2(cos(spin),sin(spin)), y=camFwd(B,p)/R;
+  Landed at=landed;
+  if(placeHeld){
+    // Mirrors round and straight, however many, come to one map of the kind (az+b)/(cz+d). Its value, step and slope in one point give all of it, so this is no guess, however far the look is.
+    vec2 way=y-at.from, bow=conj(at.slope);
+    if(at.flip<0.0){ way.y=-way.y; bow.y=-bow.y; }
+    vec2 den=vec2(1.0,0.0)-0.5*cmul(bow,way);
+    at.z+=cdiv(cmul(at.step1,way),den); at.step1=cdiv(at.step1,cmul(den,den));
+    bow=cdiv(bow,den); at.slope=at.flip<0.0 ? bow : conj(bow);
+  }
+  else {
+    vec2 walk=uMove[0].zw, den=vec2(1.0,0.0)-cmul(conj(walk),y);
+    at.from=y; at.z=cmul(facing1,cdiv(y-walk,den));
+    at.step1=cmul(facing1,cdiv(vec2(1.0-dot(walk,walk),0.0),cmul(den,den)));
+    at.slope=2.0*cdiv(walk,conj(den));
+    at.flip=1.0; at.par=0.0;
+  }
+
+  float fine=6.0/(px*B.cam.w/R);                    // once a pixel covers this much of the cell there is nothing left to see
+  for(int i=0;i<40;i++){
+    float r2=dot(at.z,at.z), r=sqrt(r2), m;
+    vec2 n;                                        // the way to the middle of the mirror, times its bend
+    at.edge=heart>0.0 ? r-heart : 1.0;
+    if(wall>0.0) at.edge=min(at.edge,1.0/wall-r);
+    if(r*wall>1.0 || r<heart){                     // the round mirrors that have the same middle as everything
+      float k=r<heart ? heart : 1.0/wall;
+      n=at.z/k; m=max(dot(n,n),1e-12);
+      at.z/=m;
+      vec2 row=cmul(n,conj(at.step1)); if(at.flip<0.0) row.y=-row.y;
+      at.slope-=2.0/(m*k)*row;
+    } else {
+      vec2 w=nearestWay(at.z,ways), v=cmul(at.z,conj(w));
+      float side=v.y<0.0 ? -1.0 : 1.0, bent=0.0;
+      v.y*=side;                                   // seen from that direction, and on one side of it
+      bool hit=false;
+      for(int j=0;j<6;j++){
+        if(j>=count) break;
+        vec4 mirror=uMove[2+j];
+        bent=mirror.w;
+        vec2 d=v-mirror.z*mirror.xy;
+        float g=0.5*bent*dot(d,d)-dot(d,mirror.xy);
+        m=1.0+2.0*bent*g;
+        if(g<0.0){ m=max(m,1e-12); n=mirror.xy-bent*d; v+=2.0*g/m*n; hit=true; break; }
+        at.edge=min(at.edge,2.0*g/(sqrt(m)+1.0));
+      }
+      if(!hit) break;
+      v.y*=side; n.y*=side;
+      at.z=cmul(v,w); n=cmul(n,w);
+      vec2 row=cmul(n,conj(at.step1)); if(at.flip<0.0) row.y=-row.y;
+      at.slope+=2.0*bent/m*row;
+    }
+    vec2 nn=cmul(n,n);
+    at.step1=-cmul(nn,conj(at.step1))/(m*m);       // (n is as long as the root of m)
+    at.flip=-at.flip; at.par+=1.0;
+    if(dot(at.step1,at.step1)>fine*fine) break;
+  }
+  if(!placeHeld) landed=at;
+  vec2 z=cmul(at.z,conj(facing1)), t=cmul(at.step1,conj(facing1))/R, G=at.slope/R;
+  float par=at.par, edge=at.edge, size=length(t);
+  mat2 J=mat2(t,at.flip*vec2(-t.y,t.x));
+  float r=length(z), odd=mod(par,2.0);
+  bool outer=r>reach && filled<1.0 || r>uMove[1].w;
+  float ringed=isBubbles(B) ? 1.0 : 0.0, front=outer ? 1.0 : abs(r-far);
+  Fold f=plainFold();
+  bool fresh=outer || r<far;                       // the new layout, or the old
+  if(fresh){                                       // It grows with the disc it fills, but for what lies behind the mirrors, which has no other to give way to
+    float k=outer ? 1.0 : small;
+    z/=k; size/=k; edge/=k; front/=k;
+    if(lit) f=inGasket(B,z,J*(1.0/k),G,outer,u);
+    else {
+      float step1=2.0*PI/B.p0.y, l=length(z), a=l>0.0 ? atan(z.y,z.x) : 0.0;
+      a=abs(mod(a+0.5*step1,step1)-0.5*step1);
+      f.q=l*vec2(cos(a),sin(a)); f.size=size;
+      f.tint=ringed>0.5 ? 0.68+0.4*odd : 1.06;
+      if(ringed<0.5 && outer){ float g=1.0/(l*l); edge*=min(g,1.0); g*=6.0-5.0*u; f.q*=g; f.size*=g; f.tint=0.6; }      // (the sea is large at first, and what is in it small)
+      f.edge=max(edge,0.0);
+    }
+    size=min(px*B.cam.w*f.size,1.0);
+  } else {
+    f=foldRoom(A,camFwd(A,camInv(B,z*R)));
+    f.size=size*R; f.edge=min(f.edge,max(edge,0.0)*A.cam.w/B.cam.w*R);
+    f.tint=mix(1.0,ringed>0.5 ? 0.68+0.4*odd : lit ? inGasket(B,z,J,G,false,u).tint : 1.0,u);
+    size=px*B.cam.w*size;
+  }
+  float rim=0.0;
+  // rings of light round the mirrors, which widen as those bend, and one round the disc
+  if(ringed>0.5) rim=max(line(max(edge,0.0),RIM,1.5*size,u), line(front,RIM,1.5*size,min(1.0,30.0*filled)))*0.9;
+  bool whole=fresh ? shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s) : shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s);
+  // Three by three looks at so many places at once would take too long. In the middle of the change it is two by two, which spreads from the most crowded places as it
+  // starts and draws back into them as it ends, so that it never changes everywhere at once.
+  float hurried=smoothstep(0.0,0.015,min(u,1.0-u));
+  if(s.crowding*hurried>CROWDED_ROOM*1.9) s.crowding=CROWDED_ROOM*1.9;
+  if(!whole) return false;
+  if(ringed>0.5) s.F.rim=rim*(1.0-s.F.wash);
+  return true;
+}
+
+// 42. Bloom: in the middle of every cell of a room a whole new layout grows. uMove[0]: the size of the room, how narrow it is, how large the new layout is drawn, and how far out it goes in
+// terms of its own size. uMove[1]: the shape of its edge (0 round, 1 petals, 2 seeds, 3 a crinkled star), how many petals, seeds or points, how deep they are, and how far all of it has got.
+
+// How far inside the edge of a crinkled star a place is, seen from its middle, with a point straight ahead. h: half the angle from one point to the next. See foldSnowflake.
+float inStar(vec2 v, float h, float size, float inner, float lean){
+  vec2 tip=vec2(size,0.0), notch=inner*size*vec2(cos(h),sin(h)), along=tip-notch;
+  float side=length(along);
+  along/=side;
+  v-=0.5*(tip+notch);
+  v=vec2(dot(v,along),dot(v,vec2(-along.y,along.x)));
+  float piece=0.5/(1.0+cos(lean));
+  vec2 crease=vec2(-cos(0.5*lean),sin(0.5*lean));
+  for(int i=0;i<4;i++){
+    v.x=abs(v.x);
+    float foot=side*(0.5-piece), over=dot(v-vec2(foot,0.0),crease);
+    if(over>0.0) v-=2.0*over*crease;
+    v.x-=foot+0.5*side*piece;
+    side*=piece;
+  }
+  return -v.y;
+}
+
+bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float grown=uMove[0].z, far=uMove[0].w, edge=uMove[1].x, many=uMove[1].y, narrow=uMove[0].y;
+  Layer room=A;
+  room.p0.x=uMove[0].x; room.p0.w=narrow; room.p0.z=0.0;
+  Fold cell=foldRoom(room,camFwd(B,p));
+  vec2 v=cell.back, y=v/grown;
+  float inside=far-length(y);                      // how far it is from the edge of the flower, in its own terms
+  if(edge>2.5){
+    float h=PI/many;
+    vec2 star=y;
+    rosetteFold(star,many,B.anim.z>0.5 ? h : 0.0);
+    inside=inStar(star,h,far,B.p1.x,B.p1.y);
+  } else if(edge>0.5 && edge<1.5){
+    float r=length(y), a=r>0.0 ? atan(y.y,y.x) : 0.0;
+    inside=far*(1.0-uMove[1].z+uMove[1].z*cos(many*a-uMove[1].w*2.0))-r;
+  }
+  if(inside>0.0){
+    Fold f=fold(B,y);
+    f.size/=grown;
+    if(edge>1.5 && edge<2.5){                      // the outer seeds are young ones, that start at nothing in the middle of the room they will have
+      float ripe=clamp((many-nearestSeed-B.p0.w)/(0.26*many+1.0),0.0,1.0), size=mix(0.1,1.0,smoothstep(0.0,1.0,ripe));
+      f.edge-=0.98*(1.0-ripe);
+      inside=f.edge;
+      f.q/=size; f.size/=size;
+    }
+    if(inside>0.0){
+      // A flower that is small all over would take too many looks. It gets crowded everywhere at once too, so it is let be more so than usual, until it covers less of the screen.
+      // That starts at its rim and takes some seconds to reach its middle, or the picture would change a little everywhere in one frame.
+      float full=smoothstep(0.6,1.0,grown);
+      bool whole=shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,(isFlower(B) || isLagoons(B) ? roomOf(B) : roomIn(B))/mix(mix(0.4,0.55,min(dot(y,y)/(far*far),1.0)),1.0,full),first,s);
+      s.crowding=min(s.crowding,CROWDED_ROOM*mix(1.9,12.0,full));
+      return whole;
+    }
+  }
+  Fold f;
+  room.p0.zw=A.p0.zw;
+  if(A.p0.y>0.5) f=inRoom(room,v,narrow); else f=foldRoom(room,v);
+  f.edge=min(f.edge,abs(inside)*grown);
+  return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s);
+}
+
+bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==42) return bloom(p,px,rad,first,A,B,s);
+  if(STAGE==41) return bulge(p,px,rad,first,A,B,s);
+  return holes(p,px,rad,first,A,B,s);
 }

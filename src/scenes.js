@@ -87,7 +87,7 @@ const TRAVELS = [
 ];
 /** The same for a layout in scene n: moons and snowflakes come in a wedge or in a room. */
 export function travelOf(n, fam) {
-  const kind = fam === FAMILY.MOONS ? moonsOf(n) : fam === FAMILY.SNOWFLAKE ? pick(SNOWFLAKES, rnd(n, 10)) : null;
+  const kind = fam === FAMILY.MOONS ? moonsOf(n) : fam === FAMILY.SNOWFLAKE ? snowflakeOf(n) : null;
   return kind ? (kind.count ? TRAVEL.STAR : TRAVEL.WALLS) : TRAVELS.findIndex((travel) => travel.includes(fam));
 }
 const sideways = (travel) => travel === TRAVEL.STAR || travel === TRAVEL.EYE;
@@ -334,7 +334,7 @@ const MOONS = [
 ];
 
 /** The moons in scene n. Where the changes turn round they have to be in a room with four walls. */
-const moonsOf = (n) => pick(turnsHere(n) ? MOONS.filter((moons) => moons.four) : MOONS, rnd(n, 10));
+const moonsOf = (n) => pick(turnsHere(n) ? MOONS.filter((moons) => moons.four) : MOONS.filter((moons) => given(n).four === undefined || moons.count || moons.four === given(n).four), rnd(n, 10));
 
 /** Ways to fold paper: the wedge it starts from, then how many creases, how far out the first is, the angle between two, and how much nearer each one is than the last. */
 const ORIGAMI = [[6, 5, 0.55, 1.05, 0.62], [5, 7, 0.5, 2.1, 0.75], [8, 4, 0.6, 0.79, 0.5], [3, 8, 0.6, 1.26, 0.7], [4, 6, 0.45, 1.57, 0.6], [7, 5, 0.5, 1.4, 0.7]];
@@ -458,6 +458,9 @@ const SNOWFLAKES = [
   { four: false, size: 1.2, tips: 1, notch: 0.7, lean: 70, swap: 1 },
 ];
 
+/** The snowflake in scene n. One change can only make those that stand alone or in a square. */
+const snowflakeOf = (n) => pick(SNOWFLAKES.filter((kind) => !given(n).starred || kind.count || kind.four), rnd(n, 10));
+
 /**
  * Stacks of blocks: how many small cubes wide a big one is, how many are bitten out of its corner, how large a cube stands in the bite, and
  * how large a stud is in the hollows. Then the length of a small cube's edge.
@@ -575,7 +578,7 @@ export function scene(n) {
   } else if (fam === FAMILY.ROOM) {
     const piece = between(0.3, 0.55, rnd(n, 10));           // rough size of the smallest piece between mirrors
     const turning = turnsHere(n), square = texture === RECIPE.FILIGREE;       // filigree's circles need a square
-    sc.four = turning || rnd(n, 12) < 0.5;                  // four walls, or three
+    sc.four = given(n).four ?? (turning || rnd(n, 12) < 0.5);                  // four walls, or three
     sc.across = rnd(n, 11) < 0.65 && !(turning && square);  // mirrors across each cell too, for rounder patterns
     // Half of those with four are narrower one way.
     sc.narrow = sc.four && !square && (rnd(n, 14) < 0.5 || (turning && sc.across)) ? between(0.42, 0.8, rnd(n, 16)) : 1;
@@ -619,11 +622,11 @@ export function scene(n) {
     sc.face = pick([...sc.ball.corners.slice(0, globe ? 2 : 3), [0, 0, 1]], rnd(n, 14));
     cell = ROOM_ON_BALL[texture] * sc.ball.near;
   } else if (fam === FAMILY.BUBBLES) {
-    Object.assign(sc, pick(BUBBLES, rnd(n, 10)));
+    Object.assign(sc, pick(BUBBLES.filter((kind) => given(n).counts?.includes(kind.count) ?? true), rnd(n, 10)));
     sc.R1 = between(1.05, 1.3, rnd(n, 11));
     cell = 0.9;
   } else if (fam === FAMILY.GASKET) {
-    sc.count = pick([4, 5, 6, 7], rnd(n, 10));
+    sc.count = pick([4, 5, 6, 7].filter((count) => given(n).counts?.includes(count) ?? true), rnd(n, 10));
     const s = Math.sin(Math.PI / sc.count);
     sc.ring = s / (1 + s);                                  // the radius at which the mirrors of the ring touch each other and the wall
     sc.R1 = between(0.7, 0.9, rnd(n, 11)) / Math.pow(Math.tan(Math.PI / sc.count), 0.8);   // so that the largest discs fill much of the screen
@@ -652,7 +655,7 @@ export function scene(n) {
     sc.flowRate = Math.hypot(...sc.K) * between(0.016, 0.026, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 4 * sc.band.inradius;
   } else if (fam === FAMILY.COAST) {
-    const [count, big, far] = pick(COASTS, rnd(n, 10));
+    const [count, big, far] = pick(COASTS.filter(([count]) => given(n).counts?.includes(count) ?? true), rnd(n, 10));
     sc.chain = [count, big, far, Math.sqrt(1 + far * far - 2 * far * Math.cos(Math.PI / count)) - big];       // the last is the others' radius, so that all touch
     sc.R1 = between(0.8, 1.05, rnd(n, 11));
     sc.walkSize = between(0.08, 0.2, rnd(n, 12));
@@ -671,7 +674,7 @@ export function scene(n) {
     [sc.count, ...sc.creases] = pick(ORIGAMI, rnd(n, 10));
     cell = 0.75;
   } else if (fam === FAMILY.PORTHOLES) {
-    const { size, ...holes } = pick(PORTHOLES, rnd(n, 10));
+    const { size, ...holes } = pick(given(n).four === undefined ? PORTHOLES : PORTHOLES.filter((kind) => kind.four === given(n).four), rnd(n, 10));
     Object.assign(sc, holes, { heartDepth: holes.depth, R1: size * between(0.9, 1.15, rnd(n, 11)) });
     cell = 0.75;
   } else if (fam === FAMILY.INTERLOCK) {
@@ -728,7 +731,7 @@ export function scene(n) {
     sc.flowRate = between(0.02, 0.035, rnd(n, 13));
     cell = 0.7;
   } else if (fam === FAMILY.SNOWFLAKE) {
-    Object.assign(sc, pick(SNOWFLAKES, rnd(n, 10)));
+    Object.assign(sc, snowflakeOf(n));
     cell = 0.6;
   } else if (fam === FAMILY.BLOCKS) {
     const [big, ...stack] = pick(BLOCKS, rnd(n, 10)), side = stack.pop() * between(0.85, 1.15, rnd(n, 11));
@@ -773,6 +776,6 @@ export function scene(n) {
   if (fam === FAMILY.TRACERY) { sc.matSpeed *= 0.25; sc.matRotRate *= 0.25; }     // the same goes for where its patches meet
 
   scenes.set(n, sc);
-  if (scenes.size > 12) scenes.delete(scenes.keys().next().value);
+  if (scenes.size > 48) scenes.delete(scenes.keys().next().value);
   return sc;
 }
