@@ -169,13 +169,10 @@ const OUTERMOST = outward(0);
  */
 function tradeOf(n, r, { eyes, unit, quarter }, centred, from, to, size) {
   const [other] = eyes.cuts[(quarter + 1) % 2], [across, along] = eyes.period.length ? mul(eyes.period[0], polar(1 / unit, -quarter * QUARTER)) : [0, 0], whole = (x) => Math.abs(x - Math.round(x)) < 1e-6;
-  const high = other ? other.unit / unit : 1, closes = other && whole(along / high), arms = Math.round(Math.abs(across)), kinds = [];
+  const high = other ? other.unit / unit : 1, arms = Math.round(Math.abs(across)), kinds = [];
   // few arms are cut up finer, so that there are always many windows at once
   for (const fine of arms && arms < 6 ? [3] : arms > 9 ? [1, 2] : [2, 3]) kinds.push({ window: WINDOWS.ARMS, fine });
-  // and so are tiles of which few are on screen
-  const many = (step) => Math.min(9, Math.max(1, Math.ceil(2.4 * step / size), step > 1 || arms > 11 ? 1 : 2)), tiled = { fine: many(1), up: many(high) };
-  if (closes) for (const window of [WINDOWS.DIAMONDS, WINDOWS.DISCS]) kinds.push({ window, ...tiled });
-  if (closes && Math.round(tiled.fine * across + tiled.up * along / high) % 2 === 0) kinds.push({ window: WINDOWS.WEAVE, ...tiled });
+  // (DIAMONDS, DISCS and WEAVE are not used, though the shader has them: they do not lie on the mirrors, and look like confetti on the pattern)
   if (!eyes.size) kinds.push({ window: WINDOWS.RINGS, fine: 1 });
   // (the next one along is always of another kind)
   const { window, fine, up = 1 } = kinds[Math.floor(kinds.length * ((n * 0.618034 + 0.41) % 1))], out = r(30) < 0.5 ? 1 : -1;
