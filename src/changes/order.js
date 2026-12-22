@@ -34,7 +34,7 @@ const WEAKER = { drift: (a) => (a.count < 5 ? 0.3 : 1) };        // (stars of th
 /** That, and what the change itself says of the two: see `odds` in index.js. */
 const readiness = (change, a, b) => (WEAKER[change.kind]?.(a, b) ?? 1) * (change.odds?.(a, b) ?? 1);
 /** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [76, 125], NEEDS = { tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [120, 145], flatten: [118, 142], unwind: [122, 146], sink: [80, 125] };
+const SECONDS = [80, 125], NEEDS = { tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [120, 145], flatten: [118, 142], unwind: [122, 146], sink: [80, 125] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
