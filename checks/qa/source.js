@@ -10,8 +10,8 @@
 //   pin({ pair: [a, b] })   in scenes.js: gives every other scene layout a, and those between them layout b (which of them are the even ones does not
 //                           matter), so that the changes out of scenes 2 and 3 are a > b and b > a. With it the checks can go through every ordered pair of layouts.
 //                           (An unknown key is ignored by an older pin, so this is tried, and then the layouts are looked at.)
-//   changeOf(n)             in frame.js, timeline.js or scenes.js: what the change out of scene n is, as { kind, way }. `kind` names the
-//                           transformation, and `way` which way it runs (1, or -1 for the same one run backwards). Two changes in a row
+//   changeOf(n)             in changes/index.js, frame.js, timeline.js or scenes.js: what the change out of scene n is, as { kind, way }. `kind` names the
+//                           transformation, and `way` which way it runs (1, or -1 for the same one run backwards), and `like`, if there is one, a kind it looks like. Two changes in a row
 //                           of one kind count as alike. Without it the kind is made up from how the mirrors travel.
 //   frame.camera            [{ scene, x, y, zoom, turn }], one for each layer that shows, in the order of `layers`; zoom a logarithm
 //   frame.scenes            the scene of each of the two layers, where there is no frame.camera
@@ -27,6 +27,8 @@ export async function openSource(root, { endless = false, bridges, way, pair, la
   const [frames, scenes] = [await load('frame'), await load('scenes')];
   let timeline = {};
   try { timeline = await load('timeline'); } catch (err) { if (!/timeline|not|open|resolve/i.test(String(err))) throw err; }
+  let changes = {};
+  try { changes = await load('changes/index'); } catch (err) { if (!/index|not|open|resolve/i.test(String(err))) throw err; }
   const { scene, pin, FAMILY } = scenes, NAMES = Object.keys(FAMILY).map((name) => name.toLowerCase());
   const seen = (n) => scene(n).fam;
 
@@ -101,8 +103,8 @@ export async function openSource(root, { endless = false, bridges, way, pair, la
 
   /** What the change out of scene n is. */
   function changeOf(n) {
-    const own = frames.changeOf ?? timeline.changeOf ?? scenes.changeOf;
-    if (own) { const { kind, way: runs = 1 } = own(n); return { kind: String(kind), way: runs }; }
+    const own = changes.changeOf ?? frames.changeOf ?? timeline.changeOf ?? scenes.changeOf;
+    if (own) { const { kind, like = kind, way: runs = 1 } = own(n); return { kind: String(kind), like: String(like), way: runs }; }
     if (scenes.sharesMirrors?.(n)) return { kind: 'shared mirrors', way: 1 };
     const bridge = scenes.bridgeOf?.(n);
     if (bridge) return { kind: `bridge ${bridge.back ? 'back' : 'onward'}`, way: 1 };

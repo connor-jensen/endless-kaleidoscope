@@ -41,7 +41,8 @@ import { rnd, pick, between } from './random.js';
 import { lerp, ease, softMin, exactMin } from './math.js';
 import { spline, wander, travel, follow } from './paths.js';
 import { spanOf } from './timeline.js';
-import { scene, opensOut, FAMILY } from './scenes.js';
+import { changeAfter } from './series.js';
+import { scene, FAMILY } from './scenes.js';
 import { spin, after } from './ball.js';
 import { STILL, join, glided, towards } from './disc.js';
 import { spotOf } from './spots.js';
@@ -115,7 +116,7 @@ const wishes = [];
 export function wish(ask) { wishes.push(ask); plans.clear(); }
 function wishFor(n) {
   for (const ask of wishes) { const found = ask(n); if (found) return found; }
-  return opensOut(n) ? { from: 'home', to: 'free' } : { from: 'free', to: 'home' };
+  return changeAfter(n).opens ? { from: 'home', to: 'free' } : { from: 'free', to: 'home' };
 }
 
 // ---------- complex numbers: [x, y] ----------

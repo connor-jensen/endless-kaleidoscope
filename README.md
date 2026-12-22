@@ -101,20 +101,21 @@ To keep it that way, add layouts and textures as branches on `family` and `recip
 
 ### How one scene becomes the next
 
-Two things happen, and neither is a fade.
+Mostly one pattern turns into the other: tiles tilt into cubes, a floor winds itself into a spiral. Each such transformation joins only
+some layouts, and lives in `src/changes/`; `docs/transformations.md` says how they are made and chosen. Between layouts that none of them joins,
+the next scene's mirrors arrive over the old one. Then two things happen, and neither is a fade.
 
 **The mirrors move.** The arriving scene's mirrors start somewhere they have no effect (a wedge's corner far off
 screen, a room too large to see the walls of) and travel in. While they do, they reflect the whole of the scene
 before them, mirrors and all, so the geometry is two folds deep and never tears.
 
 Other changes run the opposite way: the old scene's mirrors travel out and uncover the new scene, whole and still
-beneath them. `opensOut` in `scenes.js` decides which.
+beneath them. That is chosen with the scene, in `src/changes/order.js`.
 
-**No change is like the one before it.** Layouts are sorted by how their mirrors travel (`TRAVELS` in `scenes.js`): a burst of
-mirrors from one side, a point from one side, walls from all round, round mirrors, or rows. The same kind never comes twice
-running, and hardly ever with only one change between, nor do two in a row come from one side. Nor does a scene leave the way it
-came: mirrors travel either in or out, not both, except in one room in about every nine scenes, whose walls close in from all round
-one way and like curtains, a pair at a time, the other. `turnOf` in `scenes.js` says why that one is needed. A new layout has to be added to `TRAVELS`.
+**No change is like the one before it.** No kind comes twice within three changes, and none is followed by itself in reverse. The one exception is
+a layout that no transformation reaches: mirrors arrive on both sides of it, but those of two different scenes, travelling in two different ways
+(`TRAVELS` in `scenes.js`: a burst of mirrors from one side, a point from one side, walls from all round, round mirrors, or rows). A new layout has
+to be added to `TRAVELS`. How often each kind and each layout comes, and how long scenes rest, is at the top of `src/changes/order.js`.
 
 **The pattern morphs.** Both scenes' textures are measured, and their *numbers* are mixed before `shade` runs.
 Because the mixing comes before the colouring, there is only ever one picture, with one set of edges, and those
@@ -146,7 +147,7 @@ The rest follows the same rule:
 - **The gasket** is a ring of round mirrors that all touch. Its reflections are discs, each lit as a ball, and ever smaller
   ones fill every gap. It and the bubbles are the slowest layouts to draw, so they take fewer looks at a pixel than the disc
   does (`finest` in `main.glsl`).
-- **Layouts that look alike** never come next to each other (`KIN` in `scenes.js`).
+- **Layouts that look alike** never come next to each other (`KIN` in `scenes.js`), unless one really turns into the other.
 - **The spiral has kin.** The twin eyes are a spiral with two centres, and the eye rows one with centres all over the plane. The coil
   winds the band round a point in the same way, into rings, spirals or slices. All of them unroll the plane with a logarithm, fold it
   there and roll it up again, so what starts as one tile round the screen comes back exactly as it was.
@@ -204,6 +205,8 @@ src/
   ball.js             the ball of mirrors: its triangles
   band.js             the band: its tiles
   seeds.js            the sunflower: where its seeds are, and the piece of it a scene starts in
+  series.js           the chain of scenes and changes, each chosen from the ones before it, a little ahead of time
+  changes/            the transformations, in four groups. index.js lists them, order.js chooses what comes next
   timeline.js         when each scene rests and changes, and the clock the textures drift by
   clock.js            how the time runs on, eased when it is paused or scrolled
   camera.js           how the camera moves over each layout, and how a change can say where it has to be
@@ -242,8 +245,8 @@ src/
   which brightness and layout. Keep its `tone` free of jumps (let neighbouring regions meet at a shared value,
   as crystals and strata do) so it morphs by moving edges.
 
-- **A new layout** needs a fold in `folds.glsl` (behind `HAS_FAMILY`, as the others are), a name in `FAMILY` and a place in `TURNS` (`scenes.js`), its fixed
-  dimensions in `scene()`, and its moving ones in `layer()` (`frame.js`). At arrival 0 its `back` must equal its input
+- **A new layout** needs a fold in `folds.glsl` (behind `HAS_FAMILY`, as the others are), a name in `FAMILY` and a place in `TRAVELS` (`scenes.js`), its fixed
+  dimensions in `shapeOf()`, and its moving ones in `layer()` (`frame.js`). At arrival 0 its `back` must equal its input
   exactly. A layout that cannot carry some textures lists them in `UNSUITED`.
 
 ## Requirements

@@ -3,6 +3,7 @@
 // In all of these the first scene is a flat room. The new pattern is born at points of it that its mirrors cross in, or in the middle of its cells, and grows from
 // there: its shapes start at no size at all and carry their own texture with them, while the old texture is left in windows that close. Both lie
 // in the one cell that all the mirrors show again and again, so every reflection of it changes alike, and nothing ever tears.
+// Or, in the last three, the new pattern's own parts are carried over to the room's cells one for one: a seed, a light, a pane becomes a tile.
 
 import { rnd, between } from '../random.js';
 import { ease, glide, lerp } from '../math.js';
@@ -52,9 +53,11 @@ function together([a, b], way, { carry, scale, turn, at }) {
 }
 /** A camera that is handed over depends on the one before, and that on the one before it. There has to be a first. */
 const begun = (a, b) => Math.min(a.n, b.n) > 0;
+/** Whether a layout is a room itself, with the same thing in every cell. */
+const roomy = (sc) => (sc.fam === FAMILY.MOONS || sc.fam === FAMILY.SNOWFLAKE) && !sc.count;
 /** What a transformation wishes of the cameras, from its link. */
 const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES && !roomy(b) ? 0.65 : 0 } });
-const rest = (x) => x - 2 * Math.PI * Math.floor(x / (2 * Math.PI));
+const rest = (x, full = 2 * Math.PI) => x - full * Math.floor(x / full);
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
 function likeMiddle(y, size, narrow, four) {
@@ -270,8 +273,8 @@ function standing(plan, u) {
     const mid = mirrors.find((m) => m.second && m.between[0] === p);
     return !mid || !meets(now.get(p), now.get(mid)) || !meets(now.get(mid), place(q, p));
   });
-  // The wall round everything, given as 1 over its radius. It comes from infinitely far away
-  const first = now.get(mirrors[0]), wall = plan.wall ? ease(0.3, 1, u) * plan.ends / (first.near + 2 / first.bend) : 0;
+  // The wall round everything, given as 1 over its radius. It comes from infinitely far away. The bubbles' is always just outside the mirrors, which start as large as that themselves
+  const first = now.get(mirrors[0]), wall = plan.wall ? (b.fam === FAMILY.BUBBLES ? 1 : ease(0.3, 1, u)) * plan.ends / (first.near + 2 / first.bend) : 0;
   return { wall, mirrors: mirrors.map((m) => now.get(m)), now, open, reach };
 }
 const BULGE = {
@@ -293,52 +296,200 @@ const BULGE = {
   },
 };
 
-// ---------- 42. bloom: ROOM to MOONS, SNOWFLAKE, ROSE, SUNFLOWER, LAGOONS and FRACTAL ----------
-// In the middle of every cell of the room a flower opens, and it is the whole new layout, drawn small. It grows with all that is in it, out to an edge of a shape that suits
-// it: a ring of the rose window, the last seeds of the sunflower, a larger crinkled star. The walls of the room move apart more slowly, so the flowers fill their cells, and what is left of
-// the old room closes up in the corners. A layout with one middle has the walls go on, till only the one flower is left. One that is a room itself has them stop where its own stand.
+// ---------- a room and a sunflower ----------
+// Go by the numbers of a sunflower's seeds and by their angles, and they lie on a grid. Seen from far enough out it is a grid on the screen as well, only bent round the
+// flower's middle, and at some distances from that its cells are square. So the middle drifts off the screen until such a place is in view, the bend straightens
+// out, and every seed has become a cell of a room, turned and as large as it has to be. The room's own picture opens in the middle of every seed. Backwards the rows
+// of a room start to bend, and wind up into spirals.
 
-/** Whether a layout is a room, with the same thing in every cell. */
-const roomy = (sc) => (sc.fam === FAMILY.MOONS || sc.fam === FAMILY.SNOWFLAKE) && !sc.count;
-const EDGE = { round: 0, petals: 1, seeds: 2, star: 3 };
-/** How far out the rings of a rose window end that lies at least `far` out. See ringEnd in folds.glsl. */
-function ringBeyond({ heart, rings }, far) {
-  let r = heart;
-  for (let i = 0; r < far && i < 12; i++) {
-    const n = i < 4 ? rings[i] : rings[4 + i % 2], shape = Math.floor(n / 1000), g = Math.PI / Math.floor(n % 1000 / 10), s = Math.sin(g), t = Math.tan(g), k = 1.9 * s;
-    r *= shape === 1 ? 1 + Math.min(3.2 * t / Math.max(1 - 1.98 * t, 0.3), 2.2) : shape === 2 || shape === 4 ? (1 + s) / (1 - s) : shape === 3 ? 1 + 2 * Math.min(k / Math.max(1 - k, 0.3), 1.1) : 1 + 2.4 * s;
-  }
-  return r;
+const GOLDEN = Math.PI * (3 - Math.sqrt(5)), wrapped = (x) => x - 2 * Math.PI * Math.round(x / (2 * Math.PI));
+const by2 = ([a, b, c, d], [x, y]) => [a * x + b * y, c * x + d * y];                // (a matrix is held row by row)
+const times2 = ([a, b, c, d], [e, f, g, h]) => [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h];
+const back2 = ([a, b, c, d]) => { const det = a * d - b * c; return [d / det, -b / det, -c / det, a / det]; };
+const spun = (a) => [Math.cos(a), -Math.sin(a), Math.sin(a), Math.cos(a)];
+/** A matrix as a turn and a stretch along two directions square to each other: its logarithm, for going there evenly. */
+function takenApart(m) {
+  const turn = Math.atan2(m[2] - m[1], m[0] + m[3]), [p, q, , r] = times2(spun(-turn), m), mid = (p + r) / 2, far = Math.hypot((p - r) / 2, q), lean = Math.atan2(q, (p - r) / 2) / 2;
+  return { turn, lean, long: Math.log(mid + far), short: Math.log(mid - far) };
 }
-const BLOOM = {
-  kind: 'bloom',
-  stages: [42, 42],
-  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && ([FAMILY.ROSE, FAMILY.SUNFLOWER, FAMILY.LAGOONS, FAMILY.FRACTAL].includes(b.fam)
-    || [FAMILY.MOONS, FAMILY.SNOWFLAKE].includes(b.fam) && (b.count || b.four === a.four && (b.four || b.fam === FAMILY.MOONS))),
-  gives(seed) { const four = rnd(seed, 90) < 0.65; return [{ four }, { four, starred: true }]; },
+const unwinds = new WeakMap();
+/** What stays the same all through the change between room a and sunflower b. */
+function unwindOf(a, b) {
+  const kept = unwinds.get(b)?.get(a);
+  if (kept) return kept;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n);
+  // the grid, at the nearest distance from the middle that is far enough off the screen: which seeds are next to each other goes by Fibonacci's numbers
+  let r = 0, grid;
+  for (let i = 3, f = 3, g = 5; r * b.R1 < 2.15; i++) {
+    const s = wrapped(GOLDEN * f), t = wrapped(GOLDEN * g);
+    r = (-f * g / (4 * s * t)) ** 0.25 * (a.four ? 1 : 1.12784);                    // where a grid is least like squares it is nearest to triangles, and that is halfway between
+    grid = [f / (2 * r), g / (2 * r), r * s, r * t];                               // its two steps, one in each column
+    [f, g] = [g, f + g];
+  }
+  if (grid[0] * grid[3] - grid[1] * grid[2] < 0) grid = [grid[1], grid[0], grid[3], grid[2]];
+  if (!a.four && grid[0] * grid[1] + grid[2] * grid[3] < 0) grid = [grid[0] + grid[1], grid[1], grid[2] + grid[3], grid[3]];        // the two steps at sixty degrees, not a hundred and twenty
+  // The seats of the seeds in the room: the middles of its cells, two of them for one seed where they are narrow, or the corners of its triangles. A seed's sides have to come
+  // down on mirrors, so without mirrors across the triangles only every third corner will do.
+  const pair = a.four && a.narrow < 0.7 ? 2 : 1, side = 1.6329932 * a.L1, seats = a.four ? [a.L1, 0, 0, a.L1 * a.narrow * pair] : a.across ? [side * 0.8660254, 0, side / 2, side] : [side * 1.7320508, side * 0.8660254, 0, side * 1.5], first = a.four ? [0, a.L1 * a.narrow * (pair - 1) / 2] : [side * 0.5773503, 0];
+  const ways = a.four ? 4 : 6, way = Math.floor(rnd(n, 94) * ways);
+  const steps = times2(seats, a.four ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]][way] : [[1, 0, 0, 1], [0, -1, 1, 1], [-1, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, -1], [1, 1, -1, 0]][way]);
+  const whole = takenApart(times2(steps, back2(grid)));
+  // which seed goes to the seat in the middle of the screen: the one that is nearest to it anyway
+  const flow = cameraAt(b.n, (change + end) / 2).flow;
+  let seed = 0, least = Infinity;
+  for (let k = Math.floor(r * r - flow) - 60; k < r * r - flow + 60; k++) {
+    const far = Math.hypot((k + flow - r * r) / (2 * r), r * wrapped(GOLDEN * k - whole.turn));
+    if (far < least) { least = far; seed = k; }
+  }
+  const plan = { r, grid: back2(grid), steps, first, whole, seed };
+  if (!unwinds.has(b)) unwinds.set(b, new WeakMap());
+  unwinds.get(b).set(a, plan);
+  return plan;
+}
+const UNWIND = {
+  kind: 'unwind',
+  stages: [43, 43],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.SUNFLOWER,
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
-  frame({ a, b, way, share, seconds, corner, layers }) {
-    const [A, B] = together(layers, way, meet(a, b, way, BLOOM.link)), n = b.n, u = glide(share), room = roomy(b);
-    // How far out the flower goes in the end. All that can be seen, and in a room the furthest corner of a cell
-    const seen = corner * 1.25 + 0.5, inner = a.four ? 0.5 : 0.4714, walls = room ? sizeOf(b) : seen / inner, corners = walls * (a.four ? 0.7072 : 0.9429);
-    const size = a.L1 * (walls / a.L1) ** u, narrow = a.four ? lerp(a.narrow, 1, ease(0, 0.7, u)) : 1;
-    const opened = glide(u / between(0.68, 0.85, rnd(n, 92)));
-    let drawn = size / walls * Math.max(opened, 1e-4), edge = EDGE.round, many = 0, deep = 0, far = corners * 1.02;
-    if (b.fam === FAMILY.ROSE) far = ringBeyond(b, far);
-    else if (b.fam === FAMILY.MOONS) { edge = EDGE.petals; many = b.count || b.moon; deep = between(0.1, 0.2, rnd(n, 91)); far /= 1 - 2 * deep; }
-    else if (b.fam === FAMILY.LAGOONS) { edge = EDGE.petals; many = b.power; deep = 0.06; far /= 1 - 2 * deep; }
-    else if (b.fam === FAMILY.FRACTAL) { edge = EDGE.petals; many = rnd(n, 93) < 0.5 ? 4 : 8; deep = between(0.08, 0.16, rnd(n, 91)); far /= 1 - 2 * deep; }
-    else if (b.fam === FAMILY.SNOWFLAKE) { edge = EDGE.star; many = b.count || 4; far /= 0.9 * b.notch; }
-    else if (b.fam === FAMILY.SUNFLOWER) {
-      const { change, end } = spanOf(way > 0 ? a.n : b.n);
-      edge = EDGE.seeds; far += 0.6;
-      // It starts with few seeds, and more grow round it
-      const share1 = lerp(0.22, 1, opened), young = b.flowRate * (seconds - (way > 0 ? end : change));
-      many = 1.35 * (far / b.R1 * share1) ** 2 + young; drawn /= share1;
-    }
-    return { stage: 42, morph: share, layers: [A, B], move: [size, narrow, drawn, far, edge, many, deep, u] };
+  frame({ a, b, way, share, seconds, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), { r, grid, steps, first, whole, seed } = unwindOf(a, b), u = 1 - share, n = Math.min(a.n, b.n);
+    const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
+    // from the grid to the screen: a turn, and a stretch that is the same each way for the flower
+    const long = Math.exp(lerp(size, whole.long, grown)), short = Math.exp(lerp(size, whole.short, grown)), map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), from = back2(map);
+    const out = turned([r * B.p0[0], 0], whole.turn), at = first.map((v, i) => lerp(out[i] - B.p0[0] * B.p0[1 + i], v, away)), scale = Math.sqrt(long * short);
+    // where the middle seed is, by number and angle. It glides to its seat, but does not turn there before what lies behind the flower's middle is off the screen: that is cut open
+    const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - ease(0.52, 0.95, u));
+    const late = 0.12 * rnd(n, 95), open = [ease(0.36, 0.88 + late, u), ease(0.46 - late, 1, u)];
+    return {
+      stage: 43, morph: share, layers: [A, B],
+      move: [...from, ...by2(from, at).map((v) => -v), r, bend, age, angle, b.ease / Math.max(1 - ease(0.39, 0.48, u), 1e-4), rest(seed, b.by), ...map.map((v) => v / scale), ...grid, ...steps, ...first, ...open, scale, Math.exp((whole.long + whole.short) / 2), (scale / B.p0[0]) ** 0.7],
+    };
   },
   link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
 };
 
-export const CHANGES = [HOLES, BULGE, BLOOM];
+// ---------- a room and the fractal ----------
+// Each fold of the fractal mirrors a point in two lines, makes it larger or smaller by how far out it is, within two limits, and moves it by c. Bring those limits together at 1
+// and only the mirrors and the move are left, and folds like that are the walls of a room, c apart. So the fractal's own numbers run until it is one. Its lights are where a
+// point comes back to the middle, and in the room that is where walls cross. Each of them opens into the tile that lies there, the many small ones too.
+
+/** How many of the room's cells go to one step of the fractal's, each way: about as many as are as large as that already, and enough for all of its folds to cover the screen. */
+function cellsFor(a, b) {
+  return [a.L1, a.L1 * a.narrow].map((cell, i) => {
+    let best = 1, least = Infinity;
+    for (let k = 1; k < 8; k++) { const off = Math.abs(Math.log(k * cell * b.ks / b.kc[i])) + (k * cell * b.levels < 2.7 ? 9 : 0); if (off < least) { least = off; best = k; } }
+    return best * cell;
+  });
+}
+const SETTLE = {
+  kind: 'settle',
+  stages: [44, 44],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && a.four && b.fam === FAMILY.FRACTAL,
+  gives: () => [{ four: true }, {}],
+  wish: carried((a) => SETTLE.link(a)),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, SETTLE.link)), u = 1 - share, n = Math.min(a.n, b.n), step = cellsFor(a, b), size = B.p0[0], moved = ease(0.2, 1, u), open = ease(0.2, 0.92, u);
+    // the two limits close in at times of their own: the small things at the lights' middles grow first, or the wide dark between them fills first
+    const [low, high] = [96, 97].map((k) => 1 - glide(u / between(0.76, 0.94, rnd(n, k))));
+    const c = [0, 1].map((i) => lerp(B.p0[1 + i], step[i] * size, moved));
+    return { stage: 44, morph: share, layers: [A, B], move: [...c, size, open, 0.12 ** low, 4 ** high, a.L1 / 2, a.L1 * a.narrow / 2, ...step, Math.max(low, high), ease(0.3, 0.9, open)] };
+  },
+  link: (a) => ({ scale: 1, turn: 0, at: [a.L1 / 2, a.L1 * a.narrow / 2] }),
+};
+
+// ---------- a room and a rose window ----------
+// The rings of a rose window are rows of panes that are rolled up. The middle drifts off the screen, and then the bend straightens out as in a sunflower, by a map that keeps
+// shapes. Meanwhile every row becomes as high as some whole number of the room's cells, and its panes as wide, and each slides along the lead between the rows until its panes
+// lie on cells. The room's own picture opens in the middle of every pane.
+
+/** The rings of a rose window as foldRose has them, from the middle out: how far out each starts and ends, half the angle of a pane, and which way it turns. */
+function ringsIn({ heart, rings }) {
+  const list = [];
+  for (let i = 0, r = heart; i < 12; i++) {
+    const n = i < 4 ? rings[i] : rings[4 + i % 2], shape = Math.floor(n / 1000), g = Math.PI / Math.floor(n % 1000 / 10), s = Math.sin(g), t = Math.tan(g), k = 1.9 * s, from = r;
+    r *= shape === 1 ? 1 + Math.min(3.2 * t / Math.max(1 - 1.98 * t, 0.3), 2.2) : shape === 2 || shape === 4 ? (1 + s) / (1 - s) : shape === 3 ? 1 + 2 * Math.min(k / Math.max(1 - k, 0.3), 1.1) : 1 + 2.4 * s;
+    list.push({ ring: i, from, to: r, g, turn: i % 2 ? 1 : -1 });
+  }
+  return list;
+}
+const reels = new WeakMap();
+function reelOf(a, b) {
+  const kept = reels.get(b)?.get(a);
+  if (kept) return kept;
+  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), r = 2.15, flow = cameraAt(b.n, (change + end) / 2).flow, nearest = (x) => Math.max(1, Math.abs(Math.log(x / Math.floor(x))) < Math.log(Math.ceil(x) / x) ? Math.floor(x) : Math.ceil(x));
+  // which way the middle goes, in quarter turns of the room or in sixths. high, wide: the room's cells as the rows see them
+  const way = Math.floor(rnd(n, 94) * (a.four ? 4 : 6)), turn = way * Math.PI / (a.four ? 2 : 3), side = 1.6329932 * a.L1;
+  const [high, wide] = !a.four ? [side * 0.8660254, side] : way % 2 ? [a.L1 * a.narrow, a.L1] : [a.L1, a.L1 * a.narrow];
+  const rows = ringsIn(b).map(({ ring, from, to, g, turn: hand }) => {
+    const low = r * Math.log(from / r), top = r * Math.log(to / r), width = 2 * g * r, tall = nearest((top - low) / high), broad = nearest(width / wide), first = -(turn + hand * flow / (0.6 + from)) / (2 * g);
+    // The seats are a cell apart, and lie so that the sides of a pane come down on walls. slid: how many half cells the pane counted as 0 is off the middle in the end
+    const slid = 2 * Math.round(first * broad - broad / 2) + broad;
+    return { ring, from, low, top, width, tall, broad, hand, g, slid };
+  });
+  // the edge between two rows that is nearest to the middle of the screen comes to a wall there, and the others go by that one
+  let pinned = 0;
+  rows.forEach(({ low }, i) => { if (Math.abs(low) < Math.abs(rows[pinned].low)) pinned = i; });
+  let up = 0;
+  for (let i = pinned; i < rows.length; i++) { rows[i].at = up; up += rows[i].tall; }
+  up = 0;
+  for (let i = pinned - 1; i >= 0; i--) { up -= rows[i].tall; rows[i].at = up; }
+  const seen = Math.max(0, Math.min(pinned - 3, rows.length - 6)), pin = rows[pinned].low, corner = a.four ? [a.L1 / 2, a.L1 * a.narrow / 2] : [side * 0.5773503, 0], off = turned([pin, 0], turn);
+  const plan = { r, turn, high, wide, rows: rows.slice(seen, seen + 6), pin, at: corner.map((v, i) => v - off[i]) };
+  if (!reels.has(b)) reels.set(b, new WeakMap());
+  reels.get(b).set(a, plan);
+  return plan;
+}
+const UNREEL = {
+  kind: 'unreel',
+  stages: [45, 45],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.ROSE,
+  wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, UNREEL.link)), { r, turn, high, wide, rows, pin, at } = reelOf(a, b), u = 1 - share;
+    const away = glide(u / 0.5), bend = 1 - ease(0.43, 0.97, u), laid = ease(0.4, 0.97, u), open = ease(0.42, 1, u), out = turned([r, 0], turn), from = turned(at.map((v, i) => -lerp(out[i], v, away)), -turn);
+    // for each row where it starts, how wide a pane is, which pane is in the middle, and where it all goes, as one number: see the shader
+    const list = rows.flatMap(({ ring, from: start, low, width, broad, tall, at: up, hand, g, slid }) => [lerp(low, pin + up * high, laid), lerp(width, broad * wide, laid),
+      lerp((turn + hand * B.p0[3] / (0.6 + start)) / (2 * g), -slid / 2 / broad, laid), tall + 8 * (broad + 8 * (rest(slid, 12) + 16 * (rest(up, 12) + 16 * ring)))]);
+    const last = rows[rows.length - 1];
+    return { stage: 45, morph: share, layers: [A, B], move: [...from, r, bend, turn, open, lerp(last.top, pin + (last.at + last.tall) * high, laid), laid, ...list] };
+  },
+  link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
+};
+
+// ---------- a room and moons, or snowflakes, that stand in one ----------
+// Both have the room's own cells, and only what is in those differs. The walls stay and move to where they have to be. Of the many mirrors of a moon every second one opens
+// like a fan, and its wedges come out of there, while the room's own turn on to the nearest of their mirrors and go into that. The edge of a snowflake, with its points laid
+// flat and its star as large as can be, runs along the walls (or, where six triangles meet, along the mirrors across them). So it leaves them, and rises in points
+// as it does, while the room is left along the star's mirrors. (Those with a count have but one middle, and arrive as they always did.)
+
+const sameCells = (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && roomy(b) && b.four === a.four;
+const cellsNow = (A, B, a, far) => [Math.exp(lerp(Math.log(A.p0[0]), Math.log(B.p0[0]), far)), a.four ? lerp(a.narrow, 1, far) : 1];
+const still = () => ({ scale: 1, turn: 0, at: [0, 0] });
+const SLICE = {
+  kind: 'slice',
+  stages: [42, 42],
+  fits: (a, b) => sameCells(a, b) && b.fam === FAMILY.MOONS,
+  gives(seed) { const four = rnd(seed, 90) < 0.6; return [{ four }, { four }]; },
+  wish: carried(still),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, still));
+    return { stage: 42, morph: share, layers: [A, B], move: [...cellsNow(A, B, a, glide(share)), glide(share), ease(0.02, 0.5, share), 0.6 * ease(0.45, 1, share)] };
+  },
+};
+const CRYSTAL = {
+  kind: 'crystal',
+  stages: [46, 46],
+  fits: (a, b) => sameCells(a, b) && b.fam === FAMILY.SNOWFLAKE,
+  gives(seed) { const four = rnd(seed, 90) < 0.5; return [{ four }, four ? { starred: true } : {}]; },
+  wish: carried(still),
+  frame({ a, b, way, share, layers }) {
+    const [A, B] = together(layers, way, meet(a, b, way, still)), [size, narrow] = cellsNow(A, B, a, glide(share)), [notch, lean, , tips] = B.p1, full = a.four ? Math.SQRT1_2 : 0.81649658;
+    const shaped = glide(share), open = glide(share / 0.94);
+    return {
+      stage: 46, morph: share, layers: [A, B],
+      move: [size, narrow, open, 1 + 0.25 * ease(0, 1, share), size * lerp(full, tips / B.p0[0], shaped), lerp(a.four ? Math.SQRT1_2 : 1.15470054, notch, shaped), lean * ease(0, 0.8, share)],
+    };
+  },
+};
+
+export const CHANGES = [HOLES, BULGE, UNWIND, SETTLE, UNREEL, SLICE, CRYSTAL];

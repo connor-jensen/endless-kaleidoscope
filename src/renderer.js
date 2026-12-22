@@ -20,7 +20,7 @@ const PHONE = Math.min(screen.width, screen.height) < 600 && devicePixelRatio > 
 /** Drawing sizes, as shares of the screen's own resolution, sharpest first. See pace.js for when each is used. */
 const SHARES = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35];
 
-/** How many builds of the shader to keep: the scenes around the one on screen need about nine. */
+/** How many builds of the shader to keep: the scenes around the one on screen need up to eleven. */
 const BUILDS_KEPT = 24;
 
 async function loadShaders() {

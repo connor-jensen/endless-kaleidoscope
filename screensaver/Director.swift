@@ -13,12 +13,13 @@ final class Director {
     private let context: JSContext
     private let advanceCall: JSValue, writeCall: JSValue, upcomingCall: JSValue, packed: JSValue
 
-    init?(script: String, start journey: Double) {
+    /// Starts at a position, or with `opening` at the first scene from there on that rests long enough for the shaders after it to be built.
+    init?(script: String, start journey: Double, opening: Bool = false) {
         guard let context = JSContext() else { return nil }
         context.exceptionHandler = { _, error in NSLog("Endless Kaleidoscope: %@", error?.toString() ?? "script error") }
         context.evaluateScript(script)
         guard let director = context.objectForKeyedSubscript("director"), director.isObject else { return nil }
-        director.invokeMethod("start", withArguments: [journey])
+        director.invokeMethod(opening ? "open" : "start", withArguments: [journey])
 
         frame.initialize(repeating: 0, count: Director.floats)
         let array = JSObjectMakeTypedArrayWithBytesNoCopy(

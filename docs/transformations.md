@@ -23,7 +23,7 @@ reached. On the `bridges` branch that made scrolling back over a change jump. He
 drawn is a pure function of it** (and of the screen's shape). Playing adds to it, scrolling adds to or takes from it, smoothly.
 Nothing is remembered between frames, except caches that give the same answer whether they are full or empty.
 
-Scenes have lengths of their own, drawn at random from the scene's number, so `src/timeline.js` maps seconds to a journey position
+Scenes have lengths of their own, chosen with them (see below), so `src/timeline.js` maps seconds to a journey position
 (whole part the scene, fraction how far the next has come) and back. `?journey=` keeps working.
 
     frameAt(seconds, corner) -> the frame describeFrame returns today, plus:
@@ -53,13 +53,14 @@ that are not joined directly are joined by a route through others.
 - **It starts and ends as the real scenes.** At share 0 the picture is scene A at rest to the last pixel, texture, colours, camera and all,
   and at share 1 it is scene B at rest. Sketches do not have to do this; these do. It is the first thing to prove for each.
 - **It takes scenes as they come** wherever it can, since a scene is between two changes and both have a say in it. `fits` is for what cannot be
-  bridged. Settings it would like (`gives`) are a last resort, and only for shape, never for colour or texture.
+  bridged. A scene's shape is drawn until
+  it fits; its colours and texture never have a say.
 - **Texture and colour change with the shapes, not over them.** A tile that is born has the new scene's texture, and one that closes takes the
   old one with it. Where a tile lives through it all, find a moment or a place at which the change is part of the movement (as its lines turn, as it
   passes an edge). Never the whole picture mixed at once. Palettes run from one to the other as `s.w` does.
 - **Both ways.** Every one is also played backwards, and has to look as good. Vary it: direction, order, which corner, by random numbers of n.
 - **Even motion.** Work out how far the picture moves and pace it by that, so that nothing hurries: at most 0.2 half-screens a second in all,
-  camera included, over the 72 to 125 seconds a change has. It never stands still either. Soft at both ends.
+  camera included, over the 76 to 125 seconds a change has (up to 150, or what its kind asks for: `NEEDS` in `src/changes/order.js`). It never stands still either. Soft at both ends.
 - **Cameras.** Say what is needed with `wish`: carry the old one on where the shape goes on, hand over in full motion where it does not.
 
 ### What has been learnt about how they look
@@ -67,6 +68,21 @@ that are not joined directly are joined by a route through others.
 - Windows, tiles or shards that do not lie on a mirror of the pattern look like confetti. So does whatever first shows as a few small lone pieces.
 - A change is best when all of it moves as one body and symmetry holds throughout: `tilt`, `weave`, `unroll`, `open`, `bulge`, `holes`.
 - `fan` is close to a wipe. `pleat` on a tracery is the weakest there is. Both are for now and then.
+
+### What comes next
+
+`src/changes/order.js` chooses every scene together with the change that leads to it, and `src/series.js` keeps them, chained outwards from scene 0. An
+entry follows from the ones before it and its own random numbers alone, so it is the same however it is reached.
+
+- **Nothing lists which layouts join.** That is found by asking each `fits` about two dozen shapes of each layout. A new transformation takes part once
+  it is in `ALL`, with the weight `USUAL` until it is named in `ODDS`.
+- **`fits` may go by shapes and lengths only** (`shapeOf`, `spanOf`): it is asked before cameras and colours exist. It is asked often, so it has to be quick.
+- **A scene is only taken if there is a way on from it** by a kind not used in the last two changes.
+- **Rules**: no kind, or one it is like (`LIKE`), twice within three changes; not back to the layout just left. Layouts that nothing joins get the mirrors of
+  two different scenes, never their own in and out.
+- **One that fits both ways round is played as it is written**, not backwards.
+- **It runs a little at each frame** (`lookAhead`), six scenes ahead, and is worked out at once only where a visitor jumps. `planAhead` does the same for what a
+  change has to work out itself (`plan`), for the next change and the one after, as the scene between may hardly rest.
 
 ## Checking
 

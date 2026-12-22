@@ -74,7 +74,7 @@ public final class KaleidoscopeView: ScreenSaverView {
     private func begin() {
         guard link == nil, window != nil, let renderer = Self.renderer, let script = Self.script else { return }
         if director == nil {
-            director = Director(script: script, start: Double(Int.random(in: 1...OPENINGS)))
+            director = Director(script: script, start: Double(Int.random(in: 1...OPENINGS)), opening: true)
             // the opening scene's own shader first, so the picture comes up as soon as possible
             renderer.prepare(director?.upcoming(scenes: 1) ?? [], now: true)
         }

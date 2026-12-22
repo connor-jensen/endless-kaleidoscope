@@ -7,6 +7,7 @@ import { ballOf } from './ball.js';
 import { bandOf } from './band.js';
 import { homeOf } from './seeds.js';
 import { lookOf } from './looks.js';
+import { entryAt, restart } from './series.js';
 
 /** The mirror layouts. The numbers match the switch in shaders/folds.glsl. */
 export const FAMILY = { WEDGE: 0, ROOM: 1, DISC: 2, SPIRAL: 3, FRACTAL: 4, SPHERE: 5, BUBBLES: 6, GASKET: 7, BAND: 8,
@@ -16,10 +17,8 @@ export const FAMILY = { WEDGE: 0, ROOM: 1, DISC: 2, SPIRAL: 3, FRACTAL: 4, SPHER
 
 // ---------- the rules that keep neighbouring scenes different ----------
 // Hue and brightness are chained from one scene to the next: always a clear jump in hue, never the same brightness twice
-// running. Layouts are chosen so that neither neighbouring scenes nor the changes between them are alike.
-/** The layouts that take turns. The fractal is dealt out separately, below. */
-const TURNS = Object.values(FAMILY).filter((fam) => fam !== FAMILY.FRACTAL);
-/** Layouts that look alike, and so never come next to each other. */
+// running. Which layout comes next, and by which change, is chosen in changes/order.js.
+/** Layouts that look alike or would make a muddle, and so are never seen one through the other. (A transformation shows each in tiles of its own, and may well join two of them.) */
 const KIN = [
   [FAMILY.SPIRAL, FAMILY.TWINS, FAMILY.EYEROWS, FAMILY.INSIDEOUT, FAMILY.COIL, FAMILY.VORTEX, FAMILY.SUNFLOWER, FAMILY.ROSETTE],
   [FAMILY.DISC, FAMILY.BAND, FAMILY.COIL, FAMILY.QUILT, FAMILY.LIMIT],
@@ -31,7 +30,7 @@ const KIN = [
   // All of these are full of small round detail, so the change would be a jumble too, and slow to draw.
   [FAMILY.GASKET, FAMILY.BUBBLES, FAMILY.COAST, FAMILY.PORTHOLES, FAMILY.LAGOONS, FAMILY.DISC, FAMILY.COIL, FAMILY.QUILT],
 ];
-const clash = (a, b) => a === b || KIN.some((kin) => kin.includes(a) && kin.includes(b));
+export const clash = (a, b) => a === b || KIN.some((kin) => kin.includes(a) && kin.includes(b));
 
 const chain = new Map([[0, { hue: 165, key: 0 }]]);
 const hueStep = (n) => (70 + rnd(n, 2) * 110) * (rnd(n, 4) < 0.5 ? -1 : 1);
@@ -51,28 +50,6 @@ function link(n) {
 }
 
 /**
- * Which way changes go. A change either has the next scene's mirrors close in, or this scene's own open out and uncover the
- * next. A scene that closed in and then opened out would show the same change twice, the second time backwards. So now and
- * then there is a still scene, whose mirrors never travel: it is uncovered, and then covered up again. After it changes all
- * close in, until a scene somewhere before the next still one, and from there they all open out. Only that one scene does
- * both. It is always a room with four walls, which can come one way and go another: see `curtains` below.
- */
-const STRIDE = 9;                                           // one still scene in every nine, 4 to 14 apart
-const stillIn = (stretch) => stretch * STRIDE + 1 + Math.floor(rnd(stretch, 50) * (STRIDE - 3));
-const stillAt = (n) => stillIn(Math.floor(n / STRIDE)) === n;
-/** Most still scenes are fractals, whose mirrors cross in the middle of the screen and cannot travel. */
-const fractalAt = (n) => stillAt(n) && rnd(n, 54) < 0.9;
-
-/** The scene where changes turn round, in the stretch between still scenes that n is in, or that starts at n. Never next to a still one. */
-function turnOf(n) {
-  const own = Math.floor(n / STRIDE), stretch = stillIn(own) <= n ? own : own - 1;
-  const from = stillIn(stretch) + 2, to = stillIn(stretch + 1) - 2;
-  const turn = from + Math.floor(rnd(stretch, 51) * (to - from + 1));
-  return turn !== 0 ? turn : from < 0 ? -1 : 1;             // scene 0 is always a wedge
-}
-const turnsHere = (n) => turnOf(n) === n;
-
-/**
  * How a layout's mirrors travel, which is what a change looks like. STAR: a burst of straight mirrors sweeps in from one side.
  * EYE: so does a point that everything winds or crowds round. WALLS: straight ones close in from all round. RINGS: round ones do.
  * ROWS: pairs or rows of points draw together.
@@ -85,97 +62,16 @@ const TRAVELS = [
   [FAMILY.DISC, FAMILY.SPHERE, FAMILY.BUBBLES, FAMILY.GASKET, FAMILY.COAST, FAMILY.PORTHOLES, FAMILY.LAGOONS, FAMILY.QUILT],
   [FAMILY.BAND, FAMILY.TWINS, FAMILY.EYEROWS],
 ];
-/** The same for a layout in scene n: moons and snowflakes come in a wedge or in a room. */
-export function travelOf(n, fam) {
-  const kind = fam === FAMILY.MOONS ? moonsOf(n) : fam === FAMILY.SNOWFLAKE ? snowflakeOf(n) : null;
-  return kind ? (kind.count ? TRAVEL.STAR : TRAVEL.WALLS) : TRAVELS.findIndex((travel) => travel.includes(fam));
-}
-const sideways = (travel) => travel === TRAVEL.STAR || travel === TRAVEL.EYE;
-
-/** How many scenes a layout stays away for, and how many changes a way of travelling does. */
-const LAYOUT_RESTS = 6, TRAVEL_RESTS = 2;
-
-/**
- * How readily a scene takes each layout, against 1 for the rest, so that all are seen about equally often. Rooms and moons also
- * have every place where the changes turn round, which leaves fewer for the others with walls; and there are few with rows.
- */
-const LAYOUT_ODDS = {
-  [FAMILY.ROOM]: 0.5, [FAMILY.MOONS]: 0.5, [FAMILY.BAND]: 0.6, [FAMILY.TWINS]: 0.7, [FAMILY.EYEROWS]: 0.7,
-  [FAMILY.INTERLOCK]: 2, [FAMILY.LIMIT]: 2.5, [FAMILY.VORTEX]: 2.5, [FAMILY.BLOCKS]: 2, [FAMILY.SWELL]: 2.5, [FAMILY.TRACERY]: 2, [FAMILY.SUNFLOWER]: 2,
-};
-
-/** Up to `count` scenes whose mirrors travel, from n on in steps of `way`, nearest first, and not past scene 0 coming from above. */
-function movers(n, way, count) {
-  const list = [];
-  for (let i = n + way; list.length < count && (n < 0 || i >= 0); i += way) if (!stillAt(i)) list.push(i);
-  return list;
-}
-
-// Every scene but a still one has its mirrors travel once, or twice where the changes turn round, and in the order of the scenes.
-// So changes differ as long as the scenes on either side of this one do, leaving still ones out.
-const layouts = new Map();
-function layoutOf(n) {
-  let fam = layouts.get(n);
-  if (fam === undefined) layouts.set(n, fam = chooseLayout(n));
-  return fam;
-}
-
-function chooseLayout(n) {
-  if (n === 0) return FAMILY.WEDGE;                         // the opening scene
-  if (fractalAt(n)) return FAMILY.FRACTAL;
-  if (turnsHere(n)) return rnd(n, 52) < 0.5 ? FAMILY.ROOM : FAMILY.MOONS;
-
-  const back = n > 0 ? -1 : 1;                              // scenes are chained outwards from scene 0
-  // Of the scenes still to come, only those where the changes turn round are known.
-  const recent = Array.from({ length: LAYOUT_RESTS }, (_, i) => n + back * (i + 1)).filter((i) => n < 0 || i >= 0).map(layoutOf);
-  const beside = [layoutOf(n + back), ...(turnsHere(n - back) ? [layoutOf(n - back)] : [])];
-  const travels = (way) => (stillAt(n) ? [] : movers(n, way, TRAVEL_RESTS).map((i) => (way === back || turnsHere(i) ? travelOf(i, layoutOf(i)) : null)));
-  const around = [travels(back), travels(-back)];
-
-  const fresh = (travel, changes) => around.every((list) => !list.slice(0, changes).includes(travel)
-    && !(sideways(travel) && list.length && sideways(list[0])));       // nor two in a row from one side, whatever they are
-  // In a tight spot, a layout that was seen a little sooner will do, and then a way of travelling that was. But never the same one twice running.
-  for (let changes = TRAVEL_RESTS; changes > 0; changes--) {
-    const fits = TURNS.filter((turn) => !beside.some((other) => clash(turn, other)) && fresh(travelOf(n, turn), changes));
-    for (let rests = LAYOUT_RESTS; rests > 0; rests--) {
-      const choice = fits.filter((turn) => !recent.slice(0, rests).includes(turn));
-      if (choice.length) return pickByOdds(choice, LAYOUT_ODDS, rnd(n, 1));
-    }
-  }
-  throw new Error(`no layout fits scene ${n}`);
-}
+/** The same for scene sc: moons and snowflakes come in a wedge or in a room. */
+export const travelOf = (sc) => ([FAMILY.MOONS, FAMILY.SNOWFLAKE].includes(sc.fam) ? (sc.count ? TRAVEL.STAR : TRAVEL.WALLS) : TRAVELS.findIndex((travel) => travel.includes(sc.fam)));
 
 // For trying things out: a layout, texture or both that every odd-numbered scene is given, or a pair of layouts, the first for odd-numbered scenes and the
 // second for even ones, so that the change out of an odd one goes from the first to the second. See main.js.
 let pinned = {};
-export function pin(choice) { pinned = choice; scenes.clear(); textures.clear(); }
-/** The transformation asked for with ?change=, by name: see changes/index.js. */
-export const pinnedChange = () => pinned.change;
-let given = () => ({});
-/** Has a function say which settings scene n is given, where a transformation needs them: scene() takes `given(n).x ?? what it would pick`. */
-export function give(settings) { given = settings; }
-const isPinned = (n) => Math.abs(n % 2) === 1;
-
-function family(n) {
-  if (pinned.pair) return pinned.pair[isPinned(n) ? 0 : 1];
-  const fam = layoutOf(n);
-  if (pinned.layout === undefined) return fam;
-  if (isPinned(n)) return pinned.layout;
-  return fam === pinned.layout || fam === FAMILY.FRACTAL ? pick(TURNS.filter((turn) => turn !== pinned.layout), rnd(n, 1)) : fam;
-}
-const isFractal = (n) => family(n) === FAMILY.FRACTAL;
-
-/**
- * Which way the change out of scene n goes. False: the next scene's mirrors close in over this one. True: this scene's
- * mirrors open out and uncover the next, which is the same change run backwards. The fractal has no choice: it is
- * always the one underneath.
- */
-export function opensOut(n) {
-  if (isFractal(n + 1)) return true;
-  if (isFractal(n)) return false;
-  if (pinned.layout !== undefined || pinned.pair) return rnd(n, 51) < 0.5;       // to see it come and go
-  return n >= turnOf(n);
-}
+export function pin(choice) { pinned = choice; scenes.clear(); restart(); }
+/** What is pinned: { change, layout, texture, pair }, for whoever chooses the scenes. */
+export const pins = () => pinned;
+export const isPinned = (n) => Math.abs(n % 2) === 1;
 
 // Textures that suit each brightness, dark, medium and light: ribbons, foliage and filigree need a dark ground, crystals a light one.
 const TEXTURES_FOR_KEY = (({ RIBBONS, CRYSTALS, FOLIAGE, FILIGREE, VOID, ...rest }) => {
@@ -226,19 +122,13 @@ const ODDS = {
   [RECIPE.CRYSTALS]: 1.2, [RECIPE.WHIRLPOOLS]: 1.2, [RECIPE.SILK]: 1.05, [RECIPE.CHLADNI]: 1.05,
 };
 
-// The texture is chained too, outwards from scene 0: never the same one twice running.
-const textures = new Map();
-function textureOf(n) {
-  if (family(n) === FAMILY.FRACTAL) return RECIPE.VOID;     // it paints with light
+/** A texture for scene n with this layout. The textures are chained, too: never the same as `last`, the one of the scene it was chosen next to. */
+export function textureFor(n, fam, last) {
+  if (fam === FAMILY.FRACTAL) return RECIPE.VOID;           // it paints with light
   if (pinned.texture !== undefined && isPinned(n)) return pinned.texture;
   if (n === 0) return RECIPE.RIBBONS;                       // the opening scene
-  let texture = textures.get(n);
-  if (texture === undefined) {
-    const last = textureOf(n > 0 ? n - 1 : n + 1), unsuited = UNSUITED[family(n)] ?? [];
-    texture = pickByOdds(TEXTURES_FOR_KEY[link(n).key].filter((r) => r !== last && !unsuited.includes(r)), ODDS, rnd(n, 5));
-    textures.set(n, texture);
-  }
-  return texture;
+  const unsuited = UNSUITED[fam] ?? [];
+  return pickByOdds(TEXTURES_FOR_KEY[link(n).key].filter((r) => r !== last && !unsuited.includes(r)), ODDS, rnd(n, 5));
 }
 
 /** How much of each texture fits one mirror cell. Filigree is built to its cell: its number only spaces out the light that plays on it. */
@@ -332,9 +222,6 @@ const MOONS = [
   { count: 4, moon: 6, out: 0.7, moonlet: 5, out2: 0.28 }, { count: 7, moon: 4, out: 0.75 },
   { moon: 7, four: true, size: 1.05 }, { moon: 5, four: false, size: 1.0 }, { moon: 10, four: false, size: 1.2 }, { moon: 8, four: true, size: 1.15 }, { moon: 9, four: true, size: 1.2 },
 ];
-
-/** The moons in scene n. Where the changes turn round they have to be in a room with four walls. */
-const moonsOf = (n) => pick(turnsHere(n) ? MOONS.filter((moons) => moons.four) : MOONS.filter((moons) => given(n).four === undefined || moons.count || moons.four === given(n).four), rnd(n, 10));
 
 /** Ways to fold paper: the wedge it starts from, then how many creases, how far out the first is, the angle between two, and how much nearer each one is than the last. */
 const ORIGAMI = [[6, 5, 0.55, 1.05, 0.62], [5, 7, 0.5, 2.1, 0.75], [8, 4, 0.6, 0.79, 0.5], [3, 8, 0.6, 1.26, 0.7], [4, 6, 0.45, 1.57, 0.6], [7, 5, 0.5, 1.4, 0.7]];
@@ -458,9 +345,6 @@ const SNOWFLAKES = [
   { four: false, size: 1.2, tips: 1, notch: 0.7, lean: 70, swap: 1 },
 ];
 
-/** The snowflake in scene n. One change can only make those that stand alone or in a square. */
-const snowflakeOf = (n) => pick(SNOWFLAKES.filter((kind) => !given(n).starred || kind.count || kind.four), rnd(n, 10));
-
 /**
  * Stacks of blocks: how many small cubes wide a big one is, how many are bitten out of its corner, how large a cube stands in the bite, and
  * how large a stud is in the hollows. Then the length of a small cube's edge.
@@ -544,49 +428,36 @@ function knobsOf(n, texture, fam, key, look) {
 }
 
 // ---------- one scene, from its number alone ----------
-const scenes = new Map();
+/** The same function, but it works each thing out only once. */
+const once = (make, found = new Map()) => (...args) => { const key = String(args); if (!found.has(key)) found.set(key, make(...args)); return found.get(key); };
+const ball = once(ballOf), band = once(bandOf), home = once(homeOf);
 
 /**
- * Four walls can close in from all round, or like curtains, one pair and then the other. A room does one of them on its way in
- * and the other on its way out, so that where the changes turn round, it does not go as it came.
+ * The shape of a scene: its mirror layout and that layout's dimensions. This is all that decides which transformations fit it, and there are many draws of it, all as good:
+ * so that whoever chooses a scene can try others until one fits.
+ * @param {number} draw which one, from 0 on
+ * @returns its settings, and `cell`, the rough size of one mirror cell, in screen units
  */
-const curtainsOf = (n) => (rnd(n, 53) < 0.5 ? 'in' : 'out');
-
-/**
- * Everything fixed about scene n: its mirror layout and that layout's dimensions, its texture and colours,
- * and the rates of its slow motions. Its camera is in camera.js, and what changes over time in frame.js.
- */
-export function scene(n) {
-  let sc = scenes.get(n);
-  if (sc) return sc;
-
-  const c = link(n), fam = family(n);
-  sc = { n, fam };
-  sc.key = fam === FAMILY.FRACTAL ? 0 : c.key;              // the fractal paints with light, so it is always dark
-
-  const texture = textureOf(n);
-  sc.recipe = texture;
-  sc.lch = paletteLch(c.hue, sc.key, pick([180, 150, 210, 120, -120], rnd(n, 6)));
-  const look = lookOf(n, texture);
-  sc.knobs = knobsOf(n, texture, fam, sc.key, look);
-  sc.average = look?.average;
-
-  let cell = 1;                                             // rough size of one mirror cell, in screen units
+export function shapeOf(n, fam, texture, draw) {
+  const sc = { n, fam, recipe: texture }, r = (salt) => rnd(n, salt + 4096 * draw);
+  /** Four walls can close in from all round, or like curtains, one pair and then the other. A room does one of them on its way in and the other on its way out. */
+  const curtains = () => (r(53) < 0.5 ? 'in' : 'out');
+  let cell = 1;
   if (fam === FAMILY.WEDGE) {
-    sc.count = pick([3, 4, 5, 6, 6, 7, 8, 9, 10, 12, 14], rnd(n, 10));
+    sc.count = pick([3, 4, 5, 6, 6, 7, 8, 9, 10, 12, 14], r(10));
     cell = 1.6;
   } else if (fam === FAMILY.ROOM) {
-    const piece = between(0.3, 0.55, rnd(n, 10));           // rough size of the smallest piece between mirrors
-    const turning = turnsHere(n), square = texture === RECIPE.FILIGREE;       // filigree's circles need a square
-    sc.four = given(n).four ?? (turning || rnd(n, 12) < 0.5);                  // four walls, or three
-    sc.across = rnd(n, 11) < 0.65 && !(turning && square);  // mirrors across each cell too, for rounder patterns
+    const piece = between(0.3, 0.55, r(10));           // rough size of the smallest piece between mirrors
+    const square = texture === RECIPE.FILIGREE;             // filigree's circles need a square
+    sc.four = r(12) < 0.5;                                  // four walls, or three
+    sc.across = r(11) < 0.65;                               // mirrors across each cell too, for rounder patterns
     // Half of those with four are narrower one way.
-    sc.narrow = sc.four && !square && (rnd(n, 14) < 0.5 || (turning && sc.across)) ? between(0.42, 0.8, rnd(n, 16)) : 1;
+    sc.narrow = sc.four && !square && r(14) < 0.5 ? between(0.42, 0.8, r(16)) : 1;
     sc.L1 = piece * (sc.across ? 2 : 1.25) / Math.sqrt(sc.narrow);   // those cut a cell into small pieces, so it has to be bigger
-    if (sc.four && !(sc.across && sc.narrow === 1)) sc.curtains = curtainsOf(n);      // (a square's slanting mirrors have no place in a cell that is not one)
+    if (sc.four && !(sc.across && sc.narrow === 1)) sc.curtains = curtains();      // (a square's slanting mirrors have no place in a cell that is not one)
     cell = 2 * piece;
   } else if (fam === FAMILY.DISC) {
-    const pq = pick(DISCS, rnd(n, 10)), al = Math.PI / pq[0];
+    const pq = pick(DISCS, r(10)), al = Math.PI / pq[0];
     const ratio = Math.cos(Math.PI / pq[1]) / Math.sin(al);
     sc.al = al;
     sc.HR = 1 / Math.sqrt(ratio * ratio - 1);
@@ -599,158 +470,180 @@ export function scene(n) {
                             Math.hypot(sc.anchor[0] - sc.HD, sc.anchor[1]) - sc.HR);
     sc.margin = margin;
     sc.inradius = margin * 1.1;                             // about as far from the mirrors as a tile allows
-    sc.R1 = between(0.92, 1.2, rnd(n, 11));
-    sc.walkSize = between(0.28, 0.42, rnd(n, 12));
+    sc.R1 = between(0.92, 1.2, r(11));
+    sc.walkSize = between(0.28, 0.42, r(12));
     cell = 0.35;
   } else if (fam === FAMILY.SPIRAL) {
-    const arms = pick([6, 8, 10, 12, 12, 14, 16, 18, 20], rnd(n, 10)), twist = pick([-6, -4, -2, 2, 2, 4, 6], rnd(n, 11));
+    const arms = pick([6, 8, 10, 12, 12, 14, 16, 18, 20], r(10)), twist = pick([-6, -4, -2, 2, 2, 4, 6], r(11));
     sc.C = [arms / 6.2831853, -twist / 6.2831853];
-    const ang = rnd(n, 12) * 6.283;
+    const ang = r(12) * 6.283;
     sc.dir = [Math.cos(ang), Math.sin(ang)];
-    sc.flowRate = between(0.035, 0.06, rnd(n, 13));         // always inward
+    sc.flowRate = between(0.035, 0.06, r(13));         // always inward
   } else if (fam === FAMILY.SPHERE) {
     const banded = texture === RECIPE.STRATA;               // bands only hold together in the die's small, even triangles
     const solid = texture === RECIPE.FOLIAGE;               // foliage only makes mud of a globe's long ones
-    const kind = banded ? BALLS[0] : pick(solid ? BALLS.slice(0, 2) : BALLS, rnd(n, 10)), globe = kind.orders[1] === 2;
-    sc.ball = ballOf(kind.orders);
-    sc.R1 = between(...kind.size, rnd(n, 11));
-    const ang = rnd(n, 12) * 6.283;
+    const kind = banded ? BALLS[0] : pick(solid ? BALLS.slice(0, 2) : BALLS, r(10)), globe = kind.orders[1] === 2;
+    sc.ball = ball(kind.orders);
+    sc.R1 = between(...kind.size, r(11));
+    const ang = r(12) * 6.283;
     sc.axis = globe ? sc.ball.corners[2] : [Math.cos(ang), Math.sin(ang), 0];   // a globe turns about its poles, the others roll by
-    sc.flowRate = between(0.016, 0.024, rnd(n, 13)) * (rnd(n, 16) < 0.5 ? -1 : 1);
+    sc.flowRate = between(0.016, 0.024, r(13)) * (r(16) < 0.5 ? -1 : 1);
     // The triangles round one kind of corner make up a flat face, and each face catches the lamp as a whole. (Not those
     // round a globe's pole: that would be half of it.)
-    sc.face = pick([...sc.ball.corners.slice(0, globe ? 2 : 3), [0, 0, 1]], rnd(n, 14));
+    sc.face = pick([...sc.ball.corners.slice(0, globe ? 2 : 3), [0, 0, 1]], r(14));
     cell = ROOM_ON_BALL[texture] * sc.ball.near;
   } else if (fam === FAMILY.BUBBLES) {
-    Object.assign(sc, pick(BUBBLES.filter((kind) => given(n).counts?.includes(kind.count) ?? true), rnd(n, 10)));
-    sc.R1 = between(1.05, 1.3, rnd(n, 11));
+    Object.assign(sc, pick(BUBBLES, r(10)));
+    sc.R1 = between(1.05, 1.3, r(11));
     cell = 0.9;
   } else if (fam === FAMILY.GASKET) {
-    sc.count = pick([4, 5, 6, 7].filter((count) => given(n).counts?.includes(count) ?? true), rnd(n, 10));
+    sc.count = pick([4, 5, 6, 7], r(10));
     const s = Math.sin(Math.PI / sc.count);
     sc.ring = s / (1 + s);                                  // the radius at which the mirrors of the ring touch each other and the wall
-    sc.R1 = between(0.7, 0.9, rnd(n, 11)) / Math.pow(Math.tan(Math.PI / sc.count), 0.8);   // so that the largest discs fill much of the screen
-    sc.walkSize = between(0.15, 0.36, rnd(n, 12));
+    sc.R1 = between(0.7, 0.9, r(11)) / Math.pow(Math.tan(Math.PI / sc.count), 0.8);   // so that the largest discs fill much of the screen
+    sc.walkSize = between(0.15, 0.36, r(12));
     cell = 0.62;
   } else if (fam === FAMILY.BAND) {
-    sc.band = bandOf(...pick(BANDS, rnd(n, 10)));
-    sc.R1 = between(0.6, 1.0, rnd(n, 11));
-    sc.flowRate = between(0.018, 0.028, rnd(n, 13)) / sc.R1 * (rnd(n, 14) < 0.5 ? -1 : 1);
+    sc.band = band(...pick(BANDS, r(10)));
+    sc.R1 = between(0.6, 1.0, r(11));
+    sc.flowRate = between(0.018, 0.028, r(13)) / sc.R1 * (r(14) < 0.5 ? -1 : 1);
     cell = 4 * sc.band.inradius;
   } else if (fam === FAMILY.TWINS) {
-    const [arms, twist] = pick(TWINS, rnd(n, 10));
-    sc.C = [arms / 6.2831853, (rnd(n, 11) < 0.5 ? -twist : twist) / 6.2831853];
-    sc.apart = between(0.65, 0.9, rnd(n, 12));
-    sc.flowRate = between(0.02, 0.035, rnd(n, 13));
+    const [arms, twist] = pick(TWINS, r(10));
+    sc.C = [arms / 6.2831853, (r(11) < 0.5 ? -twist : twist) / 6.2831853];
+    sc.apart = between(0.65, 0.9, r(12));
+    sc.flowRate = between(0.02, 0.035, r(13));
   } else if (fam === FAMILY.EYEROWS) {
-    const [arms, twist] = pick(EYEROWS, rnd(n, 10));
-    sc.C = [arms / 6.2831853, (rnd(n, 11) < 0.5 ? -twist : twist) / 6.2831853];
-    sc.R1 = between(0.5, 0.8, rnd(n, 12));
-    sc.flowRate = between(0.012, 0.02, rnd(n, 13));
+    const [arms, twist] = pick(EYEROWS, r(10));
+    sc.C = [arms / 6.2831853, (r(11) < 0.5 ? -twist : twist) / 6.2831853];
+    sc.R1 = between(0.5, 0.8, r(12));
+    sc.flowRate = between(0.012, 0.02, r(13));
   } else if (fam === FAMILY.COIL) {
-    const { tiling, wound, inwards } = pick(COILS, rnd(n, 10));
-    sc.band = bandOf(...tiling);
+    const { tiling, wound, inwards } = pick(COILS, r(10));
+    sc.band = band(...tiling);
     // Once round the middle has to be a whole number of repeats: some along the strip, and four units across for each that winds inwards.
     sc.K = [2 * inwards / Math.PI, -sc.band.step / Math.PI * Math.round(Math.PI * wound / sc.band.step)];
-    sc.flowRate = Math.hypot(...sc.K) * between(0.016, 0.026, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
+    sc.flowRate = Math.hypot(...sc.K) * between(0.016, 0.026, r(13)) * (r(14) < 0.5 ? -1 : 1);
     cell = 4 * sc.band.inradius;
   } else if (fam === FAMILY.COAST) {
-    const [count, big, far] = pick(COASTS.filter(([count]) => given(n).counts?.includes(count) ?? true), rnd(n, 10));
+    const [count, big, far] = pick(COASTS, r(10));
     sc.chain = [count, big, far, Math.sqrt(1 + far * far - 2 * far * Math.cos(Math.PI / count)) - big];       // the last is the others' radius, so that all touch
-    sc.R1 = between(0.8, 1.05, rnd(n, 11));
-    sc.walkSize = between(0.08, 0.2, rnd(n, 12));
+    sc.R1 = between(0.8, 1.05, r(11));
+    sc.walkSize = between(0.08, 0.2, r(12));
     cell = 0.8;
   } else if (fam === FAMILY.MOONS) {
-    const { count = 0, moon, out = 0, moonlet = 0, out2 = 0, four = false, size = 0 } = moonsOf(n);
-    Object.assign(sc, { count, moon, out, moonlet, out2, four, turn: rnd(n, 11) * 6.283, L1: size * between(0.85, 1.15, rnd(n, 12)) });
-    if (four) sc.curtains = curtainsOf(n);
+    const { count = 0, moon, out = 0, moonlet = 0, out2 = 0, four = false, size = 0 } = pick(MOONS, r(10));
+    Object.assign(sc, { count, moon, out, moonlet, out2, four, turn: r(11) * 6.283, L1: size * between(0.85, 1.15, r(12)) });
+    if (four) sc.curtains = curtains();
     cell = 0.75;
   } else if (fam === FAMILY.INSIDEOUT) {
-    sc.four = rnd(n, 12) < 0.5;
-    sc.across = rnd(n, 11) < 0.6;
-    sc.L1 = between(0.4, 0.55, rnd(n, 10));
+    sc.four = r(12) < 0.5;
+    sc.across = r(11) < 0.6;
+    sc.L1 = between(0.4, 0.55, r(10));
     cell = 0.8 * sc.L1;
   } else if (fam === FAMILY.ORIGAMI) {
-    [sc.count, ...sc.creases] = pick(ORIGAMI, rnd(n, 10));
+    [sc.count, ...sc.creases] = pick(ORIGAMI, r(10));
     cell = 0.75;
   } else if (fam === FAMILY.PORTHOLES) {
-    const { size, ...holes } = pick(given(n).four === undefined ? PORTHOLES : PORTHOLES.filter((kind) => kind.four === given(n).four), rnd(n, 10));
-    Object.assign(sc, holes, { heartDepth: holes.depth, R1: size * between(0.9, 1.15, rnd(n, 11)) });
+    const { size, ...holes } = pick(PORTHOLES, r(10));
+    Object.assign(sc, holes, { heartDepth: holes.depth, R1: size * between(0.9, 1.15, r(11)) });
     cell = 0.75;
   } else if (fam === FAMILY.INTERLOCK) {
-    const { size, bend, twist, ...room } = pick(INTERLOCKS, rnd(n, 10)), hand = rnd(n, 12) < 0.5 ? -1 : 1;
-    Object.assign(sc, room, { bend: hand * bend, twist: hand * twist, L1: size * between(0.85, 1.15, rnd(n, 11)), swap: rnd(n, 14) < 0.65 ? 1 : 0 });
+    const { size, bend, twist, ...room } = pick(INTERLOCKS, r(10)), hand = r(12) < 0.5 ? -1 : 1;
+    Object.assign(sc, room, { bend: hand * bend, twist: hand * twist, L1: size * between(0.85, 1.15, r(11)), swap: r(14) < 0.65 ? 1 : 0 });
     cell = (room.across && room.four ? 0.65 : 0.85) * sc.L1;
   } else if (fam === FAMILY.PENROSE) {
     sc.count = 5;                                           // the only wedge it fits
-    sc.tile = between(0.32, 0.54, rnd(n, 11));
-    sc.swap = rnd(n, 14) < 0.55 ? 1 : 0;
+    sc.tile = between(0.32, 0.54, r(11));
+    sc.swap = r(14) < 0.55 ? 1 : 0;
     cell = 1.3 * sc.tile;
   } else if (fam === FAMILY.TWELVEFOLD) {
     sc.count = 6;
-    Object.assign(sc, pick(TWELVEFOLDS, rnd(n, 10)));
-    sc.tile *= between(0.9, 1.12, rnd(n, 11));
-    sc.swap = rnd(n, 14) < 0.5 ? 1 : 0;
+    Object.assign(sc, pick(TWELVEFOLDS, r(10)));
+    sc.tile *= between(0.9, 1.12, r(11));
+    sc.swap = r(14) < 0.5 ? 1 : 0;
     cell = 0.9 * sc.tile;
   } else if (fam === FAMILY.VORTEX) {
-    const { size, tile, ...rest } = pick(VORTICES, rnd(n, 10));
-    Object.assign(sc, rest, { L1: size, tile: tile * between(0.9, 1.12, rnd(n, 11)) });
+    const { size, tile, ...rest } = pick(VORTICES, r(10));
+    Object.assign(sc, rest, { L1: size, tile: tile * between(0.9, 1.12, r(11)) });
     sc.swap = 1;
     cell = 0.8 * sc.tile;
   } else if (fam === FAMILY.LIMIT) {
-    const { size, bend, twist, narrow = 1, way } = pick(LIMITS, rnd(n, 10)), hand = rnd(n, 12) < 0.5 ? -1 : 1;
-    Object.assign(sc, { way, narrow, bend: hand * bend, twist: hand * twist, L1: size * between(0.92, 1.12, rnd(n, 11)) });
+    const { size, bend, twist, narrow = 1, way } = pick(LIMITS, r(10)), hand = r(12) < 0.5 ? -1 : 1;
+    Object.assign(sc, { way, narrow, bend: hand * bend, twist: hand * twist, L1: size * between(0.92, 1.12, r(11)) });
     sc.swap = 1;
     sc.flowRate = way === 2 ? 0.02 : 0;
     cell = 1.1;
   } else if (fam === FAMILY.QUILT) {
-    const { four, tiling, size } = pick(QUILTS, rnd(n, 10));
-    Object.assign(sc, { four, sides: tiling[0], open: openOf(tiling), R1: size * between(0.9, 1.15, rnd(n, 11)) });
-    sc.flowRate = between(0.02, 0.035, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
+    const { four, tiling, size } = pick(QUILTS, r(10));
+    Object.assign(sc, { four, sides: tiling[0], open: openOf(tiling), R1: size * between(0.9, 1.15, r(11)) });
+    sc.flowRate = between(0.02, 0.035, r(13)) * (r(14) < 0.5 ? -1 : 1);
     cell = 1.1 * sc.open;
   } else if (fam === FAMILY.TRACERY) {
-    const { ball, four, size } = pick(TRACERIES, rnd(n, 10)), ang = rnd(n, 12) * 6.283;
-    Object.assign(sc, { four, ball: ballOf(BALLS[ball].orders), R1: size * between(0.9, 1.15, rnd(n, 11)), axis: [Math.cos(ang), Math.sin(ang), 0] });
-    sc.flowRate = between(0.016, 0.024, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
+    const { ball: kind, four, size } = pick(TRACERIES, r(10)), ang = r(12) * 6.283;
+    Object.assign(sc, { four, ball: ball(BALLS[kind].orders), R1: size * between(0.9, 1.15, r(11)), axis: [Math.cos(ang), Math.sin(ang), 0] });
+    sc.flowRate = between(0.016, 0.024, r(13)) * (r(14) < 0.5 ? -1 : 1);
     cell = ROOM_ON_BALL[texture] * sc.ball.near;
   } else if (fam === FAMILY.LAGOONS) {
-    const { power, c, near, tiling, sea, size } = pick(LAGOONS, rnd(n, 10));
-    Object.assign(sc, { power, c, near, sides: tiling[0], open: openOf(tiling), sea, seaOpen: openOf([sea, 4]), R1: size * between(0.92, 1.1, rnd(n, 11)) });
+    const { power, c, near, tiling, sea, size } = pick(LAGOONS, r(10));
+    Object.assign(sc, { power, c, near, sides: tiling[0], open: openOf(tiling), sea, seaOpen: openOf([sea, 4]), R1: size * between(0.92, 1.1, r(11)) });
     sc.fork = c.map((x) => -x / 2);                         // from c to the point where the middle lobe meets its neighbours
     sc.steep = power ** (1 / (power - 1));                  // how many times smaller the middle lobe's map is there than the disc it holds
     cell = 1.1 * sc.open;
   } else if (fam === FAMILY.SUNFLOWER) {
-    const { size, ease, by, swap } = pick(SUNFLOWERS, rnd(n, 10));
-    Object.assign(sc, { ease, by, swap, home: homeOf(ease), R1: size * between(0.9, 1.15, rnd(n, 11)) });
-    sc.flowRate = between(0.25, 0.37, rnd(n, 13));          // seeds a second
+    const { size, ease, by, swap } = pick(SUNFLOWERS, r(10));
+    Object.assign(sc, { ease, by, swap, home: home(ease), R1: size * between(0.9, 1.15, r(11)) });
+    sc.flowRate = between(0.25, 0.37, r(13));          // seeds a second
     cell = 1.9;
   } else if (fam === FAMILY.ROSETTE) {
-    const { arms: [m, k], puff, swap } = pick(ROSETTES, rnd(n, 10)), hand = rnd(n, 11) < 0.5;
+    const { arms: [m, k], puff, swap } = pick(ROSETTES, r(10)), hand = r(11) < 0.5;
     const [a, b] = hand ? [m, k] : [k, m];
     Object.assign(sc, { C: [a / 6.2831853, -b / 6.2831853], puff, swap, rows: a % 2 === b % 2 ? 1 : a % 2 === 0 ? 3 : 2 });       // the rows whose number is even, or light and dark would not meet where they close up
-    sc.flowRate = between(0.02, 0.035, rnd(n, 13));
+    sc.flowRate = between(0.02, 0.035, r(13));
     cell = 0.7;
   } else if (fam === FAMILY.SNOWFLAKE) {
-    Object.assign(sc, snowflakeOf(n));
+    Object.assign(sc, pick(SNOWFLAKES, r(10)));
     cell = 0.6;
   } else if (fam === FAMILY.BLOCKS) {
-    const [big, ...stack] = pick(BLOCKS, rnd(n, 10)), side = stack.pop() * between(0.85, 1.15, rnd(n, 11));
-    Object.assign(sc, { big, stack, side, L1: big * side / 1.6329932, swap: rnd(n, 14) < 0.75 ? 1 : 0 });
+    const [big, ...stack] = pick(BLOCKS, r(10)), side = stack.pop() * between(0.85, 1.15, r(11));
+    Object.assign(sc, { big, stack, side, L1: big * side / 1.6329932, swap: r(14) < 0.75 ? 1 : 0 });
     cell = 1.1 * side;
   } else if (fam === FAMILY.ROSE) {
-    Object.assign(sc, pick(ROSES, rnd(n, 10)), { swap: rnd(n, 14) < 0.7 ? 1 : 0 });
-    sc.flowRate = between(0.012, 0.022, rnd(n, 13)) * (rnd(n, 16) < 0.5 ? -1 : 1);
+    Object.assign(sc, pick(ROSES, r(10)), { swap: r(14) < 0.7 ? 1 : 0 });
+    sc.flowRate = between(0.012, 0.022, r(13)) * (r(16) < 0.5 ? -1 : 1);
     cell = 0.45;
   } else if (fam === FAMILY.SWELL) {
-    const { size, ...rest } = pick(SWELLS, rnd(n, 10));
-    Object.assign(sc, rest, { L1: size * between(0.88, 1.12, rnd(n, 11)), swap: rnd(n, 14) < 0.5 ? 1 : 0 });
+    const { size, ...rest } = pick(SWELLS, r(10));
+    Object.assign(sc, rest, { L1: size * between(0.88, 1.12, r(11)), swap: r(14) < 0.5 ? 1 : 0 });
     cell = 1.2 * sc.L1 / sc.tiles;
   } else {
-    sc.ks = between(0.46, 0.66, rnd(n, 10));
-    sc.kc = [between(0.64, 0.78, rnd(n, 11)), between(0.56, 0.76, rnd(n, 12))];
-    sc.kPhase = rnd(n, 13) * 6.283;
-    sc.levels = pick(FRACTAL_LEVELS, rnd(n, 14));
+    sc.ks = between(0.46, 0.66, r(10));
+    sc.kc = [between(0.64, 0.78, r(11)), between(0.56, 0.76, r(12))];
+    sc.kPhase = r(13) * 6.283;
+    sc.levels = pick(FRACTAL_LEVELS, r(14));
   }
+  sc.cell = cell;
+  return sc;
+}
+
+const scenes = new Map();
+
+/**
+ * Everything fixed about scene n: its shape, its texture and colours, and the rates of its slow motions. Its camera is in camera.js, and what changes over
+ * time in frame.js.
+ */
+export function scene(n) {
+  let sc = scenes.get(n);
+  if (sc) return sc;
+
+  const { hue, key } = link(n), { fam, texture, draw } = entryAt(n);
+  sc = shapeOf(n, fam, texture, draw);
+  const { cell } = sc;
+  sc.key = fam === FAMILY.FRACTAL ? 0 : key;                // the fractal paints with light, so it is always dark
+  sc.lch = paletteLch(hue, sc.key, pick([180, 150, 210, 120, -120], rnd(n, 6)));
+  const look = lookOf(n, texture);
+  sc.knobs = knobsOf(n, texture, fam, sc.key, look);
+  sc.average = look?.average;
   sc.scale = DENSITY[texture] / cell * between(0.85, 1.25, rnd(n, 15)) * (look?.size ?? 1);
   // Spots would only be speckle in many small tiles, and blots in a wide open wedge.
   if (texture === RECIPE.SPOTS) sc.scale *= [FAMILY.DISC, FAMILY.GASKET, FAMILY.BAND, FAMILY.COIL].includes(fam) ? 0.7 : fam === FAMILY.WEDGE ? 1.5 : 1;
