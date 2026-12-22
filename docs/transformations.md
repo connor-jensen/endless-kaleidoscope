@@ -80,7 +80,9 @@ entry follows from the ones before it and its own random numbers alone, so it is
 - **A scene is only taken if there is a way on from it** by a kind not used in the last two changes.
 - **Rules**: no kind, or one it is like (`LIKE`), twice within three changes; not back to the layout just left. Layouts that nothing joins get the mirrors of
   two different scenes, never their own in and out.
-- **It runs a little at each frame** (`lookAhead`), six scenes ahead, and is worked out at once only where a visitor jumps.
+- **One that fits both ways round is played as it is written**, not backwards.
+- **It runs a little at each frame** (`lookAhead`), six scenes ahead, and is worked out at once only where a visitor jumps. `planAhead` does the same for what a
+  change has to work out itself (`plan`), for the next change and the one after, as the scene between may hardly rest.
 
 ## Checking
 
