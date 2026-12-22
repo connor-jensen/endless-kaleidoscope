@@ -3,6 +3,7 @@
 
 import { frameAt, buildFor, buildsOf } from '../src/frame.js';
 import { placeOf, journeyAt, secondsAt } from '../src/timeline.js';
+import { planAhead } from '../src/changes/index.js';
 import { scene } from '../src/scenes.js';
 
 /** The clock. The picture follows from it and from nothing else: see timeline.js. */
@@ -15,7 +16,10 @@ function start(position) {
 }
 
 /** Moves on by dt seconds. */
-function advance(dt) { seconds += dt; }
+function advance(dt) {
+  seconds += dt;
+  planAhead(placeOf(seconds).n);
+}
 
 /**
  * Packs one frame into `out`, four floats to a slot. Uniforms in shader-head.metal reads it back in the same order.
