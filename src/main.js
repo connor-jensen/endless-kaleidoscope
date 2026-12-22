@@ -6,7 +6,7 @@
 
 import { clamp01 } from './math.js';
 import { createRenderer } from './renderer.js';
-import { frameAt, buildFor, roomy } from './frame.js';
+import { frameAt, buildFor, createScreen } from './frame.js';
 import { createAhead } from './ahead.js';
 import { placeOf, spanOf, journeyAt, secondsAt, openingFrom } from './timeline.js';
 import { lookAhead } from './series.js';
@@ -103,17 +103,16 @@ addEventListener('resize', () => { owed = true; });
 
 const ahead = renderer && createAhead(renderer, clock);
 
-/** The size of screen that is planned for. If the window outgrows it in the middle of a change, that goes on as it was planned. */
-let planned = 0;
+const planFor = createScreen(), cornerOf = (width, height) => Math.hypot(width, height) / Math.max(1, Math.min(width, height));
+/** How far the corner is. A phone's window grows and shrinks with its address bar, so there it is the screen's own, if that is further. */
 function cornerNow() {
-  const corner = Math.hypot(canvas.clientWidth, canvas.clientHeight) / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
-  if (!planned || !placeOf(seconds).arrival) planned = roomy(corner);
-  return planned;
+  const { clientWidth: wide, clientHeight: high } = canvas, corner = cornerOf(wide, high);
+  return Math.min(screen.width, screen.height) < 600 && wide > 0 && wide < high === screen.width < screen.height ? Math.max(corner, cornerOf(screen.width, screen.height)) : corner;
 }
 
 function draw() {
   if (!renderer) return;
-  const picture = frameAt(seconds, cornerNow());
+  const picture = frameAt(seconds, planFor(seconds, cornerNow()));
   const build = buildFor(picture);
   owed = !renderer.draw(picture, build, clamp01(parseFloat(document.body.dataset.calm) || 0));
   if (owed && renderer.broken(build)) seconds = secondsAt(placeOf(seconds).n + 1);      // this hardware refuses it: on to the next scene

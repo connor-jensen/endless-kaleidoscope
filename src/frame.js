@@ -296,21 +296,31 @@ const styleOf = (n, neighbour) => styleFor(scene(n), scene(neighbour).recipe ===
 
 /**
  * The screen that everything is planned for: how far its corner is from its middle, in halves of its shorter side. Plans go by how much of a scene shows. If they went by
- * the window as it is, all of them would change with it, in the middle of a change, and a phone's window changes whenever its address bar comes or goes. So this has
- * a few sizes only, each as large as any screen it is for: the first will do up to 2.2 : 1.
+ * the window as it is, all of them would change with it, in the middle of a change. So it comes in a few sizes, and is taken as the next one up: a phone held upright (2.45),
+ * 16 : 9 (2.05), 16 : 10 (1.9), ... The larger it is, the further mirrors have to come in the same time.
  */
-export const roomy = (corner) => [2.45, 3.2, 4.4, 7].find((c) => corner <= c) ?? corner;
+const SIZES = [1.7, 1.9, 2.05, 2.45, 2.8, 3.2, 4.4, 7];
+const roomy = (corner) => SIZES.find((c) => corner <= c) ?? corner;
+
+/** Remembers which size a window is planned for, as that may only change between one change and the next: call what it returns with the time and the corner as it is. */
+export function createScreen() {
+  let size = 0, last = null;
+  return (seconds, corner) => {
+    const { n, arrival } = placeOf(seconds);
+    if (!arrival || n !== last) { size = roomy(corner); last = n; }
+    return size;
+  };
+}
 
 /**
  * Everything the shader needs to draw a moment. Slot 0 is the scene underneath, slot 1 the one whose mirrors are travelling over it: the next scene
  * closing in, or this one opening out. At rest only slot 0 shows. A pure function.
- * @param {number} screen how far its corner is from its middle, in halves of its shorter side: see roomy() above
+ * @param {number} corner how far the screen's corner is from its middle, in halves of its shorter side: from createScreen(), if that ever changes
  * @returns what goes to the shader, and for whoever wants to know
  *   seconds, journey, n: the moment, its place in the series, and the scene on screen
  *   camera: one for each scene that shows, in the order of the layers: { scene, x, y, zoom, turn }, the pan in the layout's units, zoom as a logarithm, turn never cut back
  */
-export function frameAt(seconds, screen) {
-  const corner = roomy(screen);
+export function frameAt(seconds, corner) {
   const { n, arrival } = placeOf(seconds);
   const found = arrival > 0 ? transformOf(n) : null;
   if (found) return transformed(found, n, arrival, seconds, corner);
