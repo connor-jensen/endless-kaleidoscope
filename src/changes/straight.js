@@ -9,7 +9,6 @@ import { rnd, between } from '../random.js';
 const FULL = 2 * Math.PI;
 
 // ---------- 10. Weave: one tiling opens up between the tiles of another ----------
-// See straight.glsl. A tiling is given as [kind, how long its sides are, how long the others are or where its lines lie, how many axes], in its layout's own units.
 
 /** The layouts that stand in rooms, wall to wall. */
 const FLOORS = [FAMILY.ROOM, FAMILY.INTERLOCK, FAMILY.TRACERY];
@@ -36,7 +35,7 @@ function squareOf(sc, zoom, size = ROOMY) {
 /** The square tiling that scene sc is taken for: its tiles, a corner of one, and `heart`, the point near `at` that it is symmetrical about: the middle of a tile, or a corner. */
 function tilingOf(sc, zoom, at, middle, size) {
   const { x, y } = wallsOf(sc), { by, long } = squareOf(sc, zoom, size), heart = [x, y].map((v, i) => { const half = middle && by[i] % 2 ? 0 : 0.5; return nearest(at[i] - half * v, v) + half * v; });
-  return { tiling: [0, long, long, 2], corner: middle ? heart.map((h) => h - long / 2) : heart, heart, long };
+  return { corner: middle ? heart.map((h) => h - long / 2) : heart, heart, long };
 }
 /** The corner of a triangle nearest to `at`, in a room with three walls. */
 function cornerOf(sc, at) {
@@ -78,12 +77,12 @@ const weave = {
   fits: (a, b) => FLOORS.includes(a.fam) && FLOORS.includes(b.fam) && a.fam !== FAMILY.ROOM && b.fam !== FAMILY.INTERLOCK && !!squareOf(a, 1) && !!squareOf(b, 1),
   frame({ a, b, share, seconds, layers }) {
     const { from, turn, scale, offset, A, B } = lieOf(a, b), [now, then] = [viewOf(a, seconds), viewOf(b, seconds)];
-    const t = Math.min(0.99999, Math.max(0.00001, glide(share))), facing = lerp(now.turn, then.turn - turn, ease(0, 1, share));
+    const t = Math.min(0.999999, Math.max(0.000001, glide(share))), facing = lerp(now.turn, then.turn - turn, ease(0, 1, share));
     const offA = from.pan.map((v, i) => (v - now.pan[i]) * (1 - t) / now.zoom), offB = spun(offset.map((v, i) => v - then.pan[i]), turn).map((v) => v * t / then.zoom);
     return {
       stage: 10, morph: t,
-      move: [(1 - t) * from.zoom / now.zoom, t * scale / then.zoom, offA[0] + offB[0], offA[1] + offB[1],  facing % FULL, t, 1, a.fam === FAMILY.INTERLOCK ? 1 : 0,
-        from.zoom, 0, ...from.pan,  scale * Math.cos(turn), -scale * Math.sin(turn), ...offset,  ...A.tiling, ...B.tiling, ...A.corner, ...B.corner],
+      move: [(1 - t) * from.zoom / now.zoom, t * scale / then.zoom, offA[0] + offB[0], offA[1] + offB[1],  facing % FULL, t, A.long, a.fam === FAMILY.INTERLOCK ? 1 : 0,
+        from.zoom, 0, ...from.pan,  scale * Math.cos(turn), -scale * Math.sin(turn), ...offset,  B.long, 0, 0, 0,  ...A.corner, ...B.corner],
       layers: a.fam === FAMILY.INTERLOCK ? [straightened(layers[0], 1 - ease(0, 0.6, share)), layers[1]] : layers,
     };
   },
@@ -247,4 +246,4 @@ const pleat = {
   },
 };
 
-export const CHANGES = [tilt, fan, pleat];
+export const CHANGES = [weave, tilt, fan, pleat];
