@@ -185,9 +185,7 @@ function shapeAt(plan, s, a, b, corner = 2.1) {
     const on = times(mul(u, conj(p)), plan.sign), half = at(Math.atan2(p[1], p[0]) + t * Math.atan2(on[1], on[0]));
     return [half, mul(half, mix(over(q, p), over(v, u)))];
   };
-  // both cannot be at work at once, or there would be patches within patches: the strip rolls up into a disc first, or unrolls last
-  const both2 = (A.piece.band ?? 0) + (B.piece.band ?? 0) > 0 && (A.piece.quilt ?? 0) + (B.piece.quilt ?? 0) > 0, u = part(plan, 5, s);
-  const share = (x, y) => (both2 ? x * (1 - ease(0, 0.5, s)) + y * ease(0.5, 1, s) : lerp(x ?? 0, y ?? 0, u));
+  const u = part(plan, 5, s), share = (x, y) => lerp(x ?? 0, y ?? 0, u);
   const pan = mix(a.pan, b.pan);
   let cell = null;                                          // the swelling cloth's own floor: all its balls but the one in the middle move away
   for (const [i, X] of [A, B].entries()) if ([plan.a, plan.b][i].fam === FAMILY.SWELL) {
@@ -284,14 +282,15 @@ function folded(shape, p, word, making) {
 
 const LOOKS = [];
 for (let i = 0; i < 10; i++) for (let j = 0; j < 7; j++) LOOKS.push([(i + 0.5) * 0.32 - 1.6, (j + 0.5) * 2 / 7 - 1]);
-const FEW = LOOKS.filter((_, i) => i % 6 === 0);
+const FEW = LOOKS.filter((_, i) => i % 6 === 0), MANY = [];
+for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) MANY.push([(i + 0.5) * 0.2 - 1.6, (j + 0.5) * 0.2 - 1]);
 
-/** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. */
-function pathOf(plan, views, steps, looks = LOOKS) {
+/** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. along: where the shape is, if not at s. */
+function pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
   const far = [];
   for (let i = 0; i < steps; i++) {
-    const s = (i + 0.5) / steps, h = 1e-4, [a, b] = views(s), here = shapeAt(plan, s - h, a, b), next = shapeAt(plan, s + h, a, b);
-    const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0], q.z[1] - r.z[1]) / q.grown / (2 * h * steps) : 9; });
+    const s = (i + 0.5) / steps, h = 1e-4, [a, b] = views(s), here = shapeAt(plan, along(s - h), a, b), next = shapeAt(plan, along(s + h), a, b), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
+    const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0] * grew, q.z[1] - r.z[1] * grew) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
     const top = seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about)
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
@@ -371,15 +370,19 @@ function planFor(a, b, way) {
   }).sort(shorter).slice(0, 4).map((plan) => judged(plan, dozen, 12, LOOKS)).sort(shorter);
   const good = made.filter((p) => p.length < 1.2 * made[0].length), plan = good[Math.floor(good.length * r(20))];
 
-  // Evenly paced: `course` is how far the shape has come after each 24th of the time, so that the picture always moves about equally fast
+  // Evenly paced: `course` is how far the shape has come after each 48th of the time, so that the picture always moves about equally fast
   const STEPS = 48, total = (list) => { const sums = [0]; for (const v of list) sums.push(sums[sums.length - 1] + v); return sums; };
   const rough = total(plan.path.map((v) => Math.max(v, 0.25 * plan.path.reduce((x, y) => x + y, 0) / 12)));      // which tells well enough when it will be how far
   const far = pathOf(plan, seenAt((s) => { const i = Math.min(11, Math.floor(s * 12)); return lerp(rough[i], rough[i + 1], s * 12 - i) / rough[12]; }), STEPS), mean = far.reduce((x, y) => x + y, 0) / STEPS, slow = far.map((v) => Math.max(v, 0.25 * mean));
-  const soft = slow.map((_, i) => { let sum = 0, all = 0; for (let j = -4; j <= 4; j++) { const v = slow[Math.min(STEPS - 1, Math.max(0, i + j))], w = 5 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * slow[i]); });
-  const sums = total(soft);
-  plan.far = sums[STEPS];
-  const course = Array.from({ length: 25 }, (_, j) => { const goal = j / 24 * plan.far; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / soft[i]) / STEPS); });
-  plan.course = [-course[1], ...course, 2 - course[23]];
+  const smooth = (list, by) => list.map((_, i) => { let sum = 0, all = 0; for (let j = -by; j <= by; j++) { const v = list[Math.min(STEPS - 1, Math.max(0, i + j))], w = by + 1 - Math.abs(j); sum += w * v; all += w; } return Math.max(sum / all, 0.8 * list[i]); });
+  /** Where to be after each part of the time, so that equal times take equal parts of a way that is this long over each of its steps. */
+  const even = (list) => { const sums = total(list); return Array.from({ length: STEPS + 1 }, (_, j) => { const goal = j / STEPS * sums[STEPS]; let i = 0; while (i < STEPS - 1 && sums[i + 1] < goal) i++; return Math.min(1, (i + (goal - sums[i]) / list[i]) / STEPS); }); };
+  const steady = (list) => [-list[1], ...list, 2 - list[STEPS - 1]], guess = steady(even(smooth(slow, 4)));
+  // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast
+  const along = (u) => Math.min(1, Math.max(0, spline(guess, 1 + STEPS * u)));
+  const again = pathOf(plan, (u) => { const t = lerp(ta, tb, u); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); }, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v) => Math.max(v, least)), 2);
+  plan.far = total(left)[STEPS];
+  plan.course = steady(even(left).map(along));
   plan.order = Math.floor(r(21) * 3);
   plan.spread = 0.5 * r(22) - 0.25;                         // the middle of the screen first, or its corners, by this much
   for (const X of [plan.A, plan.B]) {
@@ -396,7 +399,7 @@ function planFor(a, b, way) {
 
 /** The same shape, for the shader: see round_ in round.glsl. */
 function frame({ a, b, way, share, seconds, layers, corner }) {
-  const plan = planFor(a, b, way), va = held(a, plan.A.hold, seconds), vb = held(b, plan.B.hold, seconds), s = Math.min(1, Math.max(0, spline(plan.course, 1 + 24 * glide(share))));
+  const plan = planFor(a, b, way), va = held(a, plan.A.hold, seconds), vb = held(b, plan.B.hold, seconds), s = Math.min(1, Math.max(0, spline(plan.course, 1 + 48 * glide(share))));
   const shape = shapeAt(plan, s, va, vb, corner), { pan, zoom, turn, k, move, third, way: along, c, c4 } = shape, w = Math.exp(zoom);
   const quilted = a.fam === FAMILY.QUILT ? a : b.fam === FAMILY.QUILT ? b : null, steep = quilted ? PRESSED[quilted.four ? 0 : 1] : 1;
   const mine = [plan.A, plan.B].map((X, i) => {
@@ -444,11 +447,12 @@ const make = (kind, from, to) => ({
 });
 
 export const CHANGES = [
-  make('unroll', [DISC, BAND, QUILT], [DISC, BAND, QUILT]),
+  // (a quilt only from and to a room, and a limit not to a band: towards the others they have too far to go, and in places the picture would race)
+  make('unroll', [DISC], [BAND]),
   make('flatten', [DISC, BAND, QUILT], [ROOM]),
-  make('ball', [SPHERE], [ROOM, DISC, BAND, QUILT]),
-  make('sink', [SWELL], [ROOM, DISC, BAND, QUILT, SPHERE]),
-  make('rows', [LIMIT], [ROOM, DISC, BAND, SPHERE]),       // (not from one whose tiles shrink towards the middle: way 2)
+  make('ball', [SPHERE], [ROOM, DISC, BAND]),
+  make('sink', [SWELL], [ROOM, DISC, BAND, SPHERE]),
+  make('rows', [LIMIT], [ROOM, DISC, SPHERE]),       // (not from one whose tiles shrink towards the middle: way 2)
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;
