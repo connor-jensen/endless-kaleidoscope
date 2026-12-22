@@ -384,7 +384,7 @@ export function buildsOf(n) {
 }
 
 /** How long a scene has to rest for more shaders to be got ready in it, in seconds: see ahead.js. */
-const TIME_ENOUGH = 8;
+const TIME_ENOUGH = 11;
 /** All the builds from the scene n on that is on screen, in the order they are needed, until the next one that rests long enough (`upTo`), its first one too. The first `own` are the scene's own. */
 export function buildsUntil(n) {
   const builds = [], own = buildsOf(n).length;

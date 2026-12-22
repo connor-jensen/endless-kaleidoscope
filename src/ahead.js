@@ -7,7 +7,7 @@
 import { buildsUntil } from './frame.js';
 
 const GAP = 3;                                              // pictures between one build and the next, so that they come through now and then
-const SOON = 8, LAST = 3;                                   // seconds before a change: when to warm whatever is ready, and when to wait for the rest
+const SOON = 11, LAST = 6;                                   // seconds before a change: when to warm whatever is ready, and when to wait for the rest
 const PATIENCE = 4000;                                      // ms: how long a page just opened stays that slow for shaders that are not ready to be warmed yet
 
 export function createAhead(renderer, clock) {

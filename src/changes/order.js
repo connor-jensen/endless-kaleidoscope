@@ -37,8 +37,8 @@ const LIKE = { drift: 'fan' };
 const WEAKER = { drift: (a) => (a.count < 5 ? 0.3 : 1) };        // (stars of three or four mirrors)
 /** That, and what the change itself says of the two: see `odds` in index.js. */
 const readiness = (change, a, b) => (WEAKER[change.kind]?.(a, b) ?? 1) * (change.odds?.(a, b) ?? 1);
-/** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [80, 125], NEEDS = { tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [120, 145], flatten: [118, 142], unwind: [122, 146], sink: [80, 125] };
+/** How long a change takes, in seconds, from and to: any length, or what that kind needs. Mirrors arrive as quickly as on main. If it does not fit at that length it may take longer, up to LONGEST. */
+const SECONDS = [80, 125], NEEDS = { [MIRRORS]: [60, 76], tilt: [112, 138], stack: [105, 135], wind: [105, 135], rows: [100, 135], holes: [120, 145], flatten: [118, 142], unwind: [122, 146], sink: [80, 125] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
@@ -173,7 +173,7 @@ export function dealer(all) {
       const { rest: rested } = beside, texture = textureFor(n, fam, beside.texture), rest = restOf(fam), [least, most] = NEEDS[change.kind] ?? SECONDS;
       const moving = change === mirrors;
       for (let draw = 0; draw < (must && wanted ? DRAWS_ASKED : DRAWS); draw++) {
-        const sc = shapeOf(n, fam, texture, draw), long = between(draw < 4 ? least : draw < 8 ? Math.max(least, 100) : most, draw < 8 ? most : LONGEST, r(100 + draw));
+        const sc = shapeOf(n, fam, texture, draw), long = moving ? between(least, most, r(100 + draw)) : between(draw < 4 ? least : draw < 8 ? Math.max(least, 100) : most, draw < 8 ? most : LONGEST, r(100 + draw));
         const entry = { n, fam, texture, draw, start: way > 0 ? beside.start + rested + long : beside.start - long - rest, rest };
         const leaving = way > 0 ? beside : entry;
         if (moving) {

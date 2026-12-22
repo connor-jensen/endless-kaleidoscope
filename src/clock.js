@@ -19,15 +19,15 @@ function follower(eager, at = 0) {
 }
 
 /**
- * How fast it runs in a lull, against 1. Slow enough that a picture that comes a quarter of a second late is hardly missed: what drifts has moved on by a pixel or two.
- * But not so slow that the drift itself seems to stop.
+ * How fast it runs in a lull, against 1. At a fifth a late picture was missed the least, but the braking itself showed. The camera is so calm now that at about half its pace a
+ * picture a quarter of a second late moves on by three pixels at most, and it gets there over five seconds or so, which nobody notices.
  */
-const LULL = 0.2;
+const LULL = 0.45;
 
 /** It begins at rest, and gets going by itself. @param {boolean} paused whether it begins paused @param {number} calmest how fast it runs in a lull */
 export function createClock(paused = false, calmest = LULL) {
   const STEP = 1 / 240;                                     // seconds: it goes in small steps, so that it comes out alike at any frame rate
-  const pace = follower(7), scrolled = follower(12), lull = follower(3.5, calmest);
+  const pace = follower(7), scrolled = follower(12), lull = follower(1.2, calmest);
   let asked = 0;                                            // how far it has been scrolled since `scrolled` last came to rest, in screens
   return {
     paused,

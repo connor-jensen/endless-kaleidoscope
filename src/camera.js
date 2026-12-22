@@ -47,14 +47,16 @@ import { spin, after } from './ball.js';
 import { STILL, join, glided, towards } from './disc.js';
 import { spotOf } from './spots.js';
 
+// Calm comes first. What holds the eye is the mirrors closing in and the patterns turning over, and the camera only has to keep all of it afloat, as on the main branch: there
+// the corner of the screen moves by 0.024 half-screens a second as a rule, seldom by more than 0.04, and hardly ever changes its pace. Twice that felt restless.
 /**
  * The most that anything may move in the corner of the screen, in half-screens a second, all motions together: at rest, under mirrors that travel, under those that also
  * show what is beneath them larger than it is (LENSES), and on the mirrors that travel, which are fast enough by themselves.
  */
-const FASTEST = { rest: 0.15, under: 0.068, enlarged: 0.04, over: 0.028 };
+const FASTEST = { rest: 0.042, under: 0.036, enlarged: 0.03, over: 0.026 };
 const LENSES = [FAMILY.EYEROWS, FAMILY.INSIDEOUT, FAMILY.SPIRAL, FAMILY.ROSETTE, FAMILY.TWINS, FAMILY.COIL, FAMILY.QUILT, FAMILY.TRACERY, FAMILY.SPHERE, FAMILY.DISC, FAMILY.LAGOONS];
 /** And the least, if it can be helped. */
-const SLOWEST = 0.055;
+const SLOWEST = 0.02;
 /** How far away that corner is taken to be. */
 const CORNER = 2;
 /** At home: how far the camera may lean, and how far it may be zoomed out, as a logarithm. With WIDEST in config.js this has to keep it inside the mirrors. */
@@ -135,23 +137,23 @@ function motionOf(n) {
   const sc = scene(n), kind = movesFor(sc), lead = leadOf(n), r = (salt) => rnd(n, salt), way = (salt) => (r(salt) < 0.5 ? -1 : 1);
   const { FRACTAL, BLOCKS, DISC, SPHERE, TRACERY, BAND, GASKET, COAST } = FAMILY;
 
-  // turning: at a steady rate, or a rate that comes and goes and may change sign
-  const most = lead === 'turn' ? between(0.03, 0.044, r(80)) : lead === 'glide' ? between(0.006, 0.018, r(80)) : between(0.012, 0.028, r(80));
-  const steady = lead === 'turn' || r(81) < 0.55, hand = way(82), start = r(40) * 6.283;
-  const turned = travel(between(14, 28, r(83)), (j) => most * (steady ? hand * (0.55 + 0.45 * rnd(n, 800 + j)) : (rnd(n, 1900 + j) < 0.5 ? -1 : 1) * (0.5 + 0.5 * rnd(n, 800 + j))));
-  const upright = wander(n, 0, between(18, 30, r(83)));      // cubes only look like cubes while they stand upright
+  // turning: one way round, at a rate that comes and goes a little
+  const most = lead === 'turn' ? between(0.014, 0.02, r(80)) : lead === 'glide' ? between(0.007, 0.011, r(80)) : between(0.009, 0.015, r(80));
+  const hand = way(82), start = r(40) * 6.283;
+  const turned = travel(between(25, 45, r(83)), (j) => most * hand * (0.55 + 0.45 * rnd(n, 800 + j)));
+  const upright = wander(n, 0, between(35, 55, r(83)));      // cubes only look like cubes while they stand upright
 
   // breathing: over all it can bear if the scene is about that, or else part of it, anywhere in there
   const [closest, widest] = kind.zoom, share = lead === 'breathe' ? between(0.8, 1, r(84)) : lead === 'dive' ? 0.25 : between(0.35, 0.65, r(84));
   const low = lerp(closest, widest - share * (widest - closest), sc.fam === DISC && lead === 'glide' ? 0.15 * r(85) : r(85));
-  const breath = wander(n, 1, lead === 'breathe' ? between(13, 22, r(86)) : between(18, 40, r(86))), atHome = wander(n, 2, 30);
+  const breath = wander(n, 1, lead === 'breathe' ? between(38, 60, r(86)) : between(45, 80, r(86))), atHome = wander(n, 2, 50);
 
   // leaning, and orbits
-  const leaning = roaming(n, 4, between(14, 32, r(87))), homely = roaming(n, 6, 16), far = kind.lean * (lead === 'lean' ? 1.15 : lead === 'orbit' ? 0.3 : lead === 'glide' ? 0.5 : between(0.4, 0.8, r(88)));
-  const orbit = lead === 'orbit' ? { r: kind.lean * between(0.65, 1, r(89)), at: r(90) * 6.283, rate: way(91) * between(0.045, 0.075, r(92)), flat: between(0.6, 1, r(93)) } : null;
+  const leaning = roaming(n, 4, between(40, 70, r(87))), homely = roaming(n, 6, 32), far = kind.lean * (lead === 'lean' ? 1.15 : lead === 'orbit' ? 0.3 : lead === 'glide' ? 0.5 : between(0.4, 0.8, r(88)));
+  const orbit = lead === 'orbit' ? { r: kind.lean * between(0.65, 1, r(89)), at: r(90) * 6.283, rate: way(91) * between(0.022, 0.036, r(92)), flat: between(0.6, 1, r(93)) } : null;
 
   // gliding: legs of one direction each, some of them only a little different from the last, some a good deal
-  const pace = lead === 'glide' ? between(0.06, 0.1, r(94)) : 0.018, bend = r(95) < 0.4 ? 0.25 : between(0.5, 1.3, r(95)), leg = between(14, 24, r(96)), headings = [r(97) * 6.283];
+  const pace = lead === 'glide' ? between(0.016, 0.026, r(94)) : 0.007, bend = r(95) < 0.4 ? 0.25 : between(0.5, 1.3, r(95)), leg = between(30, 50, r(96)), headings = [r(97) * 6.283];
   for (let j = 1; j < 80; j++) headings.push(headings[j - 1] + bend * (2 * rnd(n, 900 + j) - 1));
   const tile = [kind.leads === ROUND.leads ? 0 : pace, 0];
   const over = [Math.cos, Math.sin].map((f) => travel(leg, (j) => tile[0] * f(headings[j]) * (0.75 + 0.5 * rnd(n, 980 + j % 20))));
@@ -159,8 +161,8 @@ function motionOf(n) {
 
   // diving
   const spot = lead === 'dive' ? spotOf(sc) : null, endless = !spot?.floor || spot.flows || spot.glides !== undefined;
-  const deep = Math.min(between(0.03, 0.048, r(98)), endless ? 1 : spot.floor / 70), out = spot?.free && r(99) < 0.35 ? -1 : 1;      // out: away from it, for ever
-  const wave = between(25, 45, r(100)), swing = between(0, 0.35, r(101)), into = spot ? Math.max(28, 45 * Math.hypot(...spot.at)) : 1, facing = roaming(n, 8, between(18, 34, r(102)));
+  const deep = Math.min(between(0.009, 0.015, r(98)), endless ? 1 : spot.floor / 70), out = spot?.free && r(99) < 0.35 ? -1 : 1;      // out: away from it, for ever
+  const wave = between(50, 90, r(100)), swing = between(0, 0.25, r(101)), into = spot ? Math.max(60, 110 * Math.hypot(...spot.at)) : 1, facing = roaming(n, 8, between(40, 70, r(102)));
 
   // and what the layout does itself. The arms of a spiral run the way the dive goes, or they would undo each other
   const signed = [FAMILY.SPIRAL, FAMILY.TWINS, FAMILY.EYEROWS, FAMILY.LIMIT, FAMILY.ROSETTE, FAMILY.SUNFLOWER].includes(sc.fam);
@@ -270,7 +272,7 @@ function planFor(n) {
     let speed = 0;
     for (const ahead of [0, 3, 7]) speed = Math.max(speed, speedOf(sc, motion.at(u + ahead, v + ahead * opens), motion.at(u + ahead + 1, v + (ahead + 1) * opens), 1));
     const rate = Math.min((rooms && homeFirst && homeLast ? 0.8 : 1) * most / speed, Math.max(1, Math.min(2.2, SLOWEST / speed)));
-    was = Math.min(was + 0.15, Math.max(was - 0.3, rate));
+    was = Math.min(was + 0.05, Math.max(was - 0.1, rate));
     rates[i] = was;
     u += KNOT * was; v += KNOT * was * opens;
     gentle[backwards ? i : i + 1] = u; first[backwards ? i : i + 1] = v;
@@ -340,10 +342,10 @@ function stateAt(n, seconds) {
       // The turn it was on is as good as any. So is the place, over ground that goes on for ever. Otherwise it takes as long as there is way to go
       // (A change can ask for a later moment to lie on the old course, `by` as a share of it: where there is but one middle, the new one has to stay near that for long.)
       const by = (plan.came.by ?? 0) * (plan.t1 - plan.t0), t = plan.t0 + Math.max(25, by), a = handedOver(stateAt(n - 1, t), plan.map), b = ownAt(plan, t), round = 2 * Math.PI;
-      const on = plan.sc.fam === FAMILY.BLOCKS || plan.goes === 'home' ? Math.round((a.turn - b.turn) / round) * round : a.turn - b.turn;
+      const on = plan.sc.fam === FAMILY.BLOCKS ? Math.round((a.turn - b.turn) / round) * round : a.turn - b.turn;
       const { x, y } = { x: a.ground[0] - b.ground[0], y: a.ground[1] - b.ground[1] }, shift = plan.motion.grounded && !movesFor(plan.sc).field && plan.goes !== 'home' ? [x, y] : [0, 0], seen = about(a, [b.ground[0] + shift[0], b.ground[1] + shift[1]]);
       const far = Math.hypot(seen.lean[0] - b.lean[0], seen.lean[1] - b.lean[1]) + CORNER * Math.hypot(a.zoom - b.zoom, a.turn - b.turn - on);
-      plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(45, by, far * 1.9 / 0.06)) };
+      plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(60, by, far * 1.9 / 0.03)) };
     }
     const { on, shift, long } = plan.joins, t = ease(plan.t0, plan.t0 + long, seconds);
     s.turn += on;
@@ -362,7 +364,7 @@ function drawnTo(plan, s, ask, at, seconds) {
   let lean = there.lean;
   if (spot.x !== undefined) lean = spun([there.ground[0] - spot.x, there.ground[1] - spot.y], turn).map((v) => v * Math.exp(-zoom));
   const off = { zoom: zoom - there.zoom, turn: turn - there.turn, lean: [lean[0] - there.lean[0], lean[1] - there.lean[1]] };
-  const far = Math.hypot(...off.lean) + CORNER * Math.hypot(off.zoom, off.turn), t = ease(at - Math.min(ask.over ?? 80, Math.max(25, far * 1.9 / 0.05)), at, seconds) * (ask === plan.came && !hold ? 1 - ease(at + 5, Math.max(at + (ask.over ?? 45), plan.t2 + 20), seconds) : 1);
+  const far = Math.hypot(...off.lean) + CORNER * Math.hypot(off.zoom, off.turn), t = ease(at - Math.min(ask.over ?? 80, Math.max(40, far * 1.9 / 0.03)), at, seconds) * (ask === plan.came && !hold ? 1 - ease(at + 5, Math.max(at + (ask.over ?? 45), plan.t2 + 20), seconds) : 1);
   const drawn = { ...s, zoom: s.zoom + t * off.zoom, turn: s.turn + t * off.turn, lean: [s.lean[0] + t * off.lean[0], s.lean[1] + t * off.lean[1]] };
   return hold ? between2(drawn, { ...s, ground: there.ground, lean, zoom, turn }, ease(at - 25, at, seconds)) : drawn;
 }
