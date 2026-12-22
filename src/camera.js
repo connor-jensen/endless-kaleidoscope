@@ -31,7 +31,7 @@
 //   'carry'     (only for to) the old scene's camera goes on: same place, speed and bend. It turns into the new scene's own over the next
 //               minute or so, or longer if that is far from it. The old scene then does without dives and glides, so that it is never far.
 //   { carry: [scale, turn, x, y] }   the same, handed over to a layout that lies elsewhere: a point y of the old one is at  turned(turn, y) * scale + [x, y]  in the new.
-//               On screen nothing happens at all.
+//               On screen nothing happens at all. Or a function that gives those four numbers, from where the old camera is as the change starts: { ground, lean, zoom, turn }.
 //   { spot: { x, y, zoom, turn }, by: 0.4, turns: 6 }   comes to be at this very place when the change has run 0.4 of its way, in full motion, not stopping there. Then it goes its own way.
 //               Leave out what does not matter. turns: how many ways round look the same, so that it takes the nearest. Add hold: true to have it stand still there,
 //               until the end of its life. Allow it time: it sets out up to 80 seconds before, and half a screen takes 20.
@@ -253,7 +253,7 @@ function planFor(n) {
   if (held?.sc === sc) return held;
   const { change: t0 } = spanOf(n - 1), { start: t1, change: t2, end: t3 } = spanOf(n), came = wishFor(n - 1).to, goes = wishFor(n).from;
   const homeFirst = came === 'home', homeLast = goes === 'home', carried = came === 'carry' || came?.carry;
-  const motion = motionOf(n), before = scene(n - 1).fam, next = scene(n + 1).fam, backwards = homeLast && !homeFirst && !carried || !homeFirst && !homeLast && !carried && rnd(n, 110) < 0.5;
+  const motion = motionOf(n), before = scene(n - 1).fam, next = scene(n + 1).fam, backwards = homeLast && !homeFirst || !homeFirst && !homeLast && !carried && rnd(n, 110) < 0.5;
 
   // how far its mirrors are in, at either end of its life. At home it ventures out late, once they are nearly in place
   const inAt = (t) => [Math.min(1, Math.max(0, (t - t0) / (t1 - t0))), Math.min(1, Math.max(0, (t3 - t) / (t3 - t2)))];
@@ -295,7 +295,7 @@ function planFor(n) {
     }
   }
   plans.set(n, plan);
-  if (plans.size > 8) plans.delete(plans.keys().next().value);
+  if (plans.size > 40) plans.delete(plans.keys().next().value);
   return plan;
 }
 
@@ -333,12 +333,14 @@ function stateAt(n, seconds) {
   const plan = planFor(n);
   let s = ownAt(plan, seconds);
   if (plan.carried) {
-    const before = handedOver(stateAt(n - 1, seconds), plan.carried);
+    plan.map ??= typeof plan.carried === 'function' ? plan.carried(stateAt(n - 1, plan.t0)) : plan.carried;
+    const before = handedOver(stateAt(n - 1, seconds), plan.map);
     if (!plan.joins) {
+      // (One that has to be at home when it goes keeps to its own course, and so runs it backwards like any other that does.)
       // The turn it was on is as good as any. So is the place, over ground that goes on for ever. Otherwise it takes as long as there is way to go
-      const t = plan.t0 + 25, a = handedOver(stateAt(n - 1, t), plan.carried), b = ownAt(plan, t), round = 2 * Math.PI;
-      const on = plan.sc.fam === FAMILY.BLOCKS ? Math.round((a.turn - b.turn) / round) * round : a.turn - b.turn;
-      const { x, y } = { x: a.ground[0] - b.ground[0], y: a.ground[1] - b.ground[1] }, shift = plan.motion.grounded && !movesFor(plan.sc).field ? [x, y] : [0, 0], seen = about(a, [b.ground[0] + shift[0], b.ground[1] + shift[1]]);
+      const t = plan.t0 + 25, a = handedOver(stateAt(n - 1, t), plan.map), b = ownAt(plan, t), round = 2 * Math.PI;
+      const on = plan.sc.fam === FAMILY.BLOCKS || plan.goes === 'home' ? Math.round((a.turn - b.turn) / round) * round : a.turn - b.turn;
+      const { x, y } = { x: a.ground[0] - b.ground[0], y: a.ground[1] - b.ground[1] }, shift = plan.motion.grounded && !movesFor(plan.sc).field && plan.goes !== 'home' ? [x, y] : [0, 0], seen = about(a, [b.ground[0] + shift[0], b.ground[1] + shift[1]]);
       const far = Math.hypot(seen.lean[0] - b.lean[0], seen.lean[1] - b.lean[1]) + CORNER * Math.hypot(a.zoom - b.zoom, a.turn - b.turn - on);
       plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(45, far * 1.9 / 0.06)) };
     }
@@ -372,7 +374,7 @@ function drawnTo(plan, s, ask, at, seconds) {
  *   goal: where a room lands that goes as it came, or 0    drift: the clock the material inside the mirrors goes by    lead, spot: what the scene is about
  */
 export function cameraAt(n, seconds) {
-  const s = stateAt(n, seconds), plan = plans.get(n);
+  const s = stateAt(n, seconds), plan = planFor(n);
   return { ...s, time: seconds - plan.t1, spot: plan.motion.spot, lead: plan.motion.lead, goal: plan.lands ? plan.lands.to : [0, 0], drift: plan.drift(seconds) };
 }
 

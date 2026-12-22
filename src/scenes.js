@@ -575,7 +575,7 @@ export function scene(n) {
   } else if (fam === FAMILY.ROOM) {
     const piece = between(0.3, 0.55, rnd(n, 10));           // rough size of the smallest piece between mirrors
     const turning = turnsHere(n), square = texture === RECIPE.FILIGREE;       // filigree's circles need a square
-    sc.four = turning || rnd(n, 12) < 0.5;                  // four walls, or three
+    sc.four = given(n).four ?? (turning || rnd(n, 12) < 0.5);                  // four walls, or three
     sc.across = rnd(n, 11) < 0.65 && !(turning && square);  // mirrors across each cell too, for rounder patterns
     // Half of those with four are narrower one way.
     sc.narrow = sc.four && !square && (rnd(n, 14) < 0.5 || (turning && sc.across)) ? between(0.42, 0.8, rnd(n, 16)) : 1;
@@ -671,7 +671,7 @@ export function scene(n) {
     [sc.count, ...sc.creases] = pick(ORIGAMI, rnd(n, 10));
     cell = 0.75;
   } else if (fam === FAMILY.PORTHOLES) {
-    const { size, ...holes } = pick(PORTHOLES, rnd(n, 10));
+    const { size, ...holes } = pick(given(n).four === undefined ? PORTHOLES : PORTHOLES.filter((kind) => kind.four === given(n).four), rnd(n, 10));
     Object.assign(sc, holes, { heartDepth: holes.depth, R1: size * between(0.9, 1.15, rnd(n, 11)) });
     cell = 0.75;
   } else if (fam === FAMILY.INTERLOCK) {
