@@ -1093,7 +1093,7 @@ Fold foldLagoons(Layer L, vec2 y){
 struct Around { vec2 to[8]; };                    // the way from a cell's point to each of its neighbours'
 // v: the way from the cell's point to here. Comes back as where that lands, with the nearest corner of the cell straight ahead along x, but not yet folded along
 // the line to it, which takes an abs(v.y). Returns the distance to the cell's side.
-float foldCell(inout vec2 v, Around near){
+float foldCell(inout vec2 v, Around near, float round1){
   float r=length(v), least=1e9, edge=1e9;
   vec2 u=r>1e-9 ? v/r : vec2(1.0,0.0);
   int ahead=0;
@@ -1105,7 +1105,8 @@ float foldCell(inout vec2 v, Around near){
   }
   vec2 m=0.5*near.to[ahead], along=vec2(-m.y,m.x);
   // And its two ends: x is where the first of the others cuts it off, y where the next would. Where four cells meet the two trade places, and the end changes its speed all at
-  // once, and with it all that hangs from it. So this goes by a point a little inside instead, rounded off where the two are close. The neighbour across the side finds the same one
+  // once, and with it all that hangs from it. While a sunflower straightens that shows, so then this goes by a point a little inside instead, rounded off where the two are close, by
+  // round1. The neighbour across the side finds the same one. At rest it has to be 0: seeds.js counts on the corners themselves for the piece that a sunflower's mirrors come in from
   vec2 lo=vec2(1e3), hi=vec2(1e3);
   for(int i=0;i<8;i++){
     if(i==ahead) continue;
@@ -1113,9 +1114,8 @@ float foldCell(inout vec2 v, Around near){
     float g=dot(d,along), t=(0.5*dot(d,d)-dot(d,m))/abs(g);
     if(g>0.0) hi=t<hi.x ? vec2(t,hi.x) : vec2(hi.x,min(hi.y,t)); else if(g<0.0) lo=t<lo.x ? vec2(t,lo.x) : vec2(lo.x,min(lo.y,t));
   }
-  const float ROUND=0.1;
-  vec2 cut=max(ROUND-vec2(lo.y-lo.x,hi.y-hi.x),0.0);
-  cut*=cut/(4.0*ROUND);
+  vec2 cut=max(round1-vec2(lo.y-lo.x,hi.y-hi.x),0.0)/max(round1,1e-6);
+  cut*=cut*cut*round1/6.0;                        // (a cube, so that it does not begin with a push either)
   vec2 a=normalize(m-(lo.x-cut.x)*along), b=normalize(m+(hi.x-cut.y)*along), corner=m-lo.x*along;
   if(dot(b,u)>dot(a,u)){ a=b; corner=m+hi.x*along; }
   // but close to the line to the corner by the corner itself, or the two sides of that line would not meet
@@ -1178,7 +1178,7 @@ Fold foldSunflower(Layer L, vec2 y){
   }
   Fold f=plainFold();
   float size=sqrt(1.0-exp(-ease*out2));           // how large seeds are here: all alike, but for the small ones in the middle
-  f.edge=foldCell(v,near)/size;
+  f.edge=foldCell(v,near,0.0)/size;
   v.y=abs(v.y);
   f.q=v/size; f.size=1.0/(S*size);
   v.y*=L.anim.w;
