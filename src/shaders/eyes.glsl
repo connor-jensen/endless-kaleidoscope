@@ -5,6 +5,7 @@
 bool isTwins(Layer L){ return abs(L.family-9.0)<0.5; }
 bool isEyeRows(Layer L){ return abs(L.family-13.0)<0.5; }
 bool isInsideOut(Layer L){ return abs(L.family-14.0)<0.5; }
+bool isVortex(Layer L){ return abs(L.family-21.0)<0.5; }
 
 // Where p lies on the floor that both scenes are drawn on, against the point `at` where the floor is held. x: p seen from there, so turned and drawn together that an eye is about 1 away.
 // size: how large a small step on screen is on the floor. far: the eye is so far off that the first few terms of the map are nearer the truth than what a GPU makes of it. Then
@@ -70,6 +71,8 @@ Fold eyeTile(Layer B, vec2 v, float size){
   Fold f;
   if(isInsideOut(B)){
     f=foldRoom(B,v); f.size=size;
+  } else if(isVortex(B)){
+    f=foldVortex(B,v); f.size=size;
   } else if(isCoil(B)){
     f=foldStrips(v,B.p0.w,B.p1,abs(B.anim.y),B.anim.y<0.0 ? B.p0.w : 0.0,at); f.size*=size;
   } else if(isFlower(B)){
