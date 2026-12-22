@@ -776,6 +776,6 @@ export function scene(n) {
   if (fam === FAMILY.TRACERY) { sc.matSpeed *= 0.25; sc.matRotRate *= 0.25; }     // the same goes for where its patches meet
 
   scenes.set(n, sc);
-  if (scenes.size > 12) scenes.delete(scenes.keys().next().value);
+  if (scenes.size > 48) scenes.delete(scenes.keys().next().value);
   return sc;
 }

@@ -53,7 +53,7 @@ function together([a, b], way, { carry, scale, turn, at }) {
 /** A camera that is handed over depends on the one before, and that on the one before it. There has to be a first. */
 const begun = (a, b) => Math.min(a.n, b.n) > 0;
 /** What a transformation wishes of the cameras, from its link. */
-const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry } });
+const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES && !roomy(b) ? 0.65 : 0 } });
 const rest = (x) => x - 2 * Math.PI * Math.floor(x / (2 * Math.PI));
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
@@ -91,7 +91,7 @@ const HOLES = {
 };
 function ontoHoles(a, b) { return { scale: sizeOf(b) / sizeOf(a), turn: 0, at: [0, 0] }; }
 
-// ---------- 41. bend: ROOM to BUBBLES, GASKET and COAST ----------
+// ---------- 41. bulge: ROOM to BUBBLES, GASKET and COAST ----------
 // The walls round one cell of the room bend outwards behind it, until each is a round mirror. As they do, the corners between them grow sharper, and new tiles come out of the
 // lines that meet there; and what lies behind the walls comes in from far away. New round mirrors grow from the corners. Meanwhile the new texture opens in the middle of
 // the cell, and the old one is left in its corners, which close up when the mirrors come to touch.
@@ -258,7 +258,9 @@ function standing(plan, u) {
   }
   // How far out its furthest corner is, or the middle of the way out between two mirrors that are apart
   // Those that have hardly come out of a corner yet count for little, and then for more and more.
-  const least = Array.from({ length: 14 }, (_, i) => 0.002 * 1.3 ** i), reach = least.reduce((sum, r) => sum + Math.max(...pairsOf(plan, now, r).map(([p, q]) => Math.hypot(...pointBetween(p, q)))), 0) / least.length;
+  // (So it is the average over what counts as hardly, all the way from 0.002 to 0.06 and evenly by its logarithm. Between two mirrors' sizes nothing changes, so it is a sum of a few parts, and it never jumps.)
+  const [low, high] = [Math.log(0.002), Math.log(0.06)], cuts = [low, ...mirrors.map((m) => -Math.log(now.get(m).bend)).filter((x) => x > low && x < high).sort((x, y) => x - y), high];
+  const reach = cuts.slice(1).reduce((sum, cut, i) => (cut - cuts[i] < 1e-9 ? sum : sum + (cut - cuts[i]) * Math.max(...pairsOf(plan, now, Math.exp((cut + cuts[i]) / 2)).map(([p, q]) => Math.hypot(...pointBetween(p, q))))), 0) / (high - low);
   // The cell is open once there is a way out between the mirrors
   const list = plan.chain, pairs = list.slice(1).map((m, i) => [list[i], m]);
   if (mirrors.length && Math.abs(now.get(list[list.length - 1]).angle - half) > 1e-6) pairs.push([list[list.length - 1], 'itself']);
@@ -272,8 +274,8 @@ function standing(plan, u) {
   const first = now.get(mirrors[0]), wall = plan.wall ? ease(0.3, 1, u) * plan.ends / (first.near + 2 / first.bend) : 0;
   return { wall, mirrors: mirrors.map((m) => now.get(m)), now, open, reach };
 }
-const BEND = {
-  kind: 'bend',
+const BULGE = {
+  kind: 'bulge',
   stages: [41, 41],
   fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && [FAMILY.BUBBLES, FAMILY.GASKET, FAMILY.COAST].includes(b.fam) && a.four === (CELLS[ringsOf(b).count] === 'square') && bendOf(a, b).mirrors.length <= 6,
   gives(seed) {                                             // a room with four walls for some numbers of mirrors, and one with three for others
@@ -339,4 +341,4 @@ const BLOOM = {
   link: () => ({ scale: 1, turn: 0, at: [0, 0] }),
 };
 
-export const CHANGES = [HOLES, BEND, BLOOM];
+export const CHANGES = [HOLES, BULGE, BLOOM];

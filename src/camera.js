@@ -334,20 +334,20 @@ function stateAt(n, seconds) {
   let s = ownAt(plan, seconds);
   if (plan.carried) {
     plan.map ??= typeof plan.carried === 'function' ? plan.carried(stateAt(n - 1, plan.t0)) : plan.carried;
-    const before = handedOver(stateAt(n - 1, seconds), plan.map);
     if (!plan.joins) {
       // (One that has to be at home when it goes keeps to its own course, and so runs it backwards like any other that does.)
       // The turn it was on is as good as any. So is the place, over ground that goes on for ever. Otherwise it takes as long as there is way to go
-      const t = plan.t0 + 25, a = handedOver(stateAt(n - 1, t), plan.map), b = ownAt(plan, t), round = 2 * Math.PI;
+      // (A change can ask for a later moment to lie on the old course, `by` as a share of it: where there is but one middle, the new one has to stay near that for long.)
+      const by = (plan.came.by ?? 0) * (plan.t1 - plan.t0), t = plan.t0 + Math.max(25, by), a = handedOver(stateAt(n - 1, t), plan.map), b = ownAt(plan, t), round = 2 * Math.PI;
       const on = plan.sc.fam === FAMILY.BLOCKS || plan.goes === 'home' ? Math.round((a.turn - b.turn) / round) * round : a.turn - b.turn;
       const { x, y } = { x: a.ground[0] - b.ground[0], y: a.ground[1] - b.ground[1] }, shift = plan.motion.grounded && !movesFor(plan.sc).field && plan.goes !== 'home' ? [x, y] : [0, 0], seen = about(a, [b.ground[0] + shift[0], b.ground[1] + shift[1]]);
       const far = Math.hypot(seen.lean[0] - b.lean[0], seen.lean[1] - b.lean[1]) + CORNER * Math.hypot(a.zoom - b.zoom, a.turn - b.turn - on);
-      plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(45, far * 1.9 / 0.06)) };
+      plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(45, by, far * 1.9 / 0.06)) };
     }
     const { on, shift, long } = plan.joins, t = ease(plan.t0, plan.t0 + long, seconds);
     s.turn += on;
     s.ground = [s.ground[0] + shift[0], s.ground[1] + shift[1]];
-    if (t < 1) s = between2(about(before, s.ground), s, t);
+    if (t < 1) s = between2(about(handedOver(stateAt(n - 1, seconds), plan.map), s.ground), s, t);      // (not asked for once it no longer counts, or every camera would ask the one before it, for ever)
   }
   for (const [ask, at] of [[plan.came, plan.t0 + (plan.t1 - plan.t0) * (plan.came?.by ?? 0)], [plan.goes, plan.t2 + (plan.t3 - plan.t2) * (plan.goes?.by ?? 0)]]) if (ask?.spot) s = drawnTo(plan, s, ask, at, seconds);
   return s;

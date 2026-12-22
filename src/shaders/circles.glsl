@@ -69,7 +69,7 @@ bool holes(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   return true;
 }
 
-// 41. Bend: the walls of a room bend back into round mirrors, and more of those grow from its corners. uMove[0]: how many mirrors there are, plus ten times how many times the same it all
+// 41. Bend: the walls of a room bulge back into round mirrors, and more of those grow from its corners. uMove[0]: how many mirrors there are, plus ten times how many times the same it all
 // lies round the middle, and negative if the new layout is turned by half a step against this; how far all of it has got; and how far the disc has glided. uMove[1]: 1 over the radius of the wall
 // round everything, how far the new texture has filled the cell, how far out that is, and how far out the cell goes. Then the mirrors, one each: direction, nearest point, bend.
 
@@ -128,7 +128,7 @@ vec2 nearestWay(vec2 z, float ways){
 }
 vec2 conj(vec2 z){ return vec2(z.x,-z.y); }
 
-bool bend(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float R=B.p0.x, code=abs(uMove[0].x), ways=floor(0.1*code+0.01), wall=uMove[1].x, filled=uMove[1].y, far=uMove[1].z, reach=uMove[1].w, spin=uMove[0].x<0.0 ? -PI/B.p0.y : 0.0, u=uMove[0].y;
   float small=max(filled,1e-4), heart=isBubbles(B) ? B.p1.z*small : 0.0;
   int count=int(code-10.0*ways+0.5);
@@ -268,7 +268,7 @@ bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
     Fold f=fold(B,y);
     f.size/=grown;
     if(edge>1.5 && edge<2.5){                      // the outer seeds are young ones, that start at nothing in the middle of the room they will have
-      float ripe=clamp((many-nearestSeed-B.p0.w)/(0.26*many+1.0),0.0,1.0), size=max(smoothstep(0.0,1.0,ripe),0.1);
+      float ripe=clamp((many-nearestSeed-B.p0.w)/(0.26*many+1.0),0.0,1.0), size=mix(0.1,1.0,smoothstep(0.0,1.0,ripe));
       f.edge-=0.98*(1.0-ripe);
       inside=f.edge;
       f.q/=size; f.size/=size;
@@ -288,6 +288,6 @@ bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   if(STAGE==42) return bloom(p,px,rad,first,A,B,s);
-  if(STAGE==41) return bend(p,px,rad,first,A,B,s);
+  if(STAGE==41) return bulge(p,px,rad,first,A,B,s);
   return holes(p,px,rad,first,A,B,s);
 }
