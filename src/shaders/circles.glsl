@@ -69,6 +69,164 @@ bool holes(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   return true;
 }
 
+// 41. Bend: the walls of a room bend back into round mirrors, and more of those grow from its corners. uMove[0]: how many mirrors there are, plus ten times how many times the same it all
+// lies round the middle, and negative if the new layout is turned by half a step against this; how far all of it has got; and how far the disc has glided. uMove[1]: 1 over the radius of the wall
+// round everything, how far the new texture has filled the cell, how far out that is, and how far out the cell goes. Then the mirrors, one each: direction, nearest point, bend.
+
+// What the gasket makes of a place in its real pieces: see foldGasket. J and G: what a small step on screen becomes there, and the slope of the logarithm of its size.
+// done: how far the change has got. The pieces are round only at the end. Before that they reach further, and light that takes them for balls would have an edge where they meet, so it
+// comes on as they close.
+Fold inGasket(Layer L, vec2 z, mat2 J, vec2 G, bool outer, float done){
+  Fold f=plainFold();
+  float gap=PI/L.p0.y, c=cos(gap), t=tan(gap), corners=L.p0.y, mid=(1.0-L.p0.z)*c;
+  vec2 u;
+  if(!outer){ u=z/mid; J=J*(1.0/mid); }
+  else {
+    float a=(floor(atan(z.y,z.x)/(2.0*gap))+0.5)*2.0*gap;
+    vec2 e=vec2(cos(a),-sin(a));
+    float wide=t*mix(3.5,1.0,uMove[1].x);          // while the wall is still far off there is much more room here, and what is in it is larger to match
+    u=(cmul(z,e)-vec2(1.0/c,0.0))/wide;
+    float b=0.57735027/tan(0.25*PI+0.5*gap); b=(b-1.0)/(b+1.0)*smoothstep(0.5,1.0,done);
+    vec2 q=vec2(1.0,0.0)-b*u, D=cmul(cdiv(vec2(1.0-b*b,0.0),cmul(q,q)),e)/wide;
+    G+=2.0*b*cdiv(vec2(1.0,0.0),vec2(q.x,-q.y))*mat2(e,vec2(-e.y,e.x))/wide*J;
+    J=mat2(D,vec2(-D.y,D.x))*J;
+    u=cdiv(u-vec2(b,0.0),q);
+    corners=3.0;
+  }
+  f.size=length(J[0]);
+  float room=max(1.0-dot(u,u),1e-6);
+  vec2 lean=(2.0*u/room*J+G)*(0.5*room/f.size);
+  lean/=max(1.0,dot(lean,lean));
+  float h=PI/corners, l=length(u), a=l>0.0 ? atan(u.y,u.x) : 0.0;
+  a=abs(mod(a+h,2.0*h)-h);
+  f.q=l*vec2(cos(a),sin(a));
+  f.edge=max(length(f.q-vec2(1.0/cos(h),0.0))-tan(h),0.0);
+  float lamp=smoothstep(0.6,1.0,done);
+  f.tint=mix(0.94,0.56+0.62*max(dot(facing(lean),facing(L.anim.zw)),0.0),lamp*lamp);
+  return f;
+}
+
+// Where a point of the screen has got to. Following it there is slow. So the many looks that a crowded pixel takes all go on from where the first of them landed.
+struct Landed {
+  vec2 from;      // the point it holds for
+  vec2 z;         // where that is in the cell
+  vec2 step1;     // what a small step on screen becomes there: turned and sized by this
+  float flip;     // -1 if that is a mirror image, and has to be flipped first
+  vec2 slope;     // the slope, on screen, of the logarithm of its size
+  float par;      // how many mirrors it met on the way
+  float edge;     // how far it is from the nearest
+};
+Landed landed;
+// The direction, of those in which it all begins again, that is nearest to z. Only 1, 2, 3, 4 or 6 times the same is ever asked for.
+vec2 nearestWay(vec2 z, float ways){
+  vec2 s=vec2(z.x<0.0 ? -1.0 : 1.0, z.y<0.0 ? -1.0 : 1.0), a=abs(z);
+  if(ways<1.5) return vec2(1.0,0.0);
+  if(ways<2.5) return vec2(s.x,0.0);
+  if(ways<3.5) return 0.8660254*a.y>1.5*z.x ? vec2(-0.5,0.8660254*s.y) : vec2(1.0,0.0);
+  if(ways<4.5) return a.x>=a.y ? vec2(s.x,0.0) : vec2(0.0,s.y);
+  return 0.8660254*a.y>0.5*a.x ? vec2(0.5*s.x,0.8660254*s.y) : vec2(s.x,0.0);
+}
+vec2 conj(vec2 z){ return vec2(z.x,-z.y); }
+
+bool bend(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float R=B.p0.x, code=abs(uMove[0].x), ways=floor(0.1*code+0.01), wall=uMove[1].x, filled=uMove[1].y, far=uMove[1].z, reach=uMove[1].w, spin=uMove[0].x<0.0 ? -PI/B.p0.y : 0.0, u=uMove[0].y;
+  float small=max(filled,1e-4), heart=isBubbles(B) ? B.p1.z*small : 0.0;
+  int count=int(code-10.0*ways+0.5);
+  bool lit=isGasket(B);
+  vec2 facing1=vec2(cos(spin),sin(spin)), y=camFwd(B,p)/R;
+  Landed at=landed;
+  if(placeHeld){
+    // Mirrors round and straight, however many, come to one map of the kind (az+b)/(cz+d). Its value, step and slope in one point give all of it, so this is no guess, however far the look is.
+    vec2 way=y-at.from, bow=conj(at.slope);
+    if(at.flip<0.0){ way.y=-way.y; bow.y=-bow.y; }
+    vec2 den=vec2(1.0,0.0)-0.5*cmul(bow,way);
+    at.z+=cdiv(cmul(at.step1,way),den); at.step1=cdiv(at.step1,cmul(den,den));
+    bow=cdiv(bow,den); at.slope=at.flip<0.0 ? bow : conj(bow);
+  }
+  else {
+    vec2 walk=uMove[0].zw, den=vec2(1.0,0.0)-cmul(conj(walk),y);
+    at.from=y; at.z=cmul(facing1,cdiv(y-walk,den));
+    at.step1=cmul(facing1,cdiv(vec2(1.0-dot(walk,walk),0.0),cmul(den,den)));
+    at.slope=2.0*cdiv(walk,conj(den));
+    at.flip=1.0; at.par=0.0;
+  }
+
+  float fine=6.0/(px*B.cam.w/R);                    // once a pixel covers this much of the cell there is nothing left to see
+  for(int i=0;i<40;i++){
+    float r2=dot(at.z,at.z), r=sqrt(r2), m;
+    vec2 n;                                        // the way to the middle of the mirror, times its bend
+    at.edge=heart>0.0 ? r-heart : 1.0;
+    if(wall>0.0) at.edge=min(at.edge,1.0/wall-r);
+    if(r*wall>1.0 || r<heart){                     // the round mirrors that have the same middle as everything
+      float k=r<heart ? heart : 1.0/wall;
+      n=at.z/k; m=max(dot(n,n),1e-12);
+      at.z/=m;
+      vec2 row=cmul(n,conj(at.step1)); if(at.flip<0.0) row.y=-row.y;
+      at.slope-=2.0/(m*k)*row;
+    } else {
+      vec2 w=nearestWay(at.z,ways), v=cmul(at.z,conj(w));
+      float side=v.y<0.0 ? -1.0 : 1.0, bent=0.0;
+      v.y*=side;                                   // seen from that direction, and on one side of it
+      bool hit=false;
+      for(int j=0;j<6;j++){
+        if(j>=count) break;
+        vec4 mirror=uMove[2+j];
+        bent=mirror.w;
+        vec2 d=v-mirror.z*mirror.xy;
+        float g=0.5*bent*dot(d,d)-dot(d,mirror.xy);
+        m=1.0+2.0*bent*g;
+        if(g<0.0){ m=max(m,1e-12); n=mirror.xy-bent*d; v+=2.0*g/m*n; hit=true; break; }
+        at.edge=min(at.edge,2.0*g/(sqrt(m)+1.0));
+      }
+      if(!hit) break;
+      v.y*=side; n.y*=side;
+      at.z=cmul(v,w); n=cmul(n,w);
+      vec2 row=cmul(n,conj(at.step1)); if(at.flip<0.0) row.y=-row.y;
+      at.slope+=2.0*bent/m*row;
+    }
+    vec2 nn=cmul(n,n);
+    at.step1=-cmul(nn,conj(at.step1))/(m*m);       // (n is as long as the root of m)
+    at.flip=-at.flip; at.par+=1.0;
+    if(dot(at.step1,at.step1)>fine*fine) break;
+  }
+  if(!placeHeld) landed=at;
+  vec2 z=cmul(at.z,conj(facing1)), t=cmul(at.step1,conj(facing1))/R, G=at.slope/R;
+  float par=at.par, edge=at.edge, size=length(t);
+  mat2 J=mat2(t,at.flip*vec2(-t.y,t.x));
+  float r=length(z), odd=mod(par,2.0);
+  bool outer=r>reach && filled<1.0 || r>uMove[1].w;
+  float ringed=isBubbles(B) ? 1.0 : 0.0, front=outer ? 1.0 : abs(r-far);
+  Fold f=plainFold();
+  bool fresh=outer || r<far;                       // the new layout, or the old
+  if(fresh){                                       // It grows with the disc it fills, but for what lies behind the mirrors, which has no other to give way to
+    float k=outer ? 1.0 : small;
+    z/=k; size/=k; edge/=k; front/=k;
+    if(lit) f=inGasket(B,z,J*(1.0/k),G,outer,u);
+    else {
+      float step1=2.0*PI/B.p0.y, l=length(z), a=l>0.0 ? atan(z.y,z.x) : 0.0;
+      a=abs(mod(a+0.5*step1,step1)-0.5*step1);
+      f.q=l*vec2(cos(a),sin(a)); f.size=size;
+      f.tint=ringed>0.5 ? 0.68+0.4*odd : 1.06;
+      if(ringed<0.5 && outer){ float g=1.0/(l*l); edge*=min(g,1.0); g*=6.0-5.0*u; f.q*=g; f.size*=g; f.tint=0.6; }      // (the sea is large at first, and what is in it small)
+      f.edge=max(edge,0.0);
+    }
+    size=min(px*B.cam.w*f.size,1.0);
+  } else {
+    f=foldRoom(A,camFwd(A,camInv(B,z*R)));
+    f.size=size*R; f.edge=min(f.edge,max(edge,0.0)*A.cam.w/B.cam.w*R);
+    f.tint=mix(1.0,ringed>0.5 ? 0.68+0.4*odd : lit ? inGasket(B,z,J,G,false,u).tint : 1.0,u);
+    size=px*B.cam.w*size;
+  }
+  float rim=0.0;
+  // rings of light round the mirrors, which widen as those bend, and one round the disc
+  if(ringed>0.5) rim=max(line(max(edge,0.0),RIM,1.5*size,u), line(front,RIM,1.5*size,min(1.0,30.0*filled)))*0.9;
+  if(fresh){ if(!shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s)) return false; }
+  else if(!shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s)) return false;
+  if(ringed>0.5) s.F.rim=rim*(1.0-s.F.wash);
+  return true;
+}
+
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==41) return bend(p,px,rad,first,A,B,s);
   return holes(p,px,rad,first,A,B,s);
 }

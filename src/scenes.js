@@ -619,11 +619,11 @@ export function scene(n) {
     sc.face = pick([...sc.ball.corners.slice(0, globe ? 2 : 3), [0, 0, 1]], rnd(n, 14));
     cell = ROOM_ON_BALL[texture] * sc.ball.near;
   } else if (fam === FAMILY.BUBBLES) {
-    Object.assign(sc, pick(BUBBLES, rnd(n, 10)));
+    Object.assign(sc, pick(BUBBLES.filter((kind) => given(n).counts?.includes(kind.count) ?? true), rnd(n, 10)));
     sc.R1 = between(1.05, 1.3, rnd(n, 11));
     cell = 0.9;
   } else if (fam === FAMILY.GASKET) {
-    sc.count = pick([4, 5, 6, 7], rnd(n, 10));
+    sc.count = pick([4, 5, 6, 7].filter((count) => given(n).counts?.includes(count) ?? true), rnd(n, 10));
     const s = Math.sin(Math.PI / sc.count);
     sc.ring = s / (1 + s);                                  // the radius at which the mirrors of the ring touch each other and the wall
     sc.R1 = between(0.7, 0.9, rnd(n, 11)) / Math.pow(Math.tan(Math.PI / sc.count), 0.8);   // so that the largest discs fill much of the screen
@@ -652,7 +652,7 @@ export function scene(n) {
     sc.flowRate = Math.hypot(...sc.K) * between(0.016, 0.026, rnd(n, 13)) * (rnd(n, 14) < 0.5 ? -1 : 1);
     cell = 4 * sc.band.inradius;
   } else if (fam === FAMILY.COAST) {
-    const [count, big, far] = pick(COASTS, rnd(n, 10));
+    const [count, big, far] = pick(COASTS.filter(([count]) => given(n).counts?.includes(count) ?? true), rnd(n, 10));
     sc.chain = [count, big, far, Math.sqrt(1 + far * far - 2 * far * Math.cos(Math.PI / count)) - big];       // the last is the others' radius, so that all touch
     sc.R1 = between(0.8, 1.05, rnd(n, 11));
     sc.walkSize = between(0.08, 0.2, rnd(n, 12));

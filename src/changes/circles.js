@@ -21,22 +21,37 @@ function middleOf({ ground, lean, zoom, turn }) {
   return [ground[0] - w * p[0], ground[1] - w * p[1]];
 }
 const held = new WeakMap();
-/** The numbers for `carry` in the change between a and b. fit(scene that goes, scene that comes, middle of the screen) works them out. */
-function mapOf(a, b, way, fit) {
-  const [goes, comes] = way > 0 ? [a, b] : [b, a];
-  if (!held.has(comes)) held.set(comes, fit(goes, comes, middleOf(cameraAt(goes.n, spanOf(goes.n).change))));
-  return held.get(comes);
-}
 /**
- * The two layers, both seen by the camera of the one that comes. Its own middle is where the two layouts meet: there the one that goes has a place just like its own
- * middle, `x, y` away, so that may as well be taken for it.
+ * Where the two layouts lie on each other, in the change between a and b. link(a, b) says which place of a's is to be the middle of b, `at`, and with which scale and turn. Of all
+ * the places in the room that look just like it, that is the one nearest to the middle of the screen as the change starts.
+ *   carry: the four numbers for the cameras   scale, turn, at: as from link, for the scene that goes and the one that comes, whichever is which
  */
-function together([a, b], way, [scale, turn, x, y]) {
-  const [goes, comes] = way > 0 ? [a, b] : [b, a], c = comes.camera, pan = turned([c.x - x, c.y - y], -turn).map((v) => v / scale);
-  const seen = { scene: goes.camera.scene, x: pan[0], y: pan[1], zoom: c.zoom - Math.log(scale), turn: c.turn + turn };
-  const from = { ...goes, camera: seen, cam: [...turned([c.x, c.y], -turn).map((v) => v / scale), rest(seen.turn), Math.exp(seen.zoom)] }, to = { ...comes, cam: [c.x, c.y, rest(c.turn), Math.exp(c.zoom)] };
+function meet(a, b, way, link) {
+  const [goes, comes] = way > 0 ? [a, b] : [b, a];
+  let found = held.get(comes);
+  if (found) return found;
+  const { scale, turn, at } = link(a, b), middle = middleOf(cameraAt(goes.n, spanOf(goes.n).change));
+  if (way > 0) {
+    const like = likeMiddle([middle[0] - at[0], middle[1] - at[1]], a.L1, a.narrow, a.four), to = turned([at[0] + like[0], at[1] + like[1]], turn);
+    found = { carry: [scale, turn, -scale * to[0], -scale * to[1]], scale, turn, at };
+  } else {
+    // the holes have a room of their own, which looks the same in many places too. The others have but one middle
+    const like = b.fam === FAMILY.PORTHOLES ? likeMiddle(middle, sizeOf(b), 1, b.four) : [0, 0], to = turned(like, -turn);
+    found = { carry: [1 / scale, -turn, at[0] - to[0] / scale, at[1] - to[1] / scale], scale, turn, at };
+  }
+  held.set(comes, found);
+  return found;
+}
+/** The two layers, both seen by the camera of the one that comes, and as if the two had only one place in common, a's `at` and b's middle. */
+function together([a, b], way, { carry, scale, turn, at }) {
+  const [goes, comes] = way > 0 ? [a, b] : [b, a], c = comes.camera, pan = turned([c.x - carry[2], c.y - carry[3]], -carry[1]).map((v) => v / carry[0]);
+  const seen = { scene: goes.camera.scene, x: pan[0], y: pan[1], zoom: c.zoom - Math.log(carry[0]), turn: c.turn + carry[1] };
+  const here = way > 0 ? turned([c.x, c.y], -turn).map((v, i) => v / scale + at[i]) : turned([c.x - at[0], c.y - at[1]], turn).map((v) => v * scale);
+  const from = { ...goes, camera: seen, cam: [...here, rest(seen.turn), Math.exp(seen.zoom)] }, to = { ...comes, cam: [c.x, c.y, rest(c.turn), Math.exp(c.zoom)] };
   return way > 0 ? [from, to] : [to, from];
 }
+/** What a transformation wishes of the cameras, from its link. */
+const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry } });
 const rest = (x) => x - 2 * Math.PI * Math.floor(x / (2 * Math.PI));
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
@@ -61,9 +76,9 @@ const HOLES = {
   stages: [40, 40],
   fits: (a, b) => a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four,
   gives: (seed) => { const four = rnd(seed, 90) < 0.5; return [{ four }, { four }]; },
-  wish: (a, b, way) => ({ from: 'free', to: { carry: () => mapOf(a, b, way, joined) } }),
+  wish: carried(ontoHoles),
   frame({ a, b, way, share, layers }) {
-    const [A, B] = together(layers, way, mapOf(a, b, way, joined)), grown = glide(share), late = between(0.75, 1.7, rnd(Math.min(a.n, b.n), 91));
+    const [A, B] = together(layers, way, meet(a, b, way, ontoHoles)), grown = glide(share), late = between(0.75, 1.7, rnd(Math.min(a.n, b.n), 91));
     const narrow = lerp(a.narrow, 1, ease(0, 0.7, share));                // a room with two walls nearer than the others first becomes a square one
     return {
       stage: 40, morph: share,
@@ -72,9 +87,206 @@ const HOLES = {
     };
   },
 };
-function joined(goes, comes, middle) {
-  const scale = sizeOf(comes) / sizeOf(goes), at = likeMiddle(middle, sizeOf(goes), goes.narrow ?? 1, goes.four);
-  return [scale, 0, -scale * at[0], -scale * at[1]];
-}
+function ontoHoles(a, b) { return { scale: sizeOf(b) / sizeOf(a), turn: 0, at: [0, 0] }; }
 
-export const CHANGES = [HOLES];
+// ---------- 41. bend: ROOM to BUBBLES, GASKET and COAST ----------
+// The walls round one cell of the room bend outwards behind it, until each is a round mirror. As they do, the corners between them grow sharper, and new tiles come out of the
+// lines that meet there; and what lies behind the walls comes in from far away. New round mirrors grow from the corners. Meanwhile the new texture opens in the middle of
+// the cell, and the old one is left in its corners, which close up when the mirrors come to touch.
+//
+// Every mirror is given by the direction it lies in, how near it comes, and how much it is bent, 0 for a straight one. Folding along them one by one never tears the picture, wherever
+// they lie. So that nothing leans to one side they also lie alike all round: `ways` times the same, and each time the same on both sides of a line.
+
+const TURN = 2 * Math.PI;
+/** Which cell of the room becomes the middle, by how many mirrors there are to a ring: a square, a triangle, or the six triangles round a crossing. */
+const CELLS = { 3: 'triangle', 4: 'square', 5: 'square', 6: 'round', 7: 'square', 8: 'square', 10: 'square', 12: 'round' };
+/** The rings of a layout, each a list of [how far out, radius], from the direction 0 on, and what else it has. */
+function ringsOf(sc) {
+  if (sc.fam === FAMILY.BUBBLES) return { count: sc.count, main: sc.big, other: sc.small, spin: 0 };
+  if (sc.fam === FAMILY.GASKET) return { count: sc.count, main: [1 - sc.ring, sc.ring], other: null, spin: 0 };
+  const [count, r, far, small] = sc.chain;                  // the walls become the nearer mirrors, unless there are twice as many of those as fit
+  return count > 6 ? { count, main: [1, r], other: [far, small], spin: 0 } : { count, main: [far, small], other: [1, r], spin: -Math.PI / count };
+}
+const bends = new WeakMap();
+/** Everything about a change of this kind that stays as it is: for each mirror how it starts and how it ends, and which come out of the corner between which two others. */
+function bendOf(a, b, way) {
+  let plan = bends.get(b);
+  if (plan?.a === a && (plan.pace || !way)) return plan;
+  const { count, main, other, spin } = ringsOf(b), cell = CELLS[count], step = TURN / count, wide = b.R1, mirrors = [];
+  const even = cell === 'square' ? (count % 4 === 0 ? (a.narrow === 1 ? 4 : 2) : count % 2 === 0 ? 2 : 1) : cell === 'triangle' ? 3 : 6;
+  // the walls, as seen from the middle of that cell: how far away, and in which directions
+  const tall = Math.SQRT2 * a.L1, near = cell === 'square' ? a.L1 / 2 : cell === 'triangle' ? tall / 3 : tall, scale = Math.min(1.25, Math.max(0.6, 0.5 * wide / near)), wall = (k) => near * scale / wide * (k % 2 ? a.narrow : 1);
+  const half = Math.PI / even, last = Math.floor(half / step + 1e-6), walls = cell !== 'square' ? [0] : { 1: [0, 90, 180], 2: [0, 90], 4: [0] }[even].map((x) => x * Math.PI / 180);
+  const onto = walls.map((angle) => Math.min(last, Math.round(angle / step - 0.01)));       // which mirror of the ring each wall becomes
+  for (let i = 0; i <= last; i++) {
+    const k = onto.indexOf(i);
+    if (k >= 0) mirrors.push({ i, angle: [walls[k], i * step], near: [wall(k), main[0] - main[1]], r: main[1] });
+    else mirrors.push({ i, born: true, angle: i * step, out: main[0], r: main[1] });
+  }
+  const chain = [...mirrors], ends = Math.abs(last * step - half) > 1e-6;       // past the last one its own mirror image comes next
+  for (const [j, m] of chain.entries()) if (m.born) m.between = [chain[j - 1], chain[j + 1] ?? 'itself'];
+  if (other) for (let i = 0; i < chain.length - (ends ? 0 : 1); i++) mirrors.push({ born: true, second: true, angle: (i + 0.5) * step, out: other[0], r: other[1], between: [chain[i], chain[i + 1] ?? 'itself'] });
+  const at = cell === 'round' ? [0.94280904 * a.L1, 0] : [0, 0], face = cell === 'triangle' ? Math.PI : 0;
+  plan = { a, b, ends: main[0] + main[1], count, even, spin, mirrors, chain, link: { scale, turn: face - spin, at }, wall: b.fam !== FAMILY.COAST, half };
+  bends.set(b, plan);
+  plan.open = 1;
+  // A new mirror has left its corner before that comes apart. (Those in the second ring depend on where the others are.)
+  for (const second of [false, true]) {
+    const free = new Set(mirrors.filter((m) => m.born && !m.second === !second));
+    for (let i = 8; i <= 64 && free.size; i++) {
+      const { now } = standing(plan, i / 100);
+      for (const m of free) { const [p, q] = m.between.map((k) => now.get(k)); if (!meets(p, q ?? { ...p, angle: 2 * half - p.angle })) { m.by = Math.max(0.3, i / 100 - 0.02); free.delete(m); } }
+    }
+  }
+  for (let i = 0; i <= 160; i++) if (standing(plan, i / 160).open) { plan.open = i / 160; break; }
+  plan.reach = [standing(plan, 0).reach, standing(plan, plan.open).reach];
+  if (!way) return plan;                                    // only its shape was asked for
+  plan.pace = paceOf(plan, way);
+  let lo = 0, hi = 1;                                       // when it is open, as a share of the change
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (bentBy(plan, mid) < plan.open) lo = mid; else hi = mid; }
+  plan.filled = hi;
+  return plan;
+}
+const KNOTS = 14;
+/** How the screen lies on b's layout at some share of the change: a function from a place on screen to one in the layout, in terms of its size, and the way back. */
+function screenOn(plan, way, share) {
+  const { a, b, link } = plan, [goes, comes] = way > 0 ? [a, b] : [b, a], { change, end } = spanOf(goes.n), t = lerp(change, end, way > 0 ? share : 1 - share);
+  const c = cameraAt(comes.n, t), walk = cameraAt(b.n, t).walk ?? [0, 0], { carry } = meet(a, b, way, () => link);
+  let at = middleOf(c), turn = c.turn, zoom = Math.exp(c.zoom);
+  if (way < 0) { at = turned([at[0] - link.at[0], at[1] - link.at[1]], link.turn).map((v) => v * link.scale); turn += carry[1]; zoom /= carry[0]; }
+  const R = b.R1, times = (p, q) => [p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]], over = (p, q) => times(p, [q[0] / (q[0] ** 2 + q[1] ** 2), -q[1] / (q[0] ** 2 + q[1] ** 2)]);
+  const panned = (z, w) => { const den = times([-w[0], w[1]], z); return over([z[0] - w[0], z[1] - w[1]], [1 + den[0], den[1]]); };
+  return (u) => {
+    const w = walk.map((v) => v * ease(0.2, 1, u));
+    return {
+      to: (p) => turned(panned(turned(p, -turn).map((v, i) => (v * zoom + at[i]) / R), w), plan.spin),
+      back: (z) => turned(panned(turned(z, -plan.spin), [-w[0], -w[1]]).map((v, i) => (v * R - at[i]) / zoom), turn),
+    };
+  };
+}
+/** How fast the picture moves on screen for a given step of the bending: where some points of it are in the cell, and where those places of the cell are to be seen a moment later. */
+function speedOf(plan, seen, u) {
+  const du = 1e-4, [now, next] = [standing(plan, u), standing(plan, u + du)], [here, there] = [seen(u), seen(u + du)], sector = 2 * plan.half;
+  const mirror = ([x, y], { angle, near, bend }) => {       // [where it lands, if it lies behind the mirror]
+    const e = [Math.cos(angle), Math.sin(angle)], d = [x - near * e[0], y - near * e[1]], g = 0.5 * bend * (d[0] ** 2 + d[1] ** 2) - d[0] * e[0] - d[1] * e[1], m = Math.max(1 + 2 * bend * g, 1e-9);
+    return [[x + 2 * g / m * (e[0] - bend * d[0]), y + 2 * g / m * (e[1] - bend * d[1])], g < 0];
+  };
+  const wall = ([x, y], w) => { const k = 1 / Math.max(w * w * (x * x + y * y), 1e-9); return [x * k, y * k]; };
+  let sum = 0;
+  for (let i = 0; i < 60; i++) {
+    const p = [(((i * 0.7548777) % 1) * 2 - 1) * 1.6, ((i * 0.5698403) % 1) * 2 - 1], done = [];
+    let z = here.to(p);
+    for (let k = 0; k < 14; k++) {
+      const far = Math.hypot(...z);
+      if (far * now.wall > 1) { z = wall(z, now.wall); done.push(null); continue; }
+      const angle = Math.atan2(z[1], z[0]), c = Math.round(angle / sector) * sector, side = angle - c < 0 ? -1 : 1, v = turned(z, -c);
+      v[1] *= side;
+      const j = now.mirrors.findIndex((m) => mirror(v, m)[1]);
+      if (j < 0) break;
+      const [to] = mirror(v, now.mirrors[j]);
+      z = turned([to[0], to[1] * side], c); done.push([j, c, side]);
+    }
+    for (const step of done.reverse()) {
+      if (!step) { z = wall(z, next.wall); continue; }
+      const [j, c, side] = step, v = turned(z, -c), [to] = mirror([v[0], v[1] * side], next.mirrors[j]);
+      z = turned([to[0], to[1] * side], c);
+    }
+    const q = there.back(z), d = Math.min(Math.hypot(q[0] - p[0], q[1] - p[1]) / du, 40);
+    sum += d ** 8;
+  }
+  return (sum / 60) ** 0.125;
+}
+/** The pace at which the walls should bend for the picture to move evenly on the screen. That depends on where the camera is by then, which depends on the pace. */
+function paceOf(plan, way) {
+  let pace = { even: Array(KNOTS + 1).fill(1), sums: Array.from({ length: KNOTS + 1 }, (_, i) => i) };
+  for (let round = 0; round < 3; round++) {
+    const raw = Array.from({ length: KNOTS + 1 }, (_, i) => {
+      const u = 0.002 + 0.995 * i / KNOTS;
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (bentBy({ pace }, mid) < u) lo = mid; else hi = mid; }
+      return speedOf(plan, screenOn(plan, way, lo), u);
+    });
+    const usual = raw.reduce((x, y) => x + y) / raw.length, even = raw.map((x, i) => (raw[Math.max(i - 1, 0)] + 2 * x + raw[Math.min(i + 1, KNOTS)]) / 4 + 0.1 * usual), sums = [0];
+    for (let i = 0; i < KNOTS; i++) sums.push(sums[i] + (even[i] + even[i + 1]) / 2);
+    pace = { even, sums };
+  }
+  return pace;
+}
+/** How far the walls have bent at some share of the change, so that the picture moves evenly. */
+function bentBy({ pace: { even, sums } }, share) {
+  const want = glide(share) * sums[KNOTS];
+  let i = 0;
+  while (i < KNOTS - 1 && sums[i + 1] < want) i++;
+  const rest1 = want - sums[i], slope = even[i + 1] - even[i];
+  return Math.min(1, Math.max(0, (i + 2 * rest1 / (even[i] + Math.sqrt(Math.max(even[i] ** 2 + 2 * slope * rest1, 0)))) / KNOTS));
+}
+const meets = (m, k) => { const c = (x) => { const d = x.near + 1 / Math.max(x.bend, 1e-9); return [d * Math.cos(x.angle), d * Math.sin(x.angle)]; }, p = c(m), q = c(k); return Math.hypot(p[0] - q[0], p[1] - q[1]) < 1 / Math.max(m.bend, 1e-9) + 1 / Math.max(k.bend, 1e-9) + 1e-6; };
+/** The point where two mirrors cross, the one nearer to the middle, or half-way between them if they are apart. */
+function pointBetween(p, q) {
+  if (Math.max(p.bend, q.bend) < 1e-6) {                    // both straight
+    const c = Math.sin(q.angle - p.angle);
+    if (Math.abs(c) < 1e-9) return turned([p.near, 0], p.angle);
+    return [(p.near * Math.sin(q.angle) - q.near * Math.sin(p.angle)) / c, (q.near * Math.cos(p.angle) - p.near * Math.cos(q.angle)) / c];
+  }
+  const [a, b] = [p, q].map((m) => turned([m.near + 1 / Math.max(m.bend, 1e-7), 0], m.angle)), [r1, r2] = [p, q].map((m) => 1 / Math.max(m.bend, 1e-7));
+  const to = [b[0] - a[0], b[1] - a[1]], far = Math.hypot(...to), t = (far + (r1 - r2) * (r1 + r2) / far) / 2, h = Math.sqrt(Math.max((r1 - t) * (r1 + t), 0)), at = [0, 1].map((i) => a[i] + to[i] * t / far);
+  if (h === 0) return at;
+  const side = (at[0] * -to[1] + at[1] * to[0]) > 0 ? -h / far : h / far;
+  return [at[0] - to[1] * side, at[1] + to[0] * side];
+}
+/** The mirrors that stand next to each other round the cell, two by two, in the order of their directions. Those with a radius under `least` are left out. */
+function pairsOf({ mirrors, half }, now, least) {
+  const all = mirrors.map((m) => now.get(m)).filter((m) => 1 / m.bend > least).sort((p, q) => p.angle - q.angle), last = all[all.length - 1];
+  const pairs = all.slice(1).map((m, i) => [all[i], m]);
+  if (half - last.angle > 1e-6) pairs.push([last, { ...last, angle: 2 * half - last.angle }]);
+  return pairs;
+}
+/** Where all the mirrors are when the walls have bent `u` of their way. */
+function standing(plan, u) {
+  const { mirrors, b, half } = plan, a2 = Math.SQRT2 * b.R1 / 2.3, e = ease(0, 1, u), now = new Map();
+  for (const m of mirrors) if (!m.born) {
+    // Far out the picture moves the more for the same bend the straighter a wall still is. This has it move evenly
+    now.set(m, { angle: lerp(...m.angle, e), near: lerp(...m.near, e), bend: a2 * Math.tan(u * Math.atan(1 / m.r / a2)) });
+  }
+  const flipped = (m) => ({ ...m, angle: 2 * half - m.angle });
+  for (const m of mirrors) if (m.born) {
+    const [p, q] = m.between.map((k) => (k === 'itself' ? null : now.get(k))), late = m.second && m.between.some((k) => k.born), grown = ease(late ? 0.25 : 0.06, 1, u), moved = ease(0.05, m.by ?? 0.62, u);
+    const from = moved < 1 ? pointBetween(p, q ?? flipped(p)) : [0, 0], to = turned([m.out, 0], m.angle), at = [0, 1].map((x) => lerp(from[x], to[x], moved)), r = Math.max(m.r * grown, 1e-4);
+    now.set(m, { angle: Math.atan2(at[1], at[0]), near: Math.hypot(...at) - r, bend: 1 / r });
+  }
+  // How far out its furthest corner is, or the middle of the way out between two mirrors that are apart
+  // Those that have hardly come out of a corner yet count for little, and then for more and more.
+  const least = Array.from({ length: 14 }, (_, i) => 0.002 * 1.3 ** i), reach = least.reduce((sum, r) => sum + Math.max(...pairsOf(plan, now, r).map(([p, q]) => Math.hypot(...pointBetween(p, q)))), 0) / least.length;
+  // The cell is open once there is a way out between the mirrors
+  const list = plan.chain, pairs = list.slice(1).map((m, i) => [list[i], m]);
+  if (mirrors.length && Math.abs(now.get(list[list.length - 1]).angle - half) > 1e-6) pairs.push([list[list.length - 1], 'itself']);
+  const place = (m, p) => (m === 'itself' ? flipped(now.get(p)) : now.get(m));
+  const open = pairs.some(([p, q]) => {
+    if (meets(now.get(p), place(q, p))) return false;
+    const mid = mirrors.find((m) => m.second && m.between[0] === p);
+    return !mid || !meets(now.get(p), now.get(mid)) || !meets(now.get(mid), place(q, p));
+  });
+  // The wall round everything, given as 1 over its radius. It comes from infinitely far away
+  const first = now.get(mirrors[0]), wall = plan.wall ? ease(0.3, 1, u) * plan.ends / (first.near + 2 / first.bend) : 0;
+  return { wall, mirrors: mirrors.map((m) => now.get(m)), now, open, reach };
+}
+const BEND = {
+  kind: 'bend',
+  stages: [41, 41],
+  fits: (a, b) => a.fam === FAMILY.ROOM && [FAMILY.BUBBLES, FAMILY.GASKET, FAMILY.COAST].includes(b.fam) && a.four === (CELLS[ringsOf(b).count] === 'square') && bendOf(a, b).mirrors.length <= 6,
+  gives(seed) {                                             // a room with four walls for some numbers of mirrors, and one with three for others
+    const four = rnd(seed, 90) < 0.6;
+    return [{ four }, { counts: four ? [4, 5, 8, 10, 7] : [3, 6, 12] }];
+  },
+  wish: carried((a, b) => bendOf(a, b).link),
+  frame({ a, b, way, share, layers }) {
+    const plan = bendOf(a, b, way), [A, B] = together(layers, way, meet(a, b, way, () => plan.link)), u = bentBy(plan, share), { mirrors, reach, wall } = standing(plan, u);
+    // the new texture has filled the cell when that comes open, and not before
+    const filled = Math.min(1, glide(share / plan.filled)), far = filled >= 1 ? 1e3 : filled * lerp(plan.reach[0], plan.reach[1], ease(0, 1, u)) * 1.04;
+    const stir = ease(0.2, 1, u);
+    const [x, y] = b.fam === FAMILY.BUBBLES ? [0, 0] : B.anim, list = mirrors.flatMap((m) => [Math.cos(m.angle), Math.sin(m.angle), m.near, m.bend]);
+    return { stage: 41, morph: share, layers: [A, B], move: [(10 * plan.even + mirrors.length) * (plan.spin ? -1 : 1), u, x * stir, y * stir, wall, filled, far, reach * 1.00001, ...list] };
+  },
+};
+
+export const CHANGES = [HOLES, BEND];
