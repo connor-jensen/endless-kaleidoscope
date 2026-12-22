@@ -11,7 +11,7 @@
 //                           matter), so that the changes out of scenes 2 and 3 are a > b and b > a. With it the checks can go through every ordered pair of layouts.
 //                           (An unknown key is ignored by an older pin, so this is tried, and then the layouts are looked at.)
 //   changeOf(n)             in changes/index.js, frame.js, timeline.js or scenes.js: what the change out of scene n is, as { kind, way }. `kind` names the
-//                           transformation, and `way` which way it runs (1, or -1 for the same one run backwards). Two changes in a row
+//                           transformation, and `way` which way it runs (1, or -1 for the same one run backwards), and `like`, if there is one, a kind it looks like. Two changes in a row
 //                           of one kind count as alike. Without it the kind is made up from how the mirrors travel.
 //   frame.camera            [{ scene, x, y, zoom, turn }], one for each layer that shows, in the order of `layers`; zoom a logarithm
 //   frame.scenes            the scene of each of the two layers, where there is no frame.camera
@@ -104,7 +104,7 @@ export async function openSource(root, { endless = false, bridges, way, pair, la
   /** What the change out of scene n is. */
   function changeOf(n) {
     const own = changes.changeOf ?? frames.changeOf ?? timeline.changeOf ?? scenes.changeOf;
-    if (own) { const { kind, way: runs = 1 } = own(n); return { kind: String(kind), way: runs }; }
+    if (own) { const { kind, like = kind, way: runs = 1 } = own(n); return { kind: String(kind), like: String(like), way: runs }; }
     if (scenes.sharesMirrors?.(n)) return { kind: 'shared mirrors', way: 1 };
     const bridge = scenes.bridgeOf?.(n);
     if (bridge) return { kind: `bridge ${bridge.back ? 'back' : 'onward'}`, way: 1 };

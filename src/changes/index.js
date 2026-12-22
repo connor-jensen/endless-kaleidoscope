@@ -13,13 +13,13 @@
 //
 // a is always the scene it is written from, and the shader's layer A; b the one it is written to, and layer B. With way -1 it is played backwards: b is on screen
 // first, and share runs from 1 to 0.
-
+//
 // Which of them comes when is chosen in order.js, which also says how much each is liked.
 
 import { scene } from '../scenes.js';
 import { chooseBy, changeAfter } from '../series.js';
 import { wish } from '../camera.js';
-import { dealer, nameOf } from './order.js';
+import { dealer, nameOf, alikeOf } from './order.js';
 import { CHANGES as straight } from './straight.js';
 import { CHANGES as round } from './round.js';
 import { CHANGES as eyes } from './eyes.js';
@@ -37,8 +37,8 @@ export function transformOf(n) {
 /** For the other changes, which way they go. False: the next scene's mirrors close in over this one. True: this scene's open out and uncover the next, which is the same change run backwards. */
 export const opensOut = (n) => changeAfter(n).opens;
 
-/** What the change out of scene n is: its name, and which way it runs. For the checks. */
-export const changeOf = (n) => ({ kind: nameOf(changeAfter(n)), way: changeAfter(n).way });
+/** What the change out of scene n is: its name, the kind it is taken for (some are alike), and which way it runs. For the checks. */
+export const changeOf = (n) => ({ kind: nameOf(changeAfter(n)), like: alikeOf(changeAfter(n)), way: changeAfter(n).way });
 
 wish((n) => {
   const found = transformOf(n);

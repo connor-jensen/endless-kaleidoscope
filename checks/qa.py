@@ -434,7 +434,7 @@ def alike(told, names, whole_series=False):
             runs.append(n)
     if runs:
         faults.append(('alike', f'the camera moves alike in two scenes running, {len(runs)} times: from ?journey={", ".join(str(n) for n in runs[:6])}'))
-    changes, repeats, backs = dict(map(tuple, ((n, (c['kind'], c['way'])) for n, c in told['changes']))), [], []
+    changes, repeats, backs = {n: (c.get('like', c['kind']), c['way']) for n, c in told['changes']}, [], []
     layouts = {s['n']: s['layout'] for s in scenes}
     for n, (kind, way) in changes.items():
         if n + 1 not in changes:
@@ -459,7 +459,8 @@ def alike(told, names, whole_series=False):
         for layout, (left, all_kinds) in ways.items():
             if len(left) >= 8 and len(all_kinds) > 1 and len(set(left)) == 1:
                 faults.append(('alike', f'{names[layout]} leaves by {left[0]} all {len(left)} times, though it has {len(all_kinds)} kinds of change'))
-        share = {kind: list(kind_of.values()).count(kind) / len(kind_of) for kind in set(kind_of.values())}
+        named = [c['kind'] for _, c in told['changes']]
+        share = {kind: named.count(kind) / len(named) for kind in set(named)}
         told['shares'] = ', '.join(f'{kind} {much * 100:.0f}%' for kind, much in sorted(share.items(), key=lambda x: -x[1]))
     for found, words in ((repeats, 'a change is followed by one of the same kind'), (backs, 'a change is followed by the same one in reverse')):
         if found:

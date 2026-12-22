@@ -21,13 +21,18 @@ import { rnd, between } from '../random.js';
 export const MIRRORS = 'mirrors';
 const USUAL = 1;
 const ODDS = {
-  tilt: 2, weave: 2, unroll: 3, open: 5, bulge: 2, holes: 2, sink: 2, flatten: 2, curl: 2,
+  stack: 3, collapse: 3, tilt: 3, weave: 3, unroll: 3, open: 5, bulge: 2, holes: 2, sink: 2, flatten: 2, curl: 2,
   bloom: 0,                                                 // never, but for ?change=bloom: it looks like a cut-out laid on top of the room
-  fan: 0.25, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
+  drift: 1.5,
+  fan: 0.15, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
   [MIRRORS]: 1,
 };
+/** Kinds that look much like another one, which count as that one wherever none may come again. */
+const LIKE = { drift: 'fan' };
+/** Where a kind is not at its best, how readily it is taken between two such scenes, against what it is otherwise. */
+const WEAKER = { drift: (a) => (a.count < 5 ? 0.3 : 1) };        // (stars of three or four mirrors)
 /** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [76, 125], NEEDS = { tilt: [95, 125], wind: [105, 135] };
+const SECONDS = [76, 125], NEEDS = { tilt: [95, 125], stack: [95, 130], wind: [105, 135] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
@@ -87,16 +92,18 @@ function weighted(list, weight, r) {
   return list[Math.max(0, weights.findIndex((w) => (left -= w) < 0))];
 }
 
-const mirrors = { kind: MIRRORS };
+const mirrors = { kind: MIRRORS }, likeOf = (kind) => LIKE[kind] ?? kind;
 /** What a change is called, for telling whether two are alike. Where mirrors arrive that goes by how they travel. */
 export const nameOf = ({ change, travel }) => change?.kind ?? `${MIRRORS}, ${Object.keys(TRAVEL)[travel].toLowerCase()}`;
+/** What a change is taken for, in the same way: its own name, or that of the kind it is like. */
+export const alikeOf = (entry) => likeOf(nameOf(entry));
 
 /** @param {object[]} all the transformations there are. Returns what series.js wants: see chooseBy there. It yields wherever it may be left for a while, as some of what it asks takes long to answer. */
 export function dealer(all) {
   /** The transformations between a layout and any other that may be chosen. */
   const waysOf = (fam) => reachOf(all, fam).filter(({ change: { kind } }) => ODDS[kind] !== 0 || kind === pins().change);
   /** How many kinds of them it has. One with a single kind needs mirrors to arrive on the other side of it, so each such change does best to serve two of those. */
-  const kindsOf = (fam) => new Set(waysOf(fam).map(({ change }) => change)).size;
+  const kindsOf = (fam) => new Set(waysOf(fam).map(({ change }) => likeOf(change.kind))).size;
   const likedOf = (fam) => {
     if (LIKED[fam] !== undefined) return LIKED[fam];
     const count = kindsOf(fam);
@@ -106,7 +113,7 @@ export function dealer(all) {
   function* leads(sc, to, kinds, layouts, only) {
     if (!only && (!kinds.includes(MIRRORS) || kindsOf(sc.fam) === 0)) return true;
     for (const { change, side, fam } of waysOf(sc.fam)) {
-      if (only ? change !== only.change || (only.fam ?? fam) !== fam : kinds.includes(change.kind) || layouts.includes(fam)) continue;
+      if (only ? change !== only.change || (only.fam ?? fam) !== fam : kinds.includes(likeOf(change.kind)) || layouts.includes(fam)) continue;
       for (let draw = 0; draw < DRAWS; draw++) {
         const other = shapeOf(to, fam, RECIPE.VOID, draw);
         if (given(Math.min(sc.n, to), LONGEST, () => (side > 0 ? change.fits(sc, other) : change.fits(other, sc)))) return true;
@@ -135,7 +142,7 @@ export function dealer(all) {
     for (let i = 1; i <= LOOK_BACK && (way < 0 || n - i >= 0); i++) {
       layouts.push(known(n - i * way).fam);
       const gone = i > 1 || way < 0 ? known(way > 0 ? n - i : n + i) : null;
-      if (gone) { kinds.push(gone.change?.kind ?? MIRRORS); if (!gone.change) travels.push(gone.travel); }
+      if (gone) { kinds.push(likeOf(gone.change?.kind ?? MIRRORS)); if (!gone.change) travels.push(gone.travel); }
     }
     const stranded = kindsOf(from.fam) === 0, lastKinds = kinds.slice(0, 2), banned = stranded ? [] : lastKinds, last = way > 0 ? known(n - 2)?.change : known(n + 1)?.change;
     // with ?change= every second change is that one, if there is any way
@@ -145,9 +152,9 @@ export function dealer(all) {
     const wentBy = kinds[layouts.indexOf(from.fam, 1) - 1], cameBy = (fam) => kinds[ago(layouts, fam) - 1];
     /** How long ago these two last stood side by side, whichever came first. The same two should not always meet. */
     const met = layouts.slice(1).map((fam, i) => (fam === from.fam ? layouts[i] : layouts[i] === from.fam ? fam : -1)), fresh = (fam) => { const i = met.indexOf(fam); return i < 0 ? 1 : 0.05 + 0.95 * ((i + 1) / LOOK_BACK) ** 2; };
-    const weightOf = (fam, kind) => likedOf(fam) * ago(layouts, fam) ** 2 * fresh(fam) * (cameBy(fam) === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? 0.2 : 1);
-    const weightOfKind = ({ kind, stages }) => (ODDS[kind] ?? USUAL) * Math.min(1, ago(kinds, kind) / 10) * (stages && last && Math.floor(stages[0] / 10) === groupOf(last) ? 0.35 : 1)
-      * (wentBy === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? 0.04 : 1);
+    const weightOf = (fam, kind) => likedOf(fam) * ago(layouts, fam) ** 2 * fresh(fam) * (cameBy(fam) === likeOf(kind) ? 0.3 : 1) * (kind === MIRRORS && kindsOf(fam) > 1 ? 0.2 : 1);
+    const weightOfKind = ({ kind, stages }) => (ODDS[kind] ?? USUAL) * Math.min(1, ago(kinds, likeOf(kind)) / 10) * (stages && last && Math.floor(stages[0] / 10) === groupOf(last) ? 0.35 : 1)
+      * (wentBy === likeOf(kind) ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? 0.04 : 1);
 
     /** Tries to have scene n be of a layout, reached by one kind of change. */
     function* settle({ change, side, fam }, strict, anyhow = false) {
@@ -168,9 +175,9 @@ export function dealer(all) {
         } else {
           const fits = given(at, long, () => (side > 0 ? change.fits(from, sc) : change.fits(sc, from)));
           yield;
-          if (!fits) continue;
+          if (!fits || strict && r(140 + draw) >= (WEAKER[change.kind]?.(...(side > 0 ? [from, sc] : [sc, from])) ?? 1)) continue;
         }
-        if (strict && !(yield* leads(sc, n + way, [change.kind, lastKinds[0]], [from.fam, fam], ahead))) continue;
+        if (strict && !(yield* leads(sc, n + way, [likeOf(change.kind), lastKinds[0]], [from.fam, fam], ahead))) continue;
         put(n, entry);
         Object.assign(leaving, { long, change: moving ? null : change, way: moving ? (entry.found.opens ? -1 : 1) : side * way, opens: moving && entry.found.opens, travel: moving ? entry.found.travel : undefined });
         delete entry.found;
@@ -183,7 +190,7 @@ export function dealer(all) {
     let tries = 0;
     for (const { rests, strict } of [{ rests: 1, strict: true }, { rests: 0.5, strict: true }, { rests: 0, strict: true }, { rests: 0, strict: false }]) {
       const away = (fam) => pinned !== undefined || ago(layouts, fam) > Math.max(2, Math.round(rests * (RESTS_OF[fam] ?? RESTS)));
-      let open = everywhere.filter(({ change, fam }) => (must ? must.includes(change.kind) : !banned.includes(change.kind)) && away(fam));
+      let open = everywhere.filter(({ change, fam }) => (must ? must.includes(change.kind) : !banned.includes(likeOf(change.kind))) && away(fam));
       while (open.length) {
         const by = [...new Set(open.map((o) => o.change))], best = (change) => Math.max(...open.filter((o) => o.change === change).map((o) => weightOf(o.fam, o.change.kind)));
         const change = weighted(by, (c) => weightOfKind(c) * Math.sqrt(best(c)), r(200 + tries)), choice = weighted(open.filter((o) => o.change === change), (o) => weightOf(o.fam, o.change.kind), r(300 + tries));
