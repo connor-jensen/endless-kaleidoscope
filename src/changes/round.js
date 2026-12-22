@@ -305,6 +305,23 @@ for (let i = 0; i < 10; i++) for (let j = 0; j < 7; j++) LOOKS.push([(i + 0.5) *
 const FEW = LOOKS.filter((_, i) => i % 6 === 0), MANY = [];
 for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) MANY.push([(i + 0.5) * 0.2 - 1.6, (j + 0.5) * 0.2 - 1]);
 
+/** How many places the new texture should open in at once, at least, and into how many parts a tile's sides are cut for that at most. */
+const OPENINGS = 8, MOST_PARTS = 5;
+const GRID = [24, 15];
+/** How many tiles there are on the screen, by how much of it the one takes up that a usual point lies in (so not counting how many crowd at a disc's rim). */
+function tilesSeen(shape, wide = 1.6) {
+  const [n, m] = GRID, marks = [], sizes = [];
+  for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const word = Object.assign([], { patch: [], cell: [] }); folded(shape, [((i + 0.5) / n * 2 - 1) * wide, (j + 0.5) / m * 2 - 1], word, true); marks.push([word.length % 2, ...word.patch, ...word.cell].join()); }
+  // (from one tile to the next is always one mirror more, or less)
+  const seen = marks.map(() => false);
+  for (let start = 0; start < marks.length; start++) if (!seen[start]) {
+    const tile = [start]; seen[start] = true;
+    for (const at of tile) for (const [to, ok] of [[at - 1, at % n > 0], [at + 1, at % n < n - 1], [at - n, at >= n], [at + n, at + n < marks.length]]) if (ok && !seen[to] && marks[to] === marks[start]) { seen[to] = true; tile.push(to); }
+    for (const _ of tile) sizes.push(tile.length);
+  }
+  return marks.length / sizes.sort((x, y) => x - y)[sizes.length >> 1];
+}
+
 /** views(s): both layouts' views when the shape is s of the way. How far the picture moves, in half-screens, over each of `steps` equal parts of the way: what all but a twentieth or so of it stays under. along: where the shape is, if not at s. */
 function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
   const far = [];
@@ -312,7 +329,8 @@ function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
     const h = 1e-4, half = (i + 0.5) / steps, s = half + (along(half - h) < ROWS && along(half + h) >= ROWS ? 2 * h : 0), here = shapeAt(plan, along(s - h), ...views(s - h)), next = shapeAt(plan, along(s + h), ...views(s + h)), grew = here.c / next.c;      // (as its tile grows a picture grows with it)
     const seen = looks.map((p) => { const word = Object.assign([], { patch: [], cell: [] }), q = folded(here, p, word, true), r = folded(next, p, word, false); return q.whole ? Math.hypot(q.z[0] - r.z[0] * grew, q.z[1] - r.z[1] * grew) / q.grown / (2 * h * steps) : 9; });
     seen.sort((x, y) => x - y);
-    const top = here.rows ? seen.slice(Math.floor(looks.length * 0.95), Math.floor(looks.length * 0.99)) : seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
+    // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
+    const [low, high] = here.rows ? [0.95, 0.99] : [0.91, 0.97], top = seen.slice(Math.floor(looks.length * low), Math.floor(looks.length * high));
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
     if ((i + 1) * looks.length % 140 < looks.length || i === steps - 1) yield;      // (after about as much work every time)
   }
@@ -435,7 +453,8 @@ function* planning(a, b, way) {
   let made = [];
   for (const { la: A, lb: B } of tries) {
     // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
-    const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
+    const wide = Math.log(A.way.c / B.way.c), first = (k) => Math.min(0.6, Math.max(0, Math.abs(wide) - (k > 0 ? 0.5 : 0)));      // (and in the same way on a tiny ball, which matters only where they differ much)
+    const late = A.piece.k !== 0 && B.piece.k === 0 && wide > 0 ? first(A.piece.k) : 0, early = B.piece.k !== 0 && A.piece.k === 0 && wide < 0 ? first(B.piece.k) : 0;
     const later = a.fam === FAMILY.LIMIT ? (x) => ROWS + (1 - ROWS) * x : (x) => x;
     const plan = { a, b, A, B, round, seen: glimpse, windows: windows.map((w, i) => (i === 4 ? w : (i === 3 ? [w[0] + late, w[1] - early] : w).map(later))), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
@@ -463,12 +482,19 @@ function* planning(a, b, way) {
     plan.far = total(left)[STEPS];
     plan.course = steady(even(left).map(along));
   }
+  // The fewest tiles there are on screen at any time while the texture changes
+  let fewest = Infinity;
+  for (const u of [0.13, 0.24, 0.35, 0.46, 0.57, 0.68, 0.79, 0.88]) { const now = Math.min(1, spline(plan.course, 1 + STEPS * glide(u))); if (a.fam !== FAMILY.LIMIT || now > ROWS + 0.05) fewest = Math.min(fewest, tilesSeen(shapeAt(plan, now, ...during(u)))); yield; }
+  plan.fewest = fewest;
   // Which way the new texture spreads over a tile. From one mirror to another, like a hand of a clock round the sharpest corner, so that it both opens and closes as bands along
   // whole mirrors: 3 to 5 for which two, 6 to 8 for the other way round. From a corner it would come as lone plates that grow on top. Only the balls' plain, whose tiles those
   // fill well, has that too, where no more than six tiles meet: 0 from the last corner to the mirror across, 1 from there to the first corner, 2 back again
   plan.order = Math.floor(r(21) * 3);
   const sharp = [0, 1, 2].map((i) => Math.min(plan.A.way.angle[i], plan.B.way.angle[i])), meet = [0, 2, 1].map((i) => plan.A.way.angle[i] + plan.B.way.angle[i]);
-  if (![a.fam, b.fam].includes(FAMILY.SWELL) || sharp[plan.order ? 0 : 2] < Math.PI / 3 - 1e-6) plan.order = 3 + meet.indexOf(Math.min(...meet)) + (r(23) < 0.5 ? 3 : 0);
+  const corner = sharp[plan.order ? 0 : 2];
+  if (![a.fam, b.fam].includes(FAMILY.SWELL) || corner < Math.PI / 3 - 1e-6 || fewest * corner / (2 * Math.PI) < OPENINGS) plan.order = 3 + meet.indexOf(Math.min(...meet)) + (r(23) < 0.5 ? 3 : 0);
+  // Each such band lies between two tiles. Where that makes only a few at a time, they would look like pieces laid on top, so then a tile is cut into parts x parts small ones: see finer() in round.glsl
+  plan.parts = plan.order < 3 ? 1 : Math.min(MOST_PARTS, Math.max(1, Math.ceil(Math.sqrt(2 * OPENINGS / fewest))));
   plan.spread = 0.5 * r(22) - 0.25;                         // the middle of the screen first, or its corners, by this much
   for (const X of [plan.A, plan.B]) {
     const [p, q] = back(X.way.in), t = over(q, p), { turned, corner } = X.way, { flip, walls } = X.tile;
@@ -512,7 +538,7 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
   });
   // how far every second tile's own light and dark have drawn back, up to a half, and the new ones' have spread: see swapped() in round.glsl. (A limit's do while its last rows come.)
   const swaps = 0.5 * (glide((s - (a.fam === FAMILY.LIMIT ? 0.33 : 0)) / 0.24) + glide((s - 0.68) / 0.31));
-  const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order;
+  const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order + 36 * (plan.parts - 1);
   const spin = at(-turn);
   return {
     stage: 20, layers: mine, morph: a.fam === FAMILY.LIMIT ? glide((s - ROWS) / (0.96 - ROWS)) : glide((share - 0.08) / 0.84),
@@ -525,14 +551,24 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
 const { DISC, BAND, QUILT, ROOM, SPHERE, SWELL, LIMIT } = FAMILY;
 /** How many seconds the change between two scenes takes, and how many some need for not going too fast: the limit's rows have a long way to go before anything else can start. */
 const lasts = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); return end - change; };
-const needs = (a, b) => (a.fam === LIMIT ? (b.fam === SPHERE ? 92 : 84) : a.fam === SWELL && b.fam === BAND ? 76 : 0);
+/** How long the sides of its tile are, about: the root of twice its area. */
+const wideOf = (sc) => { const { corners } = pieceOf(sc); return Math.sqrt(Math.abs(corners.reduce((sum, p, i) => { const q = corners[(i + 1) % corners.length]; return sum + p[0] * q[1] - p[1] * q[0]; }, 0))); };
+// (and then, the larger the tiles that its own have to grow into, the further everything goes)
+const needs = (a, b) => {
+  const more = Math.log(wideOf(b) / wideOf(a));
+  if (a.fam === LIMIT) return (b.fam === SPHERE ? 92 : 84) + 55 * Math.max(0, more - 0.4);
+  if (a.fam === SWELL && b.fam !== ROOM) return 76 + 45 * Math.max(0, more - 0.6);
+  return 0;
+};
 /** About how many milliseconds its slowest frame takes at 3456x2234: tiles crowd at the rim of a disc or a band, and there both textures are wanted at once. Fitted to 130 changes timed on an M-series Mac; most come within a seventh of it. */
 const COSTS = { SPOTS: 5.1, FILIGREE: 4.9, AGATE: 4.7, CRYSTALS: 4.2, KNOTS: 3.8, QUASICRYSTAL: 3.6, CAUSTICS: 3.5, POLYPS: 3.4, STRATA: 3.3, CHLADNI: 3.2, MARBLE: 3, SILK: 2.8, GIRIH: 2.8, VEINS: 2.8, LABYRINTH: 2, WHIRLPOOLS: 1.7 };
 const costs = new Map(Object.entries(COSTS).map(([name, cost]) => [RECIPE[name], cost])), CROWDED = [[DISC, 1.2], [BAND, 1.05], [QUILT, 0.92], [LIMIT, 0.69]];
 const slowest = (...two) => (CROWDED.find(([fam]) => two.some((sc) => sc.fam === fam))?.[1] ?? 0.5) * two.reduce((sum, sc) => sum + (costs.get(sc.recipe) ?? 3.5), 0);
+/** A quilt whose patches have three corners, and are small. While it forms or goes, one of those may cross the screen, and next to it everything races. To go slower there would only keep it on screen for longer. */
+const sharp = (sc) => !sc.four && sc.R1 < 1.68;
 const make = (kind, from, to) => ({
   kind, stages: [20, 20],
-  fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b),
+  fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam) && lasts(a, b) > needs(a, b) && !(a.fam === QUILT && sharp(a)),
   /** How readily to take it for these two, from 1 down, for whoever chooses: less where it would draw slower than 120 frames a second. It goes only by their layouts and textures, as `fits` does. */
   odds: (a, b) => Math.min(1, (8.3 / slowest(a, b)) ** 3),
   // near the middle of its layout while it changes, and otherwise as it likes
@@ -551,3 +587,5 @@ export const CHANGES = [
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;
+/** For the checks: how few tiles are on screen while the texture changes, and how that goes about it. */
+export const tradeOf = (a, b, way) => { const { fewest, parts, order } = planFor(a, b, way); return { fewest, parts, order }; };
