@@ -1,5 +1,181 @@
 // ================= TRANSFORMATIONS: Discs, balls and bands =================
 // Stages 20 to 29. A point p on screen is given its Fields in `s`, as picture() in main.glsl does for the other stages. See Shown in shade.glsl.
-bool round_(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+//
+// Stage 20: one triangle in a space that bends. What it is all about is at the top of ../changes/round.js, which also works out the numbers, in this order:
+// uMove[0]  the camera: its pan, and its zoom and turn as one complex number
+//       1   k, how space bends; how much of the band's map is at work, and of the quilt's; how much sooner the middle of the screen changes its texture
+//       2   the move from the middle of the map to the triangle: a, b
+//       3   the second mirror's direction, and the third's normal
+//       4   how far off the third mirror is, and the fourth (0: there is none); how far in from its sides the triangle goes; flags
+//       5   the size of a texture's unit, A's and B's, and for each which mirror is the one across from its tile's first corner, + 4 if one was passed before
+//       6,7 from the triangle to where A's texture is, and B's: a turn, a move, and that layout's own k
+
+// The map of the band, or on a ball the one that sailors use, and that of the quilt. y becomes the point in a disc (a plane, a ball) that shows there. `beyond` is 1 past
+// a disc's edge, where the same disc lies turned inside out. Returns how much larger a small step becomes, against how much smaller things are drawn there.
+float unmapped(inout vec2 y, float k, float m, float n, bool four, out float beyond){
+  float grown=1.0, left=0.0;                       // left: 1 + k |y|^2, where that is worked out more closely than from y
+  beyond=0.0;
+  if(abs(m)>1e-4){
+    vec2 a=2.0*m*y;
+    if(k<0.0){
+      float up=exp(a.x), down=1.0/up, ch=0.5*(up+down), c=cos(a.y), w=1.0/max(ch+c,1e-7), h2=-m*m/k;
+      y=vec2(0.5*(up-down),sin(a.y))*w/m;
+      grown=2.0*w; left=((h2-1.0)*ch+(h2+1.0)*c)*w/h2;
+    } else {
+      float up=exp(a.y), down=1.0/up, w=1.0/max(cos(a.x)+0.5*(up+down),1e-7);
+      y=vec2(sin(a.x),0.5*(up-down))*w/m;
+      grown=2.0*w;
+    }
+  }
+  if((FAMILY_A==22 || FAMILY_B==22 || FAMILY_A<0) && n>1e-4){
+    float steep=four ? 1.8542305 : 3.0599081, wide=n*steep, h2=-wide*wide/k;
+    Layer floor0=uLayer[0];
+    vec2 at0=n*y, sl;
+    Fold f=patches(floor0,at0,four);
+    vec2 w=f.back*steep;
+    sl=vec2(steep,0.0);
+    if(dot(f.back,f.back)>1e-5) w=pressed(f.back,four,sl);
+    float grow=length(sl)*n/wide, ww=dot(w,w);
+    if(f.odd<0.5) y=w/wide;
+    else if(k<0.0){ beyond=1.0; y=w*h2/wide; grown*=grow*h2; left=1.0-ww*h2; return grown/max(left,1e-6); }
+    else { ww=max(ww,1e-6); y=w/(ww*wide); grow/=ww; }
+    grown*=grow; left=0.0;
+  }
+  if(left==0.0) left=1.0+k*dot(y,y);
+  if(k<0.0 && left<0.0){ y/=-k*dot(y,y); beyond=1.0; }
+  return grown/max(abs(left),1e-6);
+}
+
+// From the triangle to where a layout's texture is: m as in uMove[6]. grown: how much larger a small step becomes.
+vec2 textured(vec2 z, bool turned, vec4 m, float unit, out float grown){
+  if(turned) z.y=-z.y;
+  vec2 low=vec2(1.0,0.0)-m.w*cmul(vec2(m.y,-m.z),z);
+  grown=(1.0+m.w*dot(m.yz,m.yz))/(dot(low,low)*unit);
+  return cmul(vec2(cos(m.x),sin(m.x)),cdiv(z+m.yz,low))/unit;
+}
+
+// The swelling cloth, with its walls and balls wherever they have got to: foldSwell in folds.glsl without the tiles. L is as there, but for p1.x, 1 if the middle cell is an
+// odd one, anim.z, how much of its shade is left, and anim.w, the size of a tile. Returns how much larger a small step becomes.
+float swollen(Layer L, inout vec2 y, out float shade){
+  Layer room=L;
+  room.p0.zw=vec2(0.0,1.0);
+  Fold f=foldRoom(room,y);
+  float size=L.p0.x, reach=L.p1.y*size, k=L.p0.z, t=length(f.back)/reach, grown=1.0;
+  vec2 d=f.back, raw;
+  if(L.p0.y>0.5) raw=y-size*floor(y/size+0.5);
+  else {
+    float tall=1.41421356*size;
+    vec2 H=tall*vec2(2.0,1.1547005), b=y+vec2(0.6666667*tall,0.0);
+    vec2 a1=y-H*floor(y/H+0.5), a2=y-H*(floor(y/H)+0.5), b1=b-H*floor(b/H+0.5), b2=b-H*(floor(b/H)+0.5);
+    raw=dot(a1,a1)<dot(a2,a2) ? a1 : a2;
+    b=dot(b1,b1)<dot(b2,b2) ? b1 : b2;
+    if(dot(b,b)<dot(raw,raw)) raw=b;
+  }
+  vec3 lamp=normalize(vec3(L.anim.xy,0.7));
+  bool dent=L.p0.w*mod(f.odd+L.p1.x,2.0)>0.5;
+  float far=length(raw/reach+lamp.xy*0.42);
+  shade=dent ? 1.0 : mix(1.0,0.45,smoothstep(1.12,0.82,far)*smoothstep(0.0,0.06*size,f.edge));
+  if(t<1.0){
+    d*=1.0-k*(1.0-t*t);
+    vec3 up=vec3(raw/reach,sqrt(1.0-t*t));
+    if(dent) up.xy=-up.xy;
+    shade=mix(0.34+0.92*max(dot(up,lamp),0.0), shade, smoothstep(0.985,1.0,t));
+    grown=1.0-k+3.0*k*t*t;
+  }
+  shade=mix(1.0,shade,L.anim.z);
+  y=d;
+  return grown;
+}
+
+// What layout L makes of the point z of the triangle: see round_
+Fold landed(Layer L, vec2 z, vec2 lamp, float edge, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float wall){
+  Fold f=plainFold();
+  float grown, k=uMove[1].x, all=mod(met.x+met.y+met.z+(turned ? 1.0 : 0.0),2.0), far=floor(wall/4.0), which=wall-4.0*far;
+  f.q=textured(z,turned,m,unit,grown);
+  f.size=size*(1.0+k*dot(z,z))*grown;
+  f.edge=edge/(1.0+k*dot(z,z))*(1.0+m.w*unit*unit*dot(f.q,f.q))/unit;
+  far=mod(far+(which<0.5 ? met.x : which<1.5 ? met.y : met.z),2.0);
+  if(isDisc(L)) f.tint=0.82+0.18*all;
+  if(isBand(L)) f.tint=0.82+0.18*mod(all+beyond,2.0);
+  if(isQuilt(L)) f.tint=(0.90+0.10*far)*mix(1.06,0.80,beyond);
+  if(abs(L.family-5.0)<0.5){                       // which way its triangle faces, as the light sees it, goes through the same mirrors
+    float none, bent=sqrt(max(k,0.0)/m.w);
+    vec2 l=textured(lamp*bent,turned,m,unit,none);
+    f.tint=mix(1.0, 0.7+0.42*smoothstep(0.1,1.0,0.5+0.5*dot(ontoBall(l),facing(L.anim.zw))), L.p0.x);
+  }
+  if(L.family>29.5){
+    float tile=L.anim.w;
+    f.tint=shade;
+    f.odd=far;
+    if(L.p1.z>0.5) f.edge=L.p0.y>0.5 ? 0.5*tile-f.q.x : 0.47140452*tile-dot(f.q,vec2(0.5,0.8660254));
+  }
+  return f;
+}
+
+float mostLooks=6.0;                              // how many looks across a pixel it may take, for main(): the quilt is crowded in so many places that more than 3 would be slow
+bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float k=uMove[1].x, c=uMove[4].x, c4=uMove[4].y, beyond, shade=1.0, size=length(uMove[0].zw);
+  vec2 y=cmul(uMove[0].zw,p)+uMove[0].xy, way=uMove[3].xy, third=uMove[3].zw, nrm=vec2(-way.y,way.x);
+  if(FAMILY_A==30) size*=swollen(A,y,shade);
+  else if(FAMILY_B==30) size*=swollen(B,y,shade);
+  bool four=(FAMILY_A==22 ? A.p0.y : B.p0.y)>0.5;
+  size*=unmapped(y,k,uMove[1].y,uMove[1].z,four,beyond);
+
+  // the move to the triangle, which the ball's light has to make too
+  vec2 a=uMove[2].xy, b=uMove[2].zw, high=vec2(a.x,-a.y), low=-k*vec2(b.x,-b.y);
+  vec2 z=cdiv(cmul(a,y)+b, high+cmul(low,y)), lamp=vec2(0.0);
+  bool lit=FAMILY_A==5 || FAMILY_B==5;
+  if(lit && k>0.0){ lamp=offBall(facing(FAMILY_A==5 ? A.anim.xy : B.anim.xy))/sqrt(k); lamp=cdiv(cmul(a,lamp)+b, high+cmul(low,lamp)); }
+
+  // fold along the first three mirrors until none is in the way, and only then along the fourth
+  vec2 fourth=-way*sqrt(max(0.0,1.0-k*c4*c4));
+  vec3 met=vec3(0.0);
+  float d3=0.0, d4=0.0;
+  for(int i=0;i<48;i++){
+    bool still=true;
+    if(z.y<0.0){ z.y=-z.y; lamp.y=-lamp.y; met.x+=1.0; still=false; }
+    float dn=dot(z,nrm);
+    if(dn>0.0){ z-=2.0*dn*nrm; lamp-=2.0*dot(lamp,nrm)*nrm; met.y+=1.0; still=false; }
+    d3=2.0*dot(third,z)+c*(1.0-k*dot(z,z));
+    if(d3<0.0){
+      z=(z-d3*third)/(1.0-d3*k*c); met.z+=1.0; still=false;
+      if(lit){ float dl=2.0*dot(third,lamp)+c*(1.0-k*dot(lamp,lamp)); lamp=(lamp-dl*third)/(1.0-dl*k*c); }
+    }
+    if(!still) continue;
+    if(c4<=0.0) break;
+    d4=2.0*dot(fourth,z)+c4*(1.0-k*dot(z,z));
+    if(d4>=0.0) break;
+    z=(z-d4*fourth)/(1.0-d4*k*c4);
+    if(lit){ float dl=2.0*dot(fourth,lamp)+c4*(1.0-k*dot(lamp,lamp)); lamp=(lamp-dl*fourth)/(1.0-dl*k*c4); }
+  }
+
+  // how far it is from each mirror
+  d3/=1.0+sqrt(max(1.0-k*c*d3,0.0));
+  float edge=min(min(z.y,-dot(z,nrm)),d3);
+  if(c4>0.0) edge=min(edge, d4/(1.0+sqrt(max(1.0-k*c4*d4,0.0))));
+  edge=max(edge,0.0);
+
+  // When a tile's texture changes: it spreads from one corner, or from the side across from it, or from all its sides
+  float flags=uMove[4].w, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order=2.0*edge/(plain*uMove[4].z);
+  if(kind>0.5){ order=clamp(2.0*d3/(plain*c),0.0,1.0); if(kind>1.5) order=1.0-order; }
+  float lead=0.5*abs(uMove[1].w), away=clamp(rad/2.2,0.0,1.0);
+  float w=wave(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), uMove[1].w>0.0 ? away : 1.0-away, lead));
+  w=w<0.001 ? 0.0 : w>0.999 ? 1.0 : w;
+
+  Fold fa=landed(A,z,lamp,edge,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[5].z);
+  Fold fb=landed(B,z,lamp,edge,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w);
+  if(w<1.0 && dwindles(A)) s.crowding=px*fa.size/roomOf(A);
+  if(w>0.0 && dwindles(B)) s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+  mostLooks=isQuilt(A) && w<0.5 || isQuilt(B) && w>=0.5 ? 3.0 : 6.0;
+  if(first && s.crowding>0.12) return false;       // CROWDED in main.glsl
+  Fields FA=emptyFields(), FB=emptyFields();
+  if(w<1.0) FA=fields(A,uStyle[0],fa,px,rad,1.0-w);
+  if(w>0.0) FB=fields(B,uStyle[1],fb,px,rad,w);
+  s.w=w; s.F=FA;
+  if(w>0.0){ s.F=mixFields(FA,uStyle[0],FB,uStyle[1],w); s.style=mixStyle(uStyle[0],uStyle[1],w); }
   return true;
+}
+
+bool round_(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  return curved(p,px,rad,first,A,B,s);
 }

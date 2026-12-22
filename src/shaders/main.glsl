@@ -109,9 +109,11 @@ void main(){
 #ifdef PHONE
   finest=3.0;                                      // a phone's picture is small in pixels, but so are the pixels
 #endif
+  float sharpest=finest;
   // The bubbles', the gasket's, the coast's, the quilt's and the lagoons' are crowded in so many places that more would be too slow.
   if(FAMILY_A==6 || FAMILY_B==6 || FAMILY_A==7 || FAMILY_B==7 || FAMILY_A==11 || FAMILY_B==11 || FAMILY_A==22 || FAMILY_B==22 ) finest=3.0;
   if(FAMILY_A==24 || FAMILY_B==24) finest=2.0;
+  if(STAGE>=20 && STAGE<30) finest=min(sharpest,mostLooks);       // there each pixel goes by the scene it shows
   int n=int(clamp(ceil(crowding/CROWDED),1.0,finest));
   if(n>1){
     // The change from one look to many comes on gently, or it would show as a ring where the pattern turns brighter.
