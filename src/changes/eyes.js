@@ -403,7 +403,6 @@ function windOf(a, b, corner) {
 /** Where both floors are at t of the way, as floorsOf has it. The map is that of the one whose eye is the nearer. */
 function windsOf(plan, t, views) {
   const { sides, flat } = plan, now = t < 0.5 ? 0 : 1, side = sides[now], s = Math.abs(2 * t - 1);
-  views = views.map((view, k) => calmed(view, sides[k].view, k === now ? s : 0, sides[k].shut));
   const { eyes, near, meet, roll, shut } = side, round = curled(s), settled = ease(0, shut, s);
   const seen = sides.map((it, k) => it.eyes.floor(views[k], { far: k !== now ? Infinity : near * (1 - round) / Math.max(round, 1e-7), way: it.eyes.size && k === now ? it.way * (1 - ease(shut, 1, s)) : it.way, meet: it.meet, roll: it.roll }));
   const found = seen[now], reach = Math.log(found.long), beyond = reach - Math.log(meet), long = beyond > 0 ? Math.log(meet) + 0.3 * Math.tanh(beyond / 0.3) : reach;
