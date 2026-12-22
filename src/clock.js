@@ -18,29 +18,42 @@ function follower(eager, at = 0) {
   };
 }
 
-/** It begins at rest, and gets going by itself. @param {boolean} paused whether it begins paused */
-export function createClock(paused = false) {
+/**
+ * How fast it runs in a lull, against 1. Slow enough that a picture that comes a quarter of a second late is hardly missed: what drifts has moved on by a pixel or two.
+ * But not so slow that the drift itself seems to stop.
+ */
+const LULL = 0.2;
+
+/** It begins at rest, and gets going by itself. @param {boolean} paused whether it begins paused @param {number} calmest how fast it runs in a lull */
+export function createClock(paused = false, calmest = LULL) {
   const STEP = 1 / 240;                                     // seconds: it goes in small steps, so that it comes out alike at any frame rate
-  const pace = follower(7), scrolled = follower(12);
+  const pace = follower(7), scrolled = follower(12), lull = follower(3.5, calmest);
   let asked = 0;                                            // how far it has been scrolled since `scrolled` last came to rest, in screens
   return {
     paused,
     /** Whether the page itself has it stand still for a moment. */
     held: false,
+    /** Whether it is to run on so slowly for a while that nobody sees if a picture comes late: see ahead.js. It begins that way. */
+    slowed: true,
+    /** Whether it has slowed down as far as it does in a lull, near enough. */
+    get lulled() { return this.rate < 1.3 * calmest; },
+    /** How fast it runs, against 1, but for any scrolling. */
+    get rate() { return pace.value * lull.value; },
     /** Whether anything still moves. */
     get moving() { return !(this.paused || this.held) || pace.value > 0 || asked !== scrolled.value; },
     /** How many seconds of the kaleidoscope go by in dt seconds of real time, if `screens` screens have been scrolled since the last call. */
     take(dt, screens = 0) {
-      const goal = this.paused || this.held ? 0 : 1, before = scrolled.value;
+      const goal = this.paused || this.held ? 0 : 1, calm = this.slowed ? calmest : 1, before = scrolled.value;
       let gone = 0;
       asked += screens;
       for (let t = 0; t < dt - 1e-9; t += STEP) {
         const h = Math.min(STEP, dt - t);
-        pace.step(goal, h); scrolled.step(asked, h);
-        gone += h * pace.value;
+        pace.step(goal, h); lull.step(calm, h); scrolled.step(asked, h);
+        gone += h * pace.value * lull.value;
       }
       const moved = scrolled.value - before;
       if (pace.settled(goal, 1e-5)) pace.rest(goal);
+      if (lull.settled(calm, 1e-5)) lull.rest(calm);
       if (scrolled.settled(asked, 1e-7)) { scrolled.rest(0); asked = 0; }
       return gone + moved * SCENE_SECONDS / SCREENS_PER_SCENE;
     },

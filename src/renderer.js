@@ -20,8 +20,8 @@ const PHONE = Math.min(screen.width, screen.height) < 600 && devicePixelRatio > 
 /** Drawing sizes, as shares of the screen's own resolution, sharpest first. See pace.js for when each is used. */
 const SHARES = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35];
 
-/** How many builds of the shader to keep: the scenes around the one on screen need up to eleven. */
-const BUILDS_KEPT = 24;
+/** How many builds of the shader to keep, besides those that are wanted. */
+const BUILDS_KEPT = 32;
 
 async function loadShaders() {
   return Promise.all(CHUNKS.map(async (name, i) => {
@@ -134,9 +134,10 @@ export async function createRenderer(canvas, openings) {
 
   function start(build) {
     const name = String(build);
-    if (!builds.has(name)) builds.set(name, { started: startBuild(gl, fragmentSource(parts, build)), inputs: null, failed: false });
+    if (!builds.has(name)) builds.set(name, { started: startBuild(gl, fragmentSource(parts, build)), inputs: null, failed: false, warm: false });
     return builds.get(name);
   }
+  const linked = (entry) => !background || gl.getProgramParameter(entry.started.program, background.COMPLETION_STATUS_KHR);
 
   /** Waits for a build if it has to, and makes it ready to use. */
   function finish(entry) {
@@ -148,7 +149,7 @@ export async function createRenderer(canvas, openings) {
   /** The inputs of a build, or null while it is not ready. */
   function ready(build) {
     const entry = start(build);
-    if (!entry.inputs && !entry.failed && (!background || gl.getProgramParameter(entry.started.program, background.COMPLETION_STATUS_KHR))) {
+    if (!entry.inputs && !entry.failed && linked(entry)) {
       try { finish(entry); } catch (err) {
         if (gl.isContextLost()) return null;                // not the shader's fault
         console.error('Kaleidoscope shader failed:', err);
@@ -160,10 +161,10 @@ export async function createRenderer(canvas, openings) {
   /** Whether a build turned out not to work here. */
   const broken = (build) => !!builds.get(String(build))?.failed;
 
-  /** Gets these builds under way, and lets go of ones long past. */
+  /** Gets these builds under way, one at each call of `next`, and lets go of ones long past. */
+  let waiting = [];
   function prepare(wanted) {
-    if (!background) return;
-    wanted.forEach(start);
+    waiting = background ? wanted.filter((build) => !builds.has(String(build))) : [];
     const keep = new Set(wanted.map(String));
     for (const [name, entry] of builds) {
       if (builds.size <= BUILDS_KEPT) break;
@@ -173,9 +174,55 @@ export async function createRenderer(canvas, openings) {
     }
   }
 
+  /** Starts one of those. Even that much holds the page up for some milliseconds. */
+  function next() { if (waiting.length) start(waiting.shift()); }
+
+  // ---------- warming ----------
+  // A build that is ready is still not all there: the graphics driver finishes it when it first draws, for 50 to 300 milliseconds as a rule, and no picture of any page
+  // can come through while it does. So each one draws a single pixel first, at a time of the page's choosing. It has to be a pixel of the canvas itself, as the driver
+  // does it all over again for a target of another format. The picture is then drawn over it, before anyone sees.
+  let sign = null, since = 0;
+  const took = [];
+
+  /** The builds of these that have never drawn. */
+  const cold = (wanted) => wanted.filter((build) => { const entry = builds.get(String(build)); return !entry || !entry.warm && !entry.failed; });
+
+  /** Whether this one only waits to be warmed. */
+  const warmable = (build) => { const entry = builds.get(String(build)); return !background || !!entry && linked(entry); };
+
+  /** Has a build draw for the first time. A picture has to be drawn right after. */
+  function warm(build) {
+    if (gl.isContextLost()) return;
+    const loc = ready(build), entry = builds.get(String(build));
+    if (!loc) return;
+    entry.warm = true;
+    gl.useProgram(loc.program);
+    gl.viewport(0, 0, 1, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    sign = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    since = performance.now();
+    gl.flush();
+  }
+
+  /** Whether the graphics have caught up with the last one that was warmed. */
+  function settled() {
+    if (!sign) return true;
+    const long = performance.now() - since;
+    if (long < 3000 && gl.getSyncParameter(sign, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+    gl.deleteSync(sign);
+    sign = null;
+    took.push(long);
+    return true;
+  }
+
+  /** Whether warming takes no time here, as on graphics whose driver finishes a build at once. */
+  const quick = () => took.length >= 8 && Math.max(...took) < 25;
+
   /** Makes everything the shaders draw with, from nothing. */
   function furnish() {
     builds.clear();
+    sign = null;
     background = gl.getExtension('KHR_parallel_shader_compile');
 
     // One triangle that covers the screen.
@@ -253,6 +300,7 @@ export async function createRenderer(canvas, openings) {
     if (gl.isContextLost()) return false;
     const loc = ready(build);
     if (!loc) return false;
+    builds.get(String(build)).warm = true;
     gl.useProgram(loc.program);
     gl.uniform2f(loc.res, canvas.width, canvas.height);
     gl.uniform1f(loc.time, frame.time);
@@ -288,7 +336,7 @@ export async function createRenderer(canvas, openings) {
 
   addEventListener('resize', resize);
   resize();
-  const renderer = { draw, pace, resize, prepare, broken, opening, onrestored: null };
+  const renderer = { draw, pace, resize, prepare, next, cold, warmable, warm, settled, quick, broken, opening, onrestored: null };
   restored = () => { furnish(); resize(); renderer.onrestored?.(); };
   return renderer;
 }

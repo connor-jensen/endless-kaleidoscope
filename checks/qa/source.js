@@ -74,14 +74,14 @@ export async function openSource(root, { endless = false, bridges, way, pair, la
     walk(Math.ceil(from));
     if (pure) {
       // (It asks for no more frames than it is asked for itself: a source that remembers what it should not would forget it over those.)
-      let seconds = secondsAt(from), corner = 2, journey = null;
+      let seconds = secondsAt(from), corner = 2, journey = null, planFor = frames.createScreen?.();
       const times = new Map([[from, seconds]]);
       return {
         advance(dt, screens = 0, going = 1) { seconds += dt * going + screens * SCENE / SCREENS; journey = null; },
         /** Finds a position's time beforehand, for seek(). */
         expect(position) { walk(Math.ceil(position)); times.set(position, secondsAt(position)); },
-        seek(position) { if (!times.has(position)) this.expect(position); seconds = times.get(position); journey = null; },
-        frame(shape) { corner = shape; const f = frames.frameAt(seconds, corner); journey = f.journey; return seenAs(f, journey, seconds, frames.buildFor(f)); },
+        seek(position) { if (!times.has(position)) this.expect(position); seconds = times.get(position); journey = null; planFor = frames.createScreen?.(); },
+        frame(shape) { corner = planFor?.(seconds, shape) ?? shape; const f = frames.frameAt(seconds, corner); journey = f.journey; return seenAs(f, journey, seconds, frames.buildFor(f)); },
         journey: () => (journey ??= frames.frameAt(seconds, corner).journey),
       };
     }
@@ -118,7 +118,7 @@ export async function openSource(root, { endless = false, bridges, way, pair, la
 
   /** What the page has just drawn, from what can be seen of it from outside: its position, and the clocks it goes by. */
   function reseen({ journey, seconds, clock }, corner) {
-    if (pure) { const f = frames.frameAt(seconds, corner); return seenAs(f, f.journey, seconds, frames.buildFor(f)); }
+    if (pure) { const f = frames.frameAt(seconds, frames.createScreen?.()(seconds, corner) ?? corner); return seenAs(f, f.journey, seconds, frames.buildFor(f)); }
     const f = frames.describeFrame(journey, clock, corner);
     return seenAs(f, journey, clock, frames.buildFor(f));
   }

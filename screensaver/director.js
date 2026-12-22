@@ -1,13 +1,15 @@
 // Drives the kaleidoscope for the screensaver. It runs in JavaScriptCore, with no browser and no page: the scenes, the
 // motion and the pacing are the web version's own modules, and this only keeps the clock and packs the result for the GPU.
 
-import { frameAt, buildFor, buildsOf } from '../src/frame.js';
+import { frameAt, buildFor, buildsOf, createScreen } from '../src/frame.js';
 import { placeOf, journeyAt, secondsAt, openingFrom } from '../src/timeline.js';
 import { lookAhead } from '../src/series.js';
 import { planAhead } from '../src/changes/index.js';
 
 /** The clock. The picture follows from it and from nothing else: see timeline.js. */
 let seconds = 0;
+
+const planFor = createScreen();
 
 /** Jumps to a position in the journey. */
 function start(position) { seconds = secondsAt(position); }
@@ -28,7 +30,7 @@ function advance(dt) {
  */
 function write(out, width, height) {
   const corner = Math.hypot(width, height) / Math.max(1, Math.min(width, height));
-  const f = frameAt(seconds, corner);
+  const f = frameAt(seconds, planFor(seconds, corner));
   let at = 0;
   const slot = (v) => { for (let i = 0; i < 4; i++) out[at++] = v[i] ?? 0; };
   slot([width, height, f.time, f.arrival]);

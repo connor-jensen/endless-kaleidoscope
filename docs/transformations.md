@@ -20,7 +20,7 @@ by a transformation of the pattern itself, seen through a camera that never jerk
 
 `main` keeps two clocks (`journey`, `motionTime`) and winds state on frame by frame, so the picture depends on how a moment was
 reached. On the `bridges` branch that made scrolling back over a change jump. Here there is one clock, `seconds`, and **everything
-drawn is a pure function of it** (and of the screen's shape). Playing adds to it, scrolling adds to or takes from it, smoothly.
+drawn is a pure function of it** (and of the screen's size: `createScreen` in `src/frame.js`, so that reshaping a window changes no plan). Playing adds to it, scrolling adds to or takes from it, smoothly.
 Nothing is remembered between frames, except caches that give the same answer whether they are full or empty.
 
 Scenes have lengths of their own, chosen with them (see below), so `src/timeline.js` maps seconds to a journey position
@@ -80,6 +80,7 @@ entry follows from the ones before it and its own random numbers alone, so it is
 - **A scene is only taken if there is a way on from it** by a kind not used in the last two changes.
 - **Rules**: no kind, or one it is like (`LIKE`), twice within three changes; not back to the layout just left. Layouts that nothing joins get the mirrors of
   two different scenes, never their own in and out.
+- **`odds(a, b)`, if it has one, makes some pairs rarer**, from 1 down, as where the two are slow to draw together. It goes by shapes alone too.
 - **One that fits both ways round is played as it is written**, not backwards.
 - **It runs a little at each frame** (`lookAhead`), six scenes ahead, and is worked out at once only where a visitor jumps. `planAhead` does the same for what a
   change has to work out itself (`plan`), for the next change and the one after, as the scene between may hardly rest.

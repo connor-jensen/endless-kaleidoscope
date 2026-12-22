@@ -7,6 +7,7 @@
 //   stages         [first, last]: the numbers of the shader builds it uses, from its group's ten
 //   fits(a, b)     whether scene a, as it is, can become scene b, as it is. Backwards is tried by itself: see `way`. It is asked while scenes are still being chosen, so
 //                  it may only go by the shapes of the two (shapeOf in scenes.js) and by how long the change is (spanOf), not by cameras, colours or other scenes
+//   odds(a, b)     if some pairs should come less often than others, as they are slow to draw: how readily this one is taken, from 1 down. Like fits, it goes by shapes alone
 //   wish(a, b, way)        what it needs of the cameras: { from, to }, as in camera.js
 //   plan(a, b, way)        if it has much to work out first: { step }, to do that a little at a time, before it is wanted. step() goes on with it and returns true once it is done.
 //                          frame() has to come out the same however far that got

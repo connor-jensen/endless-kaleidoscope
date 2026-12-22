@@ -3,7 +3,7 @@
 import { WIDEST, MORPH_START, MORPH_BAND } from './config.js';
 import { ease, glide, shrink } from './math.js';
 import { spline } from './paths.js';
-import { placeOf, journeyAt, textureTime } from './timeline.js';
+import { placeOf, spanOf, journeyAt, textureTime } from './timeline.js';
 import { scene, FAMILY } from './scenes.js';
 import { cameraAt, panOf } from './camera.js';
 import { transformOf, opensOut } from './changes/index.js';
@@ -295,9 +295,27 @@ function rampBetween(from, to) {
 const styleOf = (n, neighbour) => styleFor(scene(n), scene(neighbour).recipe === RECIPE.VOID ? { recipe: RECIPE.CRYSTALS } : scene(neighbour));
 
 /**
+ * The screen that everything is planned for: how far its corner is from its middle, in halves of its shorter side. Plans go by how much of a scene shows. If they went by
+ * the window as it is, all of them would change with it, in the middle of a change. So it comes in a few sizes, and is taken as the next one up: a phone held upright (2.45),
+ * 16 : 9 (2.05), 16 : 10 (1.9), ... The larger it is, the further mirrors have to come in the same time.
+ */
+const SIZES = [1.7, 1.9, 2.05, 2.45, 2.8, 3.2, 4.4, 7];
+const roomy = (corner) => SIZES.find((c) => corner <= c) ?? corner;
+
+/** Remembers which size a window is planned for, as that may only change between one change and the next: call what it returns with the time and the corner as it is. */
+export function createScreen() {
+  let size = 0, last = null;
+  return (seconds, corner) => {
+    const { n, arrival } = placeOf(seconds);
+    if (!arrival || n !== last) { size = roomy(corner); last = n; }
+    return size;
+  };
+}
+
+/**
  * Everything the shader needs to draw a moment. Slot 0 is the scene underneath, slot 1 the one whose mirrors are travelling over it: the next scene
  * closing in, or this one opening out. At rest only slot 0 shows. A pure function.
- * @param {number} corner how far the screen's corner is from its middle, in halves of its shorter side
+ * @param {number} corner how far the screen's corner is from its middle, in halves of its shorter side: from createScreen(), if that ever changes
  * @returns what goes to the shader, and for whoever wants to know
  *   seconds, journey, n: the moment, its place in the series, and the scene on screen
  *   camera: one for each scene that shows, in the order of the layers: { scene, x, y, zoom, turn }, the pan in the layout's units, zoom as a logarithm, turn never cut back
@@ -363,4 +381,17 @@ export function buildsOf(n) {
     return [[STAGE.REST, here.fam, here.recipe, -1, -1], ...Array.from({ length: last - first + 1 }, (_, i) => [first + i, from.fam, from.recipe, to.fam, to.recipe])];
   }
   return [[STAGE.REST, here.fam, here.recipe, -1, -1], [STAGE.MIRRORS, a.fam, a.recipe, b.fam, -1], [STAGE.MORPH, a.fam, a.recipe, b.fam, b.recipe]];
+}
+
+/** How long a scene has to rest for more shaders to be got ready in it, in seconds: see ahead.js. */
+const TIME_ENOUGH = 8;
+/** All the builds from the scene n on that is on screen, in the order they are needed, until the next one that rests long enough (`upTo`), its first one too. The first `own` are the scene's own. */
+export function buildsUntil(n) {
+  const builds = [], own = buildsOf(n).length;
+  for (let m = n; ; m++) {
+    const [own, ...change] = buildsOf(m), { start, change: end } = spanOf(m);
+    builds.push(own);
+    if (m > n && end - start >= TIME_ENOUGH) return { builds, own, upTo: m };
+    builds.push(...change);
+  }
 }
