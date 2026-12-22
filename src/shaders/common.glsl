@@ -81,6 +81,7 @@ uniform float uBand;             // half the width of the morph's wave
 uniform float uCalm;
 uniform Layer uLayer[2];         // 0 is the scene on screen, 1 the scene arriving
 uniform Style uStyle[2];
+uniform vec4 uMove[8];            // what a transformation needs to know: `move` in changes/index.js
 uniform vec3 uPal[20];           // four palettes of five colours, from the scene on screen to the scene arriving
 
 uniform sampler2D uMaze;          // the labyrinth's channels, grown in labyrinth.js

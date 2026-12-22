@@ -15,6 +15,7 @@ fragment float4 kaleidoscope(float4 at [[position]], constant float4 *u [[buffer
   P.uStyle[0]=styleAt(u+18);
   P.uStyle[1]=styleAt(u+23);
   P.uPal=(constant float3 *)(u+28);
+  for(int i=0;i<8;i++) P.uMove[i]=u[48+i];
   P.uMaze=maze;
   P.uDice=dice;
   P.run();

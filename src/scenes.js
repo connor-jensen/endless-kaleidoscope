@@ -149,6 +149,11 @@ function chooseLayout(n) {
 // second for even ones, so that the change out of an odd one goes from the first to the second. See main.js.
 let pinned = {};
 export function pin(choice) { pinned = choice; scenes.clear(); textures.clear(); }
+/** The transformation asked for with ?change=, by name: see changes/index.js. */
+export const pinnedChange = () => pinned.change;
+let given = () => ({});
+/** Has a function say which settings scene n is given, where a transformation needs them: scene() takes `given(n).x ?? what it would pick`. */
+export function give(settings) { given = settings; }
 const isPinned = (n) => Math.abs(n % 2) === 1;
 
 function family(n) {

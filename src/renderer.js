@@ -4,7 +4,7 @@ import { growLabyrinth, MAZE_SIZE } from './labyrinth.js';
 import { createPace } from './pace.js';
 
 /** The fragment shader's parts, in the order they are joined. A compile error names its part by this index. */
-const CHUNKS = ['common', 'folds', 'fields', 'shade', 'main'];
+const CHUNKS = ['common', 'folds', 'fields', 'shade', 'straight', 'round', 'eyes', 'circles', 'main'];
 
 /** What goes wrong when the browser takes the graphics away, which it may do at any time. It usually gives them back. */
 const LOST = 'The browser dropped its connection to the graphics hardware';
@@ -73,7 +73,7 @@ function locate(gl, program) {
   return {
     program,
     res: at('uRes'), time: at('uTime'), arrival: at('uArrival'), morph: at('uMorph'), band: at('uBand'), calm: at('uCalm'),
-    palette: at('uPal'),
+    move: at('uMove'), palette: at('uPal'),
     layers: [0, 1].map((i) => fields(`uLayer[${i}]`, ['family', 'recipe', 'p0', 'p1', 'cam', 'mat', 'anim', 'knobs', 'lines'])),
     styles: [0, 1].map((i) => fields(`uStyle[${i}]`, ['stops', 'soft', 'accent', 'pivot', 'spread', 'average', 'averageAccent'])),
   };
@@ -261,6 +261,7 @@ export async function createRenderer(canvas, openings) {
     gl.uniform1f(loc.band, frame.band);
     gl.uniform1f(loc.calm, calm);
     gl.uniform3fv(loc.palette, frame.palette);
+    if (loc.move) gl.uniform4fv(loc.move, frame.move);
     for (let i = 0; i < 2; i++) {
       const layer = frame.layers[i], l = loc.layers[i];
       gl.uniform1f(l.family, layer.family);

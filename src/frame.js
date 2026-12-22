@@ -6,6 +6,7 @@ import { spline } from './paths.js';
 import { placeOf, journeyAt, textureTime } from './timeline.js';
 import { scene, opensOut, FAMILY } from './scenes.js';
 import { cameraAt, panOf } from './camera.js';
+import { transformOf } from './changes/index.js';
 import { nearHome, walkOf } from './disc.js';
 import { GOLDEN_TURN } from './seeds.js';
 import { rnd } from './random.js';
@@ -303,6 +304,8 @@ const styleOf = (n, neighbour) => styleFor(scene(n), scene(neighbour).recipe ===
  */
 export function frameAt(seconds, corner) {
   const { n, arrival } = placeOf(seconds);
+  const found = arrival > 0 ? transformOf(n) : null;
+  if (found) return transformed(found, n, arrival, seconds, corner);
   // a scene that is going to open out would cover the next one completely until it starts, so till then it is drawn alone
   const leaving = arrival > 0 && opensOut(n);
   const under = leaving ? n + 1 : n, over = leaving ? n : n + 1, overIn = leaving ? 1 - arrival : arrival;
@@ -313,11 +316,35 @@ export function frameAt(seconds, corner) {
     arrival: overIn,
     morph: ease(MORPH_START, 1, overIn),
     band: MORPH_BAND,
-    layers,
+    layers, move: NOTHING,
     camera: layers.slice(0, arrival > 0 ? 2 : 1).map((l) => l.camera),
     styles: [styleOf(under, over), styleOf(over, under)],
     palette: rampBetween(under, over),
   };
+}
+
+const NOTHING = new Array(32).fill(0);
+/** A moment of a transformation: see changes/index.js. Layer 0 is the scene it is written from, whichever of the two is on screen first. */
+function transformed({ change, way }, n, arrival, seconds, corner) {
+  const [from, to] = way > 0 ? [n, n + 1] : [n + 1, n], share = way > 0 ? arrival : 1 - arrival;
+  const rested = [layer(from, seconds, 1, false, false, corner), layer(to, seconds, 1, false, false, corner)];
+  const { stage, move = [], morph = share, layers = rested } = change.frame({ a: scene(from), b: scene(to), way, share, seconds, corner, layers: rested });
+  return {
+    seconds, journey: journeyAt(seconds), n,
+    time: textureTime(seconds),
+    arrival: share, morph, stage,
+    band: MORPH_BAND,
+    layers, move: NOTHING.map((none, i) => move[i] ?? none),
+    camera: layers.map((l) => l.camera),
+    styles: [styleOf(from, to), styleOf(to, from)],
+    palette: rampBetween(from, to),
+  };
+}
+
+/** What the change out of scene n is: its name, and which way it runs. For the checks. */
+export function changeOf(n) {
+  const found = transformOf(n);
+  return found ? { kind: found.change.kind, way: found.way } : { kind: `mirrors of ${scene(opensOut(n) ? n : n + 1).fam}`, way: opensOut(n) ? -1 : 1 };
 }
 
 /** What a frame shows: one scene at rest, two with only the mirrors on the move, or two with their textures morphing. */
@@ -327,7 +354,8 @@ export const STAGE = { REST: 0, MIRRORS: 1, MORPH: 2 };
  * Which build of the shader draws a frame: its stage, and the layouts and textures it needs, under and over. -1 stands for
  * one that does not show. A build that leaves everything else out is much faster than one that can draw anything.
  */
-export function buildFor({ arrival, morph, layers: [a, b] }) {
+export function buildFor({ stage: own, arrival, morph, layers: [a, b] }) {
+  if (own) return [own, a.family, a.recipe, b.family, b.recipe];
   const stage = arrival <= 0 ? STAGE.REST : morph <= 0 ? STAGE.MIRRORS : STAGE.MORPH;
   return [stage, a.family, a.recipe, stage === STAGE.REST ? -1 : b.family, stage === STAGE.MORPH ? b.recipe : -1];
 }
@@ -335,5 +363,10 @@ export function buildFor({ arrival, morph, layers: [a, b] }) {
 /** The builds scene n needs, from its rest until the next scene has taken over. */
 export function buildsOf(n) {
   const here = scene(n), next = scene(n + 1), [a, b] = opensOut(n) ? [next, here] : [here, next];
+  const found = transformOf(n);
+  if (found) {
+    const { change: { stages: [first, last] }, way } = found, [from, to] = way > 0 ? [here, next] : [next, here];
+    return [[STAGE.REST, here.fam, here.recipe, -1, -1], ...Array.from({ length: last - first + 1 }, (_, i) => [first + i, from.fam, from.recipe, to.fam, to.recipe])];
+  }
   return [[STAGE.REST, here.fam, here.recipe, -1, -1], [STAGE.MIRRORS, a.fam, a.recipe, b.fam, -1], [STAGE.MORPH, a.fam, a.recipe, b.fam, b.recipe]];
 }

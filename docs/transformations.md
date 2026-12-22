@@ -44,6 +44,24 @@ Working sketches: `../moves/index.html` (Turn, Slide, Unroll, Curl, Cross, Open)
 They are the reference for what the owner liked. Read their shaders. More may be invented. Each says which layouts it joins; layouts
 that are not joined directly are joined by a route through others.
 
+### How one is plugged in
+
+`src/changes/index.js` says what a transformation is made of. Four groups, each with a file `src/changes/<group>.js`, a shader
+`src/shaders/<group>.glsl` and ten stages of its own: `straight` 10-19, `round` 20-29, `eyes` 30-39, `circles` 40-49.
+`?change=<kind>&pair=a,b` shows one: look at the changes out of odd-numbered scenes, `?journey=5.5`.
+
+- **It starts and ends as the real scenes.** At share 0 the picture is scene A at rest to the last pixel, texture, colours, camera and all,
+  and at share 1 it is scene B at rest. Sketches do not have to do this; these do. It is the first thing to prove for each.
+- **It takes scenes as they come** wherever it can, since a scene is between two changes and both have a say in it. `fits` is for what cannot be
+  bridged. Settings it would like (`gives`) are a last resort, and only for shape, never for colour or texture.
+- **Texture and colour change with the shapes, not over them.** A tile that is born has the new scene's texture, and one that closes takes the
+  old one with it. Where a tile lives through it all, find a moment or a place at which the change is part of the movement (as its lines turn, as it
+  passes an edge). Never the whole picture mixed at once. Palettes run from one to the other as `s.w` does.
+- **Both ways.** Every one is also played backwards, and has to look as good. Vary it: direction, order, which corner, by random numbers of n.
+- **Even motion.** Work out how far the picture moves and pace it by that, so that nothing hurries: at most 0.2 half-screens a second in all,
+  camera included, over the 72 to 125 seconds a change has. It never stands still either. Soft at both ends.
+- **Cameras.** Say what is needed with `wish`: carry the old one on where the shape goes on, hand over in full motion where it does not.
+
 ## Checking
 
 `python3 checks/qa.py` runs everything with no browser. See its own help. A change is not done until it passes.

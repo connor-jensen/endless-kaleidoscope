@@ -58,3 +58,12 @@ vec3 emission(vec4 traps, vec3 P[5]){
   vec3 glow=P[2]*traps.x+P[1]*traps.y+P[4]*traps.z+mix(P[2],P[3],0.5)*traps.w;
   return pow(min(glow,vec3(1.5)),vec3(1.7));
 }
+
+// What a transformation has to say about a point: see picture() in main.glsl, which goes on from there.
+struct Shown {
+  Fields F;
+  Style style;
+  float w;                                         // how far this point is from scene A's colours to scene B's
+  vec4 light;                                      // what the fractal traps here, where it shows
+  float crowding;                                  // how large the pixel is against a tile
+};

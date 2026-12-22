@@ -42,6 +42,17 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     if(first && crowding>CROWDED) return vec3(0.0);
     F=fields(A,uStyle[0],f,px,rad,1.0);
     light=f.traps;
+  } else if(STAGE>=10){
+    // a transformation. It returns false where the first look has seen that this pixel is crowded, and stops short
+    Shown s=Shown(emptyFields(),style,0.0,vec4(0.0),0.0);
+    bool whole=true;
+    if(STAGE<20) whole=straight(p,px,rad,first,A,B,s);
+    else if(STAGE<30) whole=round_(p,px,rad,first,A,B,s);
+    else if(STAGE<40) whole=eyes(p,px,rad,first,A,B,s);
+    else whole=circles(p,px,rad,first,A,B,s);
+    crowding=s.crowding;
+    if(first && (!whole || crowding>CROWDED)) return vec3(0.0);
+    F=s.F; style=s.style; w=s.w; light=s.light;
   } else {
     // changing: B's mirrors fold the screen first, and A is whatever lies behind them
     Fold fb=fold(B,camFwd(B,p));

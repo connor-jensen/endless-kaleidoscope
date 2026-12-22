@@ -21,7 +21,8 @@ const params = new URLSearchParams(location.search);
 const named = (table, name) => (name === null ? undefined : table[name.toUpperCase()]);
 // ?pair=room,disc gives the first to odd-numbered scenes and the second to even ones, so that ?journey=5.6 is on the way from a room to a disc.
 const pair = params.get('pair')?.split(',').map((name) => named(FAMILY, name.trim()));
-pin({ layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')), pair: pair?.length === 2 && !pair.includes(undefined) ? pair : undefined });
+// ?change=turn&pair=blocks,room has the changes out of odd-numbered scenes be that transformation: see changes/index.js
+pin({ change: params.get('change') ?? undefined, layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')), pair: pair?.length === 2 && !pair.includes(undefined) ? pair : undefined });
 
 // Every visit opens at a random scene, from as many as the screensaver chooses between. Scenes are chained from scene 0,
 // so walk there instead of recursing all the way back.
