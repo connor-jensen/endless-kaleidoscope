@@ -3,11 +3,12 @@
 //
 // Stage 20: one triangle in a space that bends. What it is all about is at the top of ../changes/round.js, which also works out the numbers, in this order:
 // uMove[0]  the camera: its pan, and its zoom and turn as one complex number
-//       1   k, how space bends; how much of the band's map is at work, and of the quilt's; how much sooner the middle of the screen changes its texture
+//       1   k, how space bends; how much of the band's map is at work, and of the quilt's; how many times larger the tile was in A
 //       2   the move from the middle of the map to the triangle: a, b
 //       3   the second mirror's direction, and the third's normal
-//       4   how far off the third mirror is, and the fourth (0: there is none); how far in from its sides the triangle goes; flags
-//       5   the size of a texture's unit, A's and B's, and for each which mirror is the one across from its tile's first corner, + 4 if one was passed before
+//       4   how far off the third mirror is, and the fourth (0: there is none); how far in from its sides the triangle goes; flags, and past the point how much sooner the middle of the screen changes its texture
+//       5   the size of a texture's unit, A's and B's; for each which mirror is the one across from its tile's first corner, + 4 if one was passed before, and B's
+//           eight times over; how many times larger the tile was in B
 //       6,7 from the triangle to where A's texture is, and B's: a turn, a move, and that layout's own k
 
 // Half of up less down, where those are exp(x) and exp(-x), and closely even where the two are nearly the same.
@@ -59,17 +60,17 @@ float unmapped(inout vec2 y, float k, float m, float n, bool four, out float bey
   return grown/max(abs(left),1e-6);
 }
 
-// From the triangle to where a layout's texture is: m as in uMove[6]. grown: how much larger a small step becomes.
-vec2 textured(vec2 z, bool turned, vec4 m, float unit, out float grown){
+// From the triangle to where a layout's texture is: m as in uMove[6]. fit: a tile takes its picture with it as it grows, so that it shows as much of it as at rest. grown: how much larger a small step becomes.
+vec2 textured(vec2 z, bool turned, vec4 m, float unit, float fit, out float grown){
+  z*=fit;
   if(turned) z.y=-z.y;
   vec2 low=vec2(1.0,0.0)-m.w*cmul(vec2(m.y,-m.z),z);
-  grown=(1.0+m.w*dot(m.yz,m.yz))/(dot(low,low)*unit);
+  grown=fit*(1.0+m.w*dot(m.yz,m.yz))/(dot(low,low)*unit);
   return cmul(vec2(cos(m.x),sin(m.x)),cdiv(z+m.yz,low))/unit;
 }
 
 // The swelling cloth, with its walls and balls wherever they have got to: foldSwell in folds.glsl without the tiles. L is as there, but for cam.xy, where the
-// middle cell is, p1.x, 1 if the middle cell is an
-// odd one, anim.z, how much of its shade is left, and anim.w, the size of a tile. Returns how much larger a small step becomes.
+// middle cell is, p1.x, 1 if that is an odd one, and anim.z, how much of its shade is left. Returns how much larger a small step becomes.
 float swollen(Layer L, inout vec2 y, out float shade){
   y+=L.cam.xy;
   Layer room=L;
@@ -103,41 +104,40 @@ float swollen(Layer L, inout vec2 y, out float shade){
 }
 
 // What layout L makes of the point z of the triangle: see round_. off: how far it is from each of the first three mirrors, and edge from the nearest of all.
-Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float wall){
+Fold landed(Layer L, vec2 z, vec2 lamp, float edge, vec3 off, float size, vec3 met, float beyond, float shade, bool turned, vec4 m, float unit, float fit, float wall){
   Fold f=plainFold();
   float grown, k=uMove[1].x, all=mod(met.x+met.y+met.z+(turned ? 1.0 : 0.0),2.0), far=floor(wall/4.0), which=wall-4.0*far;
-  f.q=textured(z,turned,m,unit,grown);
+  f.q=textured(z,turned,m,unit,fit,grown);
   f.size=size*(1.0+k*dot(z,z))*grown;
-  float out0=(1.0+m.w*unit*unit*dot(f.q,f.q))/((1.0+k*dot(z,z))*unit);
+  float out0=fit*(1.0+m.w*unit*unit*dot(f.q,f.q))/((1.0+k*dot(z,z))*unit);
   f.edge=edge*out0;
   far=mod(far+(which<0.5 ? met.x : which<1.5 ? met.y : met.z),2.0);
   if(isDisc(L)) f.tint=0.82+0.18*all;
   if(isBand(L)) f.tint=0.82+0.18*mod(all+beyond,2.0);
-  // only the far side of the quilt's tiles has a line: along the others it is drawn thinner and thinner. anim.x: 1 where none is left of it
-  if(isQuilt(L)) f.edge=min(max(which<0.5 ? off.x : which<1.5 ? off.y : off.z,0.0)*out0, f.edge+0.03*L.anim.x/(1.0001-L.anim.x));
+  float wide=max(which<0.5 ? off.x : which<1.5 ? off.y : off.z,0.0)*out0;      // from the far side, the only one of the quilt's that has a line, and where the cloth swaps light and dark
+  if(isQuilt(L)) f.edge=min(wide, f.edge+0.03*L.anim.x/(1.0001-L.anim.x));        // along the others it is drawn thinner and thinner. anim.x: 1 where none is left of it
   if(isQuilt(L)) f.tint=(0.90+0.10*far)*mix(1.06,0.80,beyond);
   if(abs(L.family-5.0)<0.5){                       // which way its triangle faces, as the light sees it, goes through the same mirrors
     float none, bent=sqrt(max(k,0.0)/m.w);
-    vec2 l=textured(lamp*bent,turned,m,unit,none);
+    vec2 l=textured(lamp*bent,turned,m,unit,1.0,none);
     f.tint=mix(1.0, 0.7+0.42*smoothstep(0.1,1.0,0.5+0.5*dot(ontoBall(l),facing(L.anim.zw))), L.p0.x);
   }
   if(L.family>29.5){
-    float tile=L.anim.w;
     f.tint=shade;
     f.odd=far;
-    if(L.p1.z>0.5) f.edge=L.p0.y>0.5 ? 0.5*tile-f.q.x : 0.47140452*tile-dot(f.q,vec2(0.5,0.8660254));
+    if(L.p1.z>0.5) f.edge=wide;
   }
   return f;
 }
 
 // wave() in main.glsl with a narrower front: some of these tiles are so large that both textures would show at once over too much of the screen
 float swept(float order){
-  float band=0.6*uBand;
+  float band=0.4*uBand;
   order=clamp(order,0.0,1.0);
   return smoothstep(order-band, order+band, mix(-band, 1.0+band, uMorph));
 }
 
-float mostLooks=6.0;                              // how many looks across a pixel it may take, for main(): the quilt is crowded in so many places that more than 3 would be slow
+float mostLooks=6.0;                              // how many looks across a pixel it may take, for main(): the quilt is crowded in so many places that more than 3 would be slow, and so would they be where two textures show
 bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   float k=uMove[1].x, c=uMove[4].x, c4=uMove[4].y, beyond, shade=1.0, size=length(uMove[0].zw);
   vec2 y=cmul(uMove[0].zw,p)+uMove[0].xy, way=uMove[3].xy, third=uMove[3].zw, nrm=vec2(-way.y,way.x);
@@ -182,17 +182,28 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   edge=max(edge,0.0);
 
   // When a tile's texture changes: it spreads from one corner, or from the side across from it, or from all its sides
-  float flags=uMove[4].w, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order=2.0*edge/(plain*uMove[4].z);
+  float flags=floor(uMove[4].w), soon=uMove[4].w-flags-0.5, turnedB=mod(floor(flags/2.0),2.0), kind=floor(flags/4.0), plain=1.0+k*dot(z,z), order=2.0*edge/(plain*uMove[4].z);
   if(kind>0.5){ order=clamp(2.0*d3/(plain*c),0.0,1.0); if(kind>1.5) order=1.0-order; }
-  float lead=0.5*abs(uMove[1].w), away=clamp(rad/2.2,0.0,1.0);
-  float w=swept(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), uMove[1].w>0.0 ? away : 1.0-away, lead));
+  float wallB=floor(uMove[5].z/8.0), lead=0.5*abs(soon), away=clamp(rad/2.2,0.0,1.0);
+  float w=uMorph;
+  if(w>0.0 && w<1.0){
+    w=swept(mix(0.88*clamp(order,0.0,1.0)+0.12*noise(z*4.0+7.7), soon>0.0 ? away : 1.0-away, lead));
+    // Where a tile is only a few pixels wide the front is as sharp as they are, and so many looks at a pixel need only one texture each
+    float few=px*size*plain/(4.0*uMove[4].z);
+    w=clamp((w-0.5)*(1.0+60.0*smoothstep(0.03,0.15,few))+0.5,0.0,1.0);
+  }
   w=w<0.001 ? 0.0 : w>0.999 ? 1.0 : w;
 
-  Fold fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[5].z);
-  Fold fb=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w);
-  if(w<1.0 && dwindles(A)) s.crowding=px*fa.size/roomOf(A);
-  if(w>0.0 && dwindles(B)) s.crowding=max(s.crowding,px*fb.size/roomOf(B));
-  mostLooks=isQuilt(A) && w<0.5 || isQuilt(B) && w>=0.5 ? 3.0 : 6.0;
+  Fold fa=plainFold(), fb=plainFold();
+  if(w<1.0){
+    fa=landed(A,z,lamp,edge,off,size,met,beyond,shade,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,uMove[5].z-8.0*wallB);
+    if(dwindles(A)) s.crowding=px*fa.size/roomOf(A);
+  }
+  if(w>0.0){
+    fb=landed(B,z,lamp,edge,off,size,met,beyond,shade,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB);
+    if(dwindles(B)) s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+  }
+  mostLooks=isQuilt(A) && w<0.5 || isQuilt(B) && w>=0.5 || w>0.0 && w<1.0 ? 3.0 : 6.0;
   if(first && s.crowding>0.12) return false;       // CROWDED in main.glsl
   Fields FA=emptyFields(), FB=emptyFields();
   if(w<1.0) FA=fields(A,uStyle[0],fa,px,rad,1.0-w);

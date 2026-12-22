@@ -384,7 +384,7 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
       L.cam = [...cell.off, 0, 1];
       L.p1 = [X.hold.odd, L.p1[1] / wide, L.p1[2], L.p1[3]];
       const lamp = mul([L.anim[0], L.anim[1]], at((i ? vb : va).turn - turn));
-      L.anim = [lamp[0], lamp[1], 1 - sunk, sc.L1 / sc.tiles];
+      L.anim = [lamp[0], lamp[1], 1 - sunk, 0];
     }
     return L;
   });
@@ -392,8 +392,8 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
   const spin = at(-turn);
   return {
     stage: 20, layers: mine, morph: glide((share - 0.08) / 0.84),
-    move: [...pan, ...times(spin, w), k, shape.band * Math.sqrt(Math.abs(k)), shape.quilt * Math.sqrt(Math.abs(k)) / steep, plan.spread, ...move[0], ...move[1], ...along, ...third,
-      c, c4, inside(shape), flags, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall, plan.B.wall, ...plan.A.texture, ...plan.B.texture],
+    move: [...pan, ...times(spin, w), k, shape.band * Math.sqrt(Math.abs(k)), shape.quilt * Math.sqrt(Math.abs(k)) / steep, plan.A.way.c / c, ...move[0], ...move[1], ...along, ...third,
+      c, c4, inside(shape), flags + 0.5 + plan.spread, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall + 8 * plan.B.wall, plan.B.way.c / c, ...plan.A.texture, ...plan.B.texture],
   };
 }
 
