@@ -537,8 +537,7 @@ def check(options, limits, seed, root, where, began):
         if not told['pair']:
             stop('this source cannot force a pair: it needs pin({ pair: [a, b] }), see checks/qa/source.js')
         for way in options.play or ['forward']:
-            first, _, last = (options.at or '2-3').partition('-')
-            for n in range(int(first), int(last or first) + 1):
+            for n in (2, 3):
                 add(way, *((n + 1.12, n) if way == 'backward' else (n, n + 1.12)), options={**modes, 'pair': pair})
     elif options.at:
         first, _, last = options.at.partition('-')
