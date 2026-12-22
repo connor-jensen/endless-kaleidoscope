@@ -325,6 +325,11 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   hereTall=vec3(tip*way.y,near0*way.y,0.5*c);
   if(kind<0.5) order=1.0-hereOff.x/hereTall.x*(1.0+k*tip*tip)/plain;
   else order=kind>1.5 ? 1.0-2.0*d3/(plain*c) : 2.0*d3/(plain*c);
+  if(kind>2.5){                                    // from one mirror to another, so that the first of the new and the last of the old are bands along whole mirrors
+    float pair=mod(kind,3.0);
+    vec2 two=max(pair<0.5 ? hereOff.xy : pair<1.5 ? hereOff.yz : hereOff.zx, 1e-7);
+    order=(kind>5.5 ? two.y : two.x)/(two.x+two.y);
+  }
   order=clamp(order,0.0,1.0);
   float swaps=fract(uMove[5].z), swapA=clamp(1.0-2.0*swaps,0.0,1.0), swapB=swaps>0.9985 ? 1.0 : clamp(2.0*swaps-1.0,0.0,1.0);
   float wallB=floor(uMove[5].z/8.0), lead=0.5*abs(soon), outer=clamp(rad/2.2,0.0,1.0);

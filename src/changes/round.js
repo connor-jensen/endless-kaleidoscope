@@ -462,7 +462,12 @@ function* planning(a, b, way) {
     plan.far = total(left)[STEPS];
     plan.course = steady(even(left).map(along));
   }
+  // Which way the new texture spreads over a tile. From one mirror to another, like a hand of a clock round the sharpest corner, so that it both opens and closes as bands along
+  // whole mirrors: 3 to 5 for which two, 6 to 8 for the other way round. From a corner it would come as lone plates that grow on top. Only the balls' plain, whose tiles those
+  // fill well, has that too, where no more than six tiles meet: 0 from the last corner to the mirror across, 1 from there to the first corner, 2 back again
   plan.order = Math.floor(r(21) * 3);
+  const sharp = [0, 1, 2].map((i) => Math.min(plan.A.way.angle[i], plan.B.way.angle[i])), meet = [0, 2, 1].map((i) => plan.A.way.angle[i] + plan.B.way.angle[i]);
+  if (![a.fam, b.fam].includes(FAMILY.SWELL) || sharp[plan.order ? 0 : 2] < Math.PI / 3 - 1e-6) plan.order = 3 + meet.indexOf(Math.min(...meet)) + (r(23) < 0.5 ? 3 : 0);
   plan.spread = 0.5 * r(22) - 0.25;                         // the middle of the screen first, or its corners, by this much
   for (const X of [plan.A, plan.B]) {
     const [p, q] = back(X.way.in), t = over(q, p), { turned, corner } = X.way, { flip, walls } = X.tile;
