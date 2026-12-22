@@ -42,25 +42,71 @@ function mirrorsOf({ four, across, narrow, L1 }) {
   return list;
 }
 
-/** Where scene n's camera has the layout's middle on screen, how it is turned and how large it shows, never cut back. */
-function viewOf(n, seconds) {
-  const view = cameraAt(n, seconds), pan = panOf(view);
+/** Where scene n's camera has the layout's middle on screen, how it is turned and how large it shows, never cut back. slip: to take another point for the middle that is just like it. */
+function viewOf(n, seconds, slip = [0, 0]) {
+  const view = cameraAt(n, seconds), pan = add(panOf(view), slip);
   return { zoom: view.zoom, turn: view.turn, flow: view.flow, pan, middle: mul(by(pan, -Math.exp(-view.zoom)), polar(1, view.turn)) };
 }
 
-const R0 = Math.sqrt(0.2);                                  // the floor is held where this far from the eye, once that is on screen: see foldSpiral
+// ---------- the layouts with eyes ----------
+// Each says what its floor is while its eyes are on their way in. The screen is a floor by way of  tight * G(x),  where x is a point of the screen seen from `at`, turned and drawn
+// together so that an eye is about 1 away, and G is a map that leaves small x alone: a logarithm, or one of its kin. See eyeFloor in eyes.glsl.
+//
+//   period      how far the floor has slipped by after a turn round an eye, in the layout's own units. Both scenes and the ribbons have to meet themselves again there.
+//   cuts        for ribbons that run up its floor (0) and across it (1): how wide they are, where there is a mirror to cut along, and how far along them the pattern repeats
+//   floor(view, { far, way, meet })   far: how far off its eye is. way: from the eye to the screen, as an angle. Comes back with
+//     at        the point of the screen the floor is held at        native   where that is on the floor
+//     long      how far the eye is from there                      turn     and the way it lies, which is the way x is turned
+//     tight     as above, as a logarithm: how large, and its turn
+//   turnTo(view, lean)   the `way` that has the floor lie at the angle `lean`
+const R0 = Math.sqrt(0.2);                                  // the floor is held this far from the eye, once that is on screen: see foldSpiral
+const R1 = Math.sqrt(0.6);                                  // and here from what a room is turned inside out round: see foldInsideOut
 
-/** The floor of an eye on its way in. D: how far off it still is. Comes back as the point of the screen the floor is held at, where the eye is, and what the floor is there. */
-const EYES = {
-  [FAMILY.SPIRAL]: (b, view, { way, far, roll, shut }) => {
-    const D = far, long = Number.isFinite(D) ? Math.hypot(D, R0) : Infinity, dir = polar(1, way);
-    const at = add(view.middle, by(dir, Number.isFinite(D) ? R0 * R0 / (long + D) : 0));
-    const inward = Math.log(R0) + 0.5 * (1 - roll) * Math.log((R0 ** -2 + shut ** -2) / (long ** -2 + shut ** -2));
-    const floor = mul(b.C, [inward + view.zoom - Math.log(R0), way - view.turn - angleOf(b.dir)]);
-    return { at, eye: Number.isFinite(D) ? less(view.middle, by(dir, D)) : [0, 0], tight: b.C, slope: [-Math.log(long), -way], floor: [floor[0] + 0.5 - view.flow, floor[1] + 0.5] };
+/** An eye that comes in from one side, as the one of a spiral does. */
+function oneEye(far, way, middle, near) {
+  if (!Number.isFinite(far)) return { at: middle, long: Infinity };
+  const long = Math.hypot(far, near);
+  return { at: add(middle, polar(near * near / (long + far), way)), long };
+}
+/** The spiral and its kin. angle: the way from the eye that its logarithm counts from. offset: what is added to it. */
+const wound = (C, period, cuts, offset, angle = 0) => ({
+  period: [period], cuts, turnTo: (view, lean) => angleOf(C) - lean,
+  floor(view, { far, way, meet, roll }) {
+    // On its way in the floor runs a little, too, out of the eye or into it. roll: 1 if not at all
+    const eye = oneEye(far, way, view.middle, R0), inward = 0.5 * (1 - roll) * Math.log((R0 ** -2 + meet ** -2) / (eye.long ** -2 + meet ** -2));
+    return { ...eye, turn: way, tight: logOf(C), native: add(mul(C, [inward + view.zoom, way - view.turn - angle]), offset(view)) };
   },
+});
+/** Those whose eyes come in from all round. size: how far from the middle they stand, as a share of `unit`, by which the map is drawn together. */
+const spread = (C, period, cuts, slope, unit, size) => ({
+  period: [period], cuts, size, turnTo: (view, lean) => nearest(angleOf(C) + slope[1] - lean - view.turn, TURN),
+  floor(view, { far, way, meet }) {
+    const long = unit * Math.exp(-view.zoom) * (1 + (Number.isFinite(far) ? far / (size * unit * Math.exp(-view.zoom)) : Infinity));
+    return { at: view.middle, long, turn: view.turn + way, tight: [logOf(C)[0] + slope[0], angleOf(C) + slope[1]], native: [0.5 - view.flow, 0.5], turned: way };
+  },
+});
+
+const SQUARES = [0, 1].map(() => [{ unit: 1, from: 0, again: 2 }]);
+const F = FAMILY;
+const EYES = {
+  [F.SPIRAL]: (b) => wound(b.C, mul(b.C, [0, TURN]), SQUARES, (view) => [0.5 - view.flow, 0.5], angleOf(b.dir)),
+  // its floor lies the other way about
+  [F.ROSETTE]: (b) => wound(b.C, mul(b.C, [0, TURN]), SQUARES, (view) => [0.35355339 + 0.5 - view.flow, -(0.14644661 + 0.5 - view.flow)]),
+  [F.COIL]: ({ K, band }) => wound(K, mul(K, [0, TURN]), [[1, 2].map((k) => ({ unit: k * band.step, from: 0, again: 4 })), [{ unit: 2, from: 1, again: 2 * band.step }]], (view) => [band.anchor[0] + view.flow, band.anchor[1]]),
+  [F.TWINS]: (b) => spread(by(b.C, -2), mul(b.C, [0, TURN]), SQUARES, [0, 0], b.apart, 1),
+  [F.EYEROWS]: (b) => spread(b.C, mul(b.C, [0, TURN / 2]), SQUARES, [Math.log(1.1800653171), -0.7852762], b.R1, 1.11),
+  // nothing runs round the point a room is turned inside out round, so there nothing has to meet itself
+  [F.INSIDEOUT]: (b) => ({
+    period: [], turnTo: (view, lean) => (view.turn - lean) / 2,
+    cuts: b.four ? [0, 1].map(() => [{ unit: b.across ? 0.5 * b.L1 : b.L1, from: b.across ? 0 : 0.5 * b.L1 }]) : [[{ unit: Math.SQRT2 * b.L1, from: -Math.SQRT2 / 3 * b.L1 }], []],
+    floor(view, { far, way }) {
+      const eye = oneEye(far, way, view.middle, R1), tight = [Math.log(0.6 / R1) - view.zoom, view.turn - way];
+      return { ...eye, turn: way, tight, native: less([R1, 0], polar(Math.exp(tight[0]), tight[1])) };
+    },
+  }),
 };
 
+// ---------- one change ----------
 const plans = new WeakMap();
 const STEPS = 160;
 
@@ -68,103 +114,127 @@ const STEPS = 160;
 function planOf(a, b, corner) {
   const held = plans.get(b);
   if (held?.a === a && held.corner === corner) return held;
-  const n = Math.min(a.n, b.n), way = a.n < b.n ? 1 : -1, r = (salt) => rnd(n, 3000 + salt), { change, end } = spanOf(n), secondsAt = (share) => lerp(change, end, way > 0 ? share : 1 - share);
-  const plan = { a, b, corner, secondsAt, roll: between(0.45, 1, r(1)) };
-  const meet = secondsAt(0.3), va = viewOf(a.n, meet), vb = viewOf(b.n, meet), eyed = EYES[b.fam];
+  const n = Math.min(a.n, b.n), onward = a.n < b.n, r = (salt) => rnd(n, 3000 + salt), { change, end } = spanOf(n), secondsAt = (share) => lerp(change, end, onward ? share : 1 - share);
+  const eyes = EYES[b.fam](b), plan = { a, b, corner, eyes, near: 2, roll: between(0.45, 1, r(1)), step: 0, slip: homeward(b, viewOf(b.n, secondsAt(0.6))) };
+  const meet = secondsAt(0.3), va = viewOf(a.n, meet), vb = viewOf(b.n, meet, plan.slip);
 
-  // the eye is on screen from here on, and everything has to meet itself round it
-  plan.near = 2;                                            // how far off it is half-way
-  const shut = corner + 0.1 + Math.max(...[0.2, 0.35, 0.5, 0.7].map((s) => Math.hypot(...viewOf(b.n, secondsAt(s)).middle)));
-  plan.far = shut;
-  plan.shut = plan.near / (plan.near + shut);
+  // The nearest that an eye can be while none is on screen. From there on, everything has to meet itself round it.
+  plan.meet = corner + 0.1 + Math.max(...[0.2, 0.35, 0.5, 0.7].map((s) => Math.hypot(...viewOf(b.n, secondsAt(s), plan.slip).middle)));
+  plan.shut = eyes.period.length ? plan.near / (plan.near + plan.meet) : 0.9;
 
-  // Which mirrors are cut along, how many of their gaps make one ribbon, and which of the spiral's two families of mirrors lie the same way. Some of what goes well together:
-  // tiles should be about as large as the spiral's are when its eye comes in, and the room's repeats nearly fit a turn as they are.
-  const wanted = Math.log(Math.hypot(...b.C) / shut), choices = [];
-  for (const mirrors of mirrorsOf(a)) for (const gaps of [1, 2, 3]) for (const quarter of [0, 1, 2, 3]) {
-    const wide = gaps * mirrors.gap, turns = Math.round(Math.abs(mul(b.C, polar(TURN, QUARTER - quarter * QUARTER))[1])), repeats = Math.max(1, Math.round(turns * wide / mirrors.again));
-    const fit = turns ? turns * wide / mirrors.again / repeats : 1;
-    choices.push({ mirrors, wide, quarter, fit, off: Math.abs(va.zoom - Math.log(wide) - wanted) + 3 * Math.abs(Math.log(fit)) });
+  // Which mirrors are cut along, and how many of their gaps make one ribbon. Some of what goes well together: tiles about as large as the other scene's are when its eye comes in,
+  // a room whose repeats nearly fit a turn as they are, and a floor that need not turn far.
+  const seen = eyes.floor(vb, { far: plan.meet, way: 0, meet: plan.meet, roll: plan.roll }), choices = [];
+  for (const mirrors of mirrorsOf(a)) for (const gaps of [1, 2, 3]) for (const quarter of [0, 1, 2, 3]) for (const { unit, from, again } of eyes.cuts[quarter % 2]) {
+    const wide = gaps * mirrors.gap, [across, along] = (eyes.period.length ? mul(eyes.period[0], polar(1 / unit, -quarter * QUARTER)) : [0, 0]).map((x) => Math.round(Math.abs(x)));
+    if (across % 2 && gaps !== 2) continue;                 // then a ribbon meets its own mirror image, and has to be one
+    const turns = eyes.size === 1.11 ? common(across, along) : along, repeats = Math.max(1, Math.round(turns * wide / mirrors.again)), fit = turns ? turns * wide / mirrors.again / repeats : 1;
+    const lean = -va.turn - mirrors.angle + quarter * QUARTER, way = eyes.turnTo(vb, lean), size = seen.tight[0] - Math.log(unit) - Math.log(Math.min(seen.long, plan.meet));
+    choices.push({ mirrors, wide, quarter, unit, from, again, fit, way, off: Math.abs(va.zoom - Math.log(wide) - size) + 3 * Math.abs(Math.log(fit)) + (eyes.size ? 0.7 * Math.abs(way) : 0) });
   }
   const best = Math.min(...choices.map((c) => c.off));
-  Object.assign(plan, pick(choices.filter((c) => c.off < best + 0.35), r(2)), { step: 0 });
-  const { mirrors, quarter } = plan;
-  plan.lean = angleOf(b.C) - quarter * QUARTER;
-  plan.way = plan.lean + va.turn + mirrors.angle;           // where the eye comes from, so that the floor need not turn
+  Object.assign(plan, pick(choices.filter((c) => c.off < best + 0.35), r(2)));
   plan.ribbons = [between(0, 0.15, r(4)), between(0.94, 1, r(5))];
-
-  const mid = floorsOf(plan, 0.5 * plan.shut, { va, vb });
-  plan.step = 2 * Math.round(mid.apart / 2);
+  plan.step = 2 * Math.round(floorsOf(plan, 0.5 * plan.shut, { va, vb }).apart / 2);
 
   // Pace it by how far the picture moves, with both cameras held
-  const points = [[0, 0]];
-  for (let k = 0; k < 12; k++) for (const far of [0.55, 1]) points.push(polar(far * corner, k * TURN / 12));
-  const speeds = [];
+  const points = [[0, 0]], done = [0], speeds = [];
+  for (let k = 0; k < 12; k++) for (const out of [0.55, 1]) points.push(polar(out * corner, k * TURN / 12));
   for (let i = 0; i <= STEPS; i++) {
     const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = floorsOf(plan, t - h, { va, vb }), y = floorsOf(plan, t + h, { va, vb });
     let sum = 0;
     for (const p of points) {
-      const [u, slope] = onFloor(b, x, p), [v] = onFloor(b, y, p), run = less(v, u);
-      // the room's ribbons and the eye's, each by how much of the picture they are
-      const own = add(less(y.floorA, x.floorA), [run[0], (v[1] * y.fit - u[1] * x.fit)]);
-      sum += (1 - x.open) * (Math.hypot(own[0], own[1] / x.fit) / slope / (2 * h)) ** 6 + x.open * (Math.hypot(...add(run, less(y.floorB, x.floorB))) / slope / (2 * h)) ** 6;
+      const [u, slope] = onFloor(b, x, p), [v] = onFloor(b, y, p);
+      // the room's ribbons and the other scene's, each by how much of the picture they are
+      if (Math.hypot(...less(v, u)) > 0.5) continue;       // (just where one turn round an eye ends and the next begins)
+      const own = add(less(y.floorA, x.floorA), [v[0] - u[0], v[1] * y.fit - u[1] * x.fit]), its = add(less(y.floorB, x.floorB), less(v, u));
+      sum += (1 - x.open) * (Math.hypot(own[0], own[1] / x.fit) / slope / (2 * h)) ** 6 + x.open * (Math.hypot(...its) / slope / (2 * h)) ** 6;
     }
     speeds.push((sum / points.length) ** (1 / 6));
+    if (i) done.push(done[i - 1] + (speeds[i - 1] + speeds[i]) / 2 / STEPS);
   }
-  const way_ = [0];
-  for (let i = 1; i <= STEPS; i++) way_.push(way_[i - 1] + (speeds[i - 1] + speeds[i]) / 2 / STEPS);
-  Object.assign(plan, { speeds, ways: way_, effort: way_[STEPS] });
+  Object.assign(plan, { speeds, done, effort: done[STEPS] });
   plans.set(b, plan);
   return plan;
 }
-/** How far along the path it has gone, i.e. how much of all the moving is done, when it is at t of it. And the way back. */
-function doneAt({ speeds, ways, effort }, t) {
-  const i = Math.min(STEPS - 1, Math.floor(t * STEPS)), f = t * STEPS - i, g = 1 - f, h = 1 / STEPS;
-  return (g * g * (1 + 2 * f) * ways[i] + f * f * (3 - 2 * f) * ways[i + 1] + h * f * g * (g * speeds[i] - f * speeds[i + 1])) / effort;
+const common = (a, b) => (b ? common(b, a % b) : a);
+/** Eyes that stand in rows without end: which of them to take for the first, so that it is near the middle of the screen. */
+function homeward(b, { zoom, turn, pan }) {
+  if (b.fam !== F.EYEROWS) return [0, 0];
+  return pan.map((x) => -Math.PI * b.R1 * Math.round(x / (Math.PI * b.R1)));
 }
-const solve = (f, goal) => { let lo = 0, hi = 1; for (let i = 0; i < 46; i++) { const mid = (lo + hi) / 2; if (f(mid) < goal) lo = mid; else hi = mid; } return (lo + hi) / 2; };
-const pathAt = (plan, share) => (share <= 0 ? 0 : share >= 1 ? 1 : solve((t) => doneAt(plan, t), glide(share)));
 
-/** The floors at t of the way: where the map is held, how steep it is, and what it is there on the floors of a and b. */
+/** How much of all the moving is done when it is at t of its way. */
+function doneAt({ speeds, done, effort }, t) {
+  const i = Math.min(STEPS - 1, Math.floor(t * STEPS)), f = t * STEPS - i, g = 1 - f, h = 1 / STEPS;
+  return (g * g * (1 + 2 * f) * done[i] + f * f * (3 - 2 * f) * done[i + 1] + h * f * g * (g * speeds[i] - f * speeds[i + 1])) / effort;
+}
+/** And how far along that is when the change has run `share` of its time. */
+function pathAt(plan, share) {
+  if (share <= 0 || share >= 1) return Math.min(1, Math.max(0, share));
+  const goal = glide(share);
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 46; i++) { const mid = (lo + hi) / 2; if (doneAt(plan, mid) < goal) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
+
+/** The floors at t of the way: where the map is held, how steep it is, and what it is there on the floors of a and b, in ribbons. */
 function floorsOf(plan, t, { va, vb }) {
-  const { b, mirrors, wide } = plan, settled = ease(0, plan.shut, t);
-  const found = EYES[b.fam](b, vb, { way: plan.way, roll: plan.roll, shut: plan.far, far: t <= 0 ? Infinity : plan.near * (1 - t) / t });
+  const { eyes, mirrors, wide, quarter, unit, from, meet } = plan, settled = ease(0, plan.shut, t), far = t <= 0 ? Infinity : plan.near * (1 - t) / t;
+  const found = eyes.floor(vb, { far, way: eyes.size ? plan.way * (1 - ease(plan.shut, 1, t)) : plan.way, meet, roll: plan.roll });
   // the room's own: how steep, and where the held point is
   const steepA = [va.zoom - Math.log(wide), -va.turn - mirrors.angle];
   const y = add(mul(by(found.at, Math.exp(va.zoom)), polar(1, -va.turn)), va.pan), floorA = by(mul(less(y, polar(mirrors.first, mirrors.angle)), polar(1, -mirrors.angle)), 1 / wide);
-  // and the eye's, turned so that its cuts lie the same way
-  // (where the eye has yet to come in the floor need not close round it, and then its tiles are not let grow with how far off it is)
-  const beyond = -found.slope[0] - Math.log(plan.far), long = beyond > 0 ? Math.log(plan.far) + 0.3 * Math.tanh(beyond / 0.3) : -found.slope[0];
-  const steepB = [logOf(found.tight)[0] - long, plan.lean + found.slope[1]];
-  const f = mul(found.floor, polar(1, -plan.quarter * QUARTER)), floorB = [f[0] + 0.5 + plan.step, f[1]];
-  const steep = settled <= 0 ? steepA : [lerp(steepA[0], steepB[0], settled), lerp(steepA[1], steepB[1], settled)];
-  const x = lerp(floorA[0], settled <= 0 ? 0 : floorB[0], settled);
-  return { apart: floorA[0] - floorB[0], at: found.at, eye: found.eye, slope: found.slope, steep, open: ease(...plan.ribbons, t), fit: Math.exp(settled * Math.log(plan.fit)), floorA: [x, floorA[1]], floorB: [x, settled <= 0 ? 0 : floorB[1]] };
-}
-/** The same map as in eyes.glsl: a point of the screen on the floor, against where that is held, and how large a step is there. */
-function onFloor(b, { at, eye, slope, steep }, p) {
-  const ref = polar(Math.exp(-slope[0]), -slope[1]), M = polar(Math.exp(steep[0]), steep[1]), tight = mul(M, ref), off = less(p, eye);
-  return [mul(tight, logOf(div(off, ref))), Math.hypot(...tight) / Math.max(1e-6, Math.hypot(...off))];
+  // And the other one's, turned so that its cuts lie the same way. Where the eye has yet to come in the floor need not close round it, and then its tiles are not let
+  // grow with how far off it is
+  const reach = Math.log(found.long), beyond = reach - Math.log(meet), long = beyond > 0 ? Math.log(meet) + 0.3 * Math.tanh(beyond / 0.3) : reach;
+  const steepB = [found.tight[0] - Math.log(unit) - long, found.tight[1] - quarter * QUARTER - found.turn];
+  const f = by(mul(found.native, polar(1, -quarter * QUARTER)), 1 / unit), floorB = [f[0] - from / unit + 0.5 + plan.step, f[1]];
+  const turn = steepA[1] + nearest(steepB[1] - steepA[1], TURN);
+  const steep = settled <= 0 ? steepA : [lerp(steepA[0], steepB[0], settled), lerp(steepA[1], turn, settled)];
+  const x = lerp(floorA[0], floorB[0], settled);
+  return { apart: floorA[0] - floorB[0], at: found.at, long: found.long, turn: found.turn, steep, open: ease(...plan.ribbons, t), fit: Math.exp(settled * Math.log(plan.fit)), floorA: [x, floorA[1]], floorB: [x, floorB[1]] };
 }
 
-const FAR = 20;                                             // farther than this, and the logarithm is told by its first few terms: see eyes.glsl
+const SLOPE = [0.8345338990989534, -0.8343304644753774], HOME = [Math.PI / 4, Math.PI / 4], NOME = 0.0432139;
+const csin = (z) => [Math.sin(z[0]) * Math.cosh(z[1]), Math.cos(z[0]) * Math.sinh(z[1])], ccos = (z) => [Math.cos(z[0]) * Math.cosh(z[1]), -Math.sin(z[0]) * Math.sinh(z[1])];
+/** The same map as `eyed` in folds.glsl, and its slope. */
+function eyed(z) {
+  z = z.map((v) => v - Math.floor(v / Math.PI + 0.5) * Math.PI);
+  const a = less(csin(z), by(csin(by(z, 3)), NOME * NOME)), b = add([1, 0], by(ccos(by(z, 2)), 2 * NOME));
+  return [div(a, b), add(div(less(ccos(z), by(ccos(by(z, 3)), 3 * NOME * NOME)), a), div(by(csin(by(z, 2)), 4 * NOME), b))];
+}
+/** G and its slope at x: see eyeFloor in eyes.glsl. */
+function mapped(fam, x) {
+  const one = [1, 0];
+  if (Math.hypot(...x) < 1e-3) { const bend = by(x, fam === F.INSIDEOUT ? -1 : fam === F.TWINS || fam === F.EYEROWS ? 0 : -0.5); return [mul(x, add(one, bend)), add(one, by(bend, 2))]; }
+  if (fam === F.TWINS) { const u = add(one, x), v = less(one, x); return [by(logOf(div(u, v)), 0.5), div(one, mul(u, v))]; }
+  if (fam === F.EYEROWS) { const [z, slope] = eyed(add(HOME, x)); return [div(logOf(div(z, eyed(HOME)[0])), SLOPE), div(slope, SLOPE)]; }
+  const u = add(one, x);
+  return fam === F.INSIDEOUT ? [div(x, u), div(one, mul(u, u))] : [logOf(u), div(one, u)];
+}
+/** A point of the screen on the floor, against where that is held, and how large a step is there. */
+function onFloor(b, { at, long, turn, steep }, p) {
+  const M = polar(Math.exp(steep[0]), steep[1]), [g, slope] = mapped(b.fam, mul(less(p, at), polar(1 / long, -turn)));
+  return [mul(mul(M, polar(long, turn)), g), Math.max(1e-9, Math.hypot(...M) * Math.hypot(...slope))];
+}
+
+const FAR = 20;                                             // farther than this, and the map is told by its first few terms: see eyes.glsl
 
 const curl = {
   kind: 'curl', stages: [30, 30],
-  fits: (a, b) => a.fam === FAMILY.ROOM && EYES[b.fam] !== undefined,
-  wish: () => ({ from: 'free', to: 'free' }),
+  fits: (a, b) => a.fam === F.ROOM && EYES[b.fam] !== undefined,
+  // Close to one of several eyes, all the others are out of sight. So there the camera keeps from diving into one
+  wish: (a, b, way) => { const near = EYES[b.fam](b).size ? { spot: {}, by: 0.5 } : 'free'; return way > 0 ? { from: 'free', to: near } : { from: near, to: 'free' }; },
   frame({ a, b, share, seconds, corner }) {
-    const plan = planOf(a, b, corner), t = pathAt(plan, share), va = viewOf(a.n, seconds), vb = viewOf(b.n, seconds), now = floorsOf(plan, t, { va, vb });
-    const long = Math.exp(-now.slope[0]), far = long > FAR ? 1 : 0, ref = far ? [0, 0] : polar(long, -now.slope[1]), M = polar(Math.exp(now.steep[0]), now.steep[1]);
-    const { mirrors, wide, quarter } = plan;
-    const x = now.floorA[0] - 2 * Math.round(now.floorA[0] / 2), turn = [[1, 0], [0, 1], [-1, 0], [0, -1]][quarter];
+    const plan = planOf(a, b, corner), t = pathAt(plan, share), now = floorsOf(plan, t, { va: viewOf(a.n, seconds), vb: viewOf(b.n, seconds, plan.slip) });
+    const { mirrors, wide, quarter, unit, from, again, eyes } = plan, far = now.long > FAR ? 1 : 0, M = polar(Math.exp(now.steep[0]), now.steep[1]), once = eyes.period.length ? 2 : 0;
     return { stage: 30, move: [
-      ...ref, ...now.eye,
-      ...(far ? M : mul(M, ref)), ...now.at,
-      x, now.floorA[1], nearest(now.floorB[1], 2), now.open,
+      ...polar(1 / now.long, -now.turn), ...now.at,
+      ...(far ? M : mul(M, polar(now.long, now.turn))), far, now.fit,
+      once ? nearest(now.floorA[0], 2) : now.floorA[0], now.floorA[1], once ? nearest(now.floorB[1], again / unit) : now.floorB[1], now.open,
       ...polar(1, mirrors.angle), wide, mirrors.first,
-      ...turn, far, now.fit,
-      ...polar(1 / long, now.slope[1]), 0, 0,
+      ...[[1, 0], [0, 1], [-1, 0], [0, -1]][quarter], unit, from,
     ] };
   },
 };

@@ -2,18 +2,74 @@
 // Stages 30 to 39. A point p on screen is given its Fields in `s`, as picture() in main.glsl does for the other stages. See Shown in shade.glsl.
 // What each does is at the top of its part of ../changes/eyes.js.
 
-// Where p lies on the floor that both scenes are drawn on, against the point `at` where the floor is held. size: how large a small step on screen is there.
-// far: the eye is so far off that the first few terms of the logarithm are nearer the truth than what a GPU makes of it.
-vec2 eyeFloor(vec2 p, vec2 ref, vec2 eye, vec2 tight, vec2 at, vec2 inverse, bool far, out float size){
-  if(far){
-    vec2 z=p-at, k=cmul(z,inverse), sum=vec2(0.125,0.0);
-    for(int i=7;i>0;i--) sum=vec2(1.0/float(i),0.0)-cmul(k,sum);
-    size=length(tight)/length(vec2(1.0,0.0)+k);
-    return cmul(tight,cmul(z,sum));
+bool isTwins(Layer L){ return abs(L.family-9.0)<0.5; }
+bool isEyeRows(Layer L){ return abs(L.family-13.0)<0.5; }
+bool isInsideOut(Layer L){ return abs(L.family-14.0)<0.5; }
+
+// Where p lies on the floor that both scenes are drawn on, against the point `at` where the floor is held. x: p seen from there, so turned and drawn together that an eye is about 1 away.
+// size: how large a small step on screen is on the floor. far: the eye is so far off that the first few terms of the map are nearer the truth than what a GPU makes of it. Then
+// tight is how steep the floor is, and otherwise that is still to be drawn together as x is.
+const vec2 ROWS_SLOPE=vec2(0.8345339,-0.8343305);
+vec2 eyeFloor(Layer B, vec2 p, vec2 inverse, vec2 at, vec2 tight, bool far, out float size){
+  vec2 z=p-at, x=cmul(z,inverse), one=vec2(1.0,0.0);
+  if(isInsideOut(B)){                              // 1/x, but for where that starts
+    vec2 u=one+x;
+    float uu=max(dot(u,u),1e-9);
+    size=length(tight)/uu;
+    vec2 g=vec2(u.x,-u.y)/uu;
+    if(far) return cmul(tight,cmul(z,g));
+    size*=length(inverse);
+    return cmul(tight,cmul(x,g));
   }
-  vec2 off=p-eye;
-  size=length(tight)/max(length(off),1e-4);
-  return cmul(tight,unrolled(cdiv(off,ref)));
+  vec2 xx=cmul(x,x), sum, slope;
+  if(isTwins(B)){                                  // an eye on either side
+    slope=cdiv(one,one-xx);
+    if(far) sum=one+cmul(xx,one/3.0+cmul(xx,0.2*one+xx/7.0));
+    else sum=0.5*unrolled(cdiv(one+x,one-x));
+  } else if(isEyeRows(B)){                         // and rows of them
+    if(far){
+      sum=one+cmul(x,vec2(0.000166,0.000488))+cmul(xx,vec2(0.0006,-0.4645714)+cmul(xx,vec2(-0.1945074,0.0)+0.1161711*vec2(-xx.y,xx.x)));
+      slope=one;
+    } else {
+      vec2 s0, f0=eyed(vec2(0.25*PI),s0);
+      sum=cdiv(unrolled(cdiv(eyed(vec2(0.25*PI)+x,slope),f0)),ROWS_SLOPE);
+      slope=cdiv(slope,ROWS_SLOPE);
+    }
+  } else {                                         // one
+    slope=cdiv(one,one+x);
+    if(far){
+      sum=0.125*one;
+      for(int i=7;i>0;i--) sum=one/float(i)-cmul(x,sum);
+    } else sum=unrolled(one+x);
+  }
+  size=min(length(tight)*length(slope),1e6);
+  if(far) return cmul(tight,cmul(z,sum));
+  size*=length(inverse);
+  return cmul(tight,sum);
+}
+
+// The tile of layout B at v, on its floor. size: how large a small step on screen is there. See the layouts' own folds in folds.glsl.
+Fold eyeTile(Layer B, vec2 v, float size){
+  vec2 at;
+  Fold f;
+  if(isInsideOut(B)){
+    f=foldRoom(B,v); f.size=size;
+  } else if(isCoil(B)){
+    f=foldStrips(v,B.p0.w,B.p1,abs(B.anim.y),B.anim.y<0.0 ? B.p0.w : 0.0,at); f.size*=size;
+  } else if(isFlower(B)){
+    vec2 t=vec2(v.x,-v.y), s=sin(PI*t);
+    s*=s;
+    t-=B.p0.z*(s.x+s.y-s.x*s.y);
+    vec2 i=floor(t), c=t-i-0.5, a=abs(c);
+    float rows=abs(B.p0.w);
+    if(a.x<a.y) a=a.yx;
+    f=plainFold();
+    f.q=0.70710678*vec2(a.x+a.y,a.x-a.y); f.size=size;
+    f.edge=0.5-a.x;
+    f.odd=mod((rows<2.5 ? i.x : 0.0)+(abs(rows-2.0)<0.5 ? 0.0 : i.y),2.0);
+    f.tint=mix(0.5,1.14,smoothstep(0.0,0.55,min(c.x,c.y)+0.5))*mix(1.0,0.8,f.odd);
+  } else f=foldSquares(v-0.5,0.0,0.0,size,at);
+  return f;
 }
 
 // How much of a pixel lies in b's ribbons, which are `open` wide round every whole number. x: across the ribbons, wide: the pixel's width there.
@@ -32,21 +88,20 @@ Fields besides(Fields a, Fields b, float w){
 
 // 30. Curl: a room to a layout with an eye.
 bool curled(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  float open=uMove[2].w, size, wide=uMove[3].z;
-  vec2 u=eyeFloor(p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].zw,uMove[5].xy,uMove[4].z>0.5,size), at;
+  float open=uMove[2].w, fit=uMove[1].w, wide=uMove[3].z, unit=uMove[4].z, size;
+  vec2 u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
   float x=uMove[2].x+u.x, share=inRibbons(x,open,px*size);
 
   Fold fa=plainFold(), fb=plainFold();
   if(share<1.0){
-    float middle=floor(x)+0.5, fit=uMove[4].w;     // what is in a ribbon grows or shrinks round the line down its middle
+    float middle=floor(x)+0.5;                     // what is in a ribbon grows or shrinks round the line down its middle
     vec2 y=vec2((middle+(x-middle)*fit)*wide+uMove[3].w,(uMove[2].y+u.y*fit)*wide);
     fa=foldRoom(A,cmul(y,uMove[3].xy));
     fa.size=size*wide*fit;
     s.crowding=2.0*px*size*smoothstep(0.0,0.1,1.0-open);
   }
-  vec2 v=cmul(vec2(x-0.5,uMove[2].z+u.y),uMove[4].xy);
-  fb=foldSquares(v-0.5,0.0,0.0,size,at);
-  s.crowding=max(s.crowding,px*size/roomOf(B)*smoothstep(0.0,0.1,open));
+  if(share>0.0) fb=eyeTile(B,cmul(vec2((x-0.5)*unit+uMove[4].w,(uMove[2].z+u.y)*unit),uMove[4].xy),size*unit);
+  if(open>0.0) s.crowding=max(s.crowding,px*(share>0.0 ? fb.size : size*unit)/roomOf(B)*smoothstep(0.0,0.1,open));
   if(first && s.crowding>CROWDED) return false;
 
   Fields FA=emptyFields(), FB=emptyFields();
