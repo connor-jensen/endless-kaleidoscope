@@ -430,11 +430,33 @@ function ringsIn({ heart, rings }) {
   }
   return list;
 }
+/** How it all lies, `u` of the way from the window to the room. */
+function reeledOff({ r, turn, at }, u) {
+  const away = glide(u / 0.5), out = turned([r, 0], turn);
+  return { bend: 1 - ease(0.43, 0.97, u), laid: ease(0.4, 0.97, u), open: ease(0.42, 1, u), from: turned(at.map((v, i) => -lerp(out[i], v, away)), -turn) };
+}
+/** Between which heights the rows on the screen lie then, by the scale they are laid out on. */
+function heightsSeen(plan, u, a, b, { change, end }) {
+  const { bend, from } = reeledOff(plan, u), c = cameraAt(Math.max(a.n, b.n), lerp(change, end, a.n < b.n ? 1 - u : u)), mid = middleOf(c), w = Math.exp(c.zoom), all = [];
+  for (let i = -8; i <= 8; i++) for (const p of [[1.85 * i / 8, 1], [1.85 * i / 8, -1], [1.85, i / 8], [-1.85, i / 8]]) {
+    const y = turned(p, -c.turn).map((v, k) => v * w + mid[k]), g = turned(y, -plan.turn).map((v, k) => v + from[k]), k = bend / plan.r;
+    all.push(bend < 1e-5 ? g[0] : Math.log(Math.max(Math.hypot(1 + k * g[0], k * g[1]), 1e-3)) / k);
+  }
+  return [Math.min(...all), Math.max(...all)];
+}
 const reels = new WeakMap();
+/** What stays the same all through the change between room a and rose window b. It is laid out further off if the screen would not be covered otherwise. */
 function reelOf(a, b) {
   const kept = reels.get(b)?.get(a);
   if (kept) return kept;
-  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), r = 2.15, flow = cameraAt(b.n, (change + end) / 2).flow, nearest = (x) => Math.max(1, Math.abs(Math.log(x / Math.floor(x))) < Math.log(Math.ceil(x) / x) ? Math.floor(x) : Math.ceil(x));
+  let best;
+  for (const r of [2.15, 2.5, 2.9, 3.4]) { const plan = reelAt(a, b, r); if (!best || plan.short < best.short - 1e-6) best = plan; if (best.short < 1e-6) break; }
+  if (!reels.has(b)) reels.set(b, new WeakMap());
+  reels.get(b).set(a, best);
+  return best;
+}
+function reelAt(a, b, r) {
+  const n = Math.min(a.n, b.n), span = spanOf(n), { change, end } = span, flow = cameraAt(b.n, (change + end) / 2).flow, nearest = (x) => Math.max(1, Math.abs(Math.log(x / Math.floor(x))) < Math.log(Math.ceil(x) / x) ? Math.floor(x) : Math.ceil(x));
   // which way the middle goes, in quarter turns of the room or in sixths. high, wide: the room's cells as the rows see them
   const way = Math.floor(rnd(n, 94) * (a.four ? 4 : 6)), turn = way * Math.PI / (a.four ? 2 : 3), side = 1.6329932 * a.L1;
   const [high, wide] = !a.four ? [side * 0.8660254, side] : way % 2 ? [a.L1 * a.narrow, a.L1] : [a.L1, a.L1 * a.narrow];
@@ -451,10 +473,15 @@ function reelOf(a, b) {
   for (let i = pinned; i < rows.length; i++) { rows[i].at = up; up += rows[i].tall; }
   up = 0;
   for (let i = pinned - 1; i >= 0; i--) { up -= rows[i].tall; rows[i].at = up; }
-  const seen = Math.max(0, Math.min(pinned - 3, rows.length - 6)), pin = rows[pinned].low, corner = a.four ? [a.L1 / 2, a.L1 * a.narrow / 2] : [side * 0.5773503, 0], off = turned([pin, 0], turn);
-  const plan = { r, turn, high, wide, rows: rows.slice(seen, seen + 6), pin, at: corner.map((v, i) => v - off[i]) };
-  if (!reels.has(b)) reels.set(b, new WeakMap());
-  reels.get(b).set(a, plan);
+  const pin = rows[pinned].low, corner = a.four ? [a.L1 / 2, a.L1 * a.narrow / 2] : [side * 0.5773503, 0], off = turned([pin, 0], turn);
+  const plan = { r, turn, high, wide, pin, at: corner.map((v, i) => v - off[i]), short: Infinity };
+  // There is room for six rows, and the glass past those does not open. So take those that cover the screen for as long as it does, wherever the camera has got to by then
+  const views = [0.55, 0.62, 0.7, 0.78, 0.86, 0.94, 1].map((u) => { const { laid, open } = reeledOff(plan, u); return { laid, much: ease(0, 1, open) + 0.01, see: heightsSeen(plan, u, a, b, span) }; });
+  for (let i = 0; i + 6 <= rows.length; i++) {
+    const [first, last] = [rows[i], rows[i + 5]];
+    const short = views.reduce((sum, { laid, much, see: [least, most] }) => sum + much * (Math.max(lerp(first.low, pin + first.at * high, laid) - least, 0) + Math.max(most - lerp(last.top, pin + (last.at + last.tall) * high, laid), 0)), 0);
+    if (short < plan.short) Object.assign(plan, { short, rows: rows.slice(i, i + 6) });
+  }
   return plan;
 }
 const UNREEL = {
@@ -463,8 +490,7 @@ const UNREEL = {
   fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.ROSE,
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
   frame({ a, b, way, share, layers }) {
-    const [A, B] = together(layers, way, meet(a, b, way, UNREEL.link)), { r, turn, high, wide, rows, pin, at } = reelOf(a, b), u = 1 - share;
-    const away = glide(u / 0.5), bend = 1 - ease(0.43, 0.97, u), laid = ease(0.4, 0.97, u), open = ease(0.42, 1, u), out = turned([r, 0], turn), from = turned(at.map((v, i) => -lerp(out[i], v, away)), -turn);
+    const [A, B] = together(layers, way, meet(a, b, way, UNREEL.link)), plan = reelOf(a, b), { r, turn, high, wide, rows, pin } = plan, u = 1 - share, { bend, laid, open, from } = reeledOff(plan, u);
     // for each row where it starts, how wide a pane is, which pane is in the middle, and where it all goes, as one number: see the shader
     const list = rows.flatMap(({ ring, from: start, low, width, broad, tall, at: up, hand, g, slid }) => [lerp(low, pin + up * high, laid), lerp(width, broad * wide, laid),
       lerp((turn + hand * B.p0[3] / (0.6 + start)) / (2 * g), -slid / 2 / broad, laid), tall + 8 * (broad + 8 * (rest(slid, 12) + 16 * (rest(up, 12) + 16 * ring)))]);
