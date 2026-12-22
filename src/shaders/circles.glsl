@@ -451,7 +451,93 @@ bool unreel(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   return true;
 }
 
+// What is left of an old room in a cell of another size. u: the way from the middle of the cell. odd: which of the cells it is, light or dark
+Fold leftOf(Layer A, Layer walls, vec2 u, float odd){
+  Layer old=walls;
+  old.p0.z=A.p0.z; old.p0.w=A.p0.w;                // a room that turns square on its way still has no mirrors on its diagonals
+  Fold f=inRoom(old,u,walls.p0.w);
+  if(A.p0.y>0.5 && A.p0.z>0.5) f.odd=step(u.x,0.0)+step(u.y,0.0)+(A.p0.w>0.999 && abs(u.x)<abs(u.y) ? 1.0 : 0.0);
+  f.odd=mod(f.odd+odd,2.0);
+  return f;
+}
+
+// Stage 42: the wedges of a room's cell open like fans into those of a moon, or the other way. See circles.js.
+// uMove[0]  the size of the cells and how narrow they are; how far the new wedges have opened; how far what is left of the old ones has turned on to a mirror
+//       1   how far that has gone into the mirror since, as a share of a new wedge
+bool slice(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  Layer walls=A;
+  walls.p0=vec4(uMove[0].x,A.p0.y,0.0,uMove[0].y);
+  Fold cell=foldRoom(walls,camFwd(B,p));
+  vec2 v=cell.back;
+  float t=uMove[0].z, h=PI/B.p1.y, w=t*h, r=length(v), a=r>0.0 ? atan(v.y,v.x) : 0.0, off=a-B.p1.w;
+  off-=2.0*h*floor(0.5*off/h+0.5);                 // from the mirror a new wedge opens at
+  float side=off<0.0 ? -1.0 : 1.0, far=abs(off), fine=px*B.cam.w;
+  // A wedge too thin for a pixel, new or old, is a line in the other that gets fainter, or it would break up into dashes
+  bool newThin=w<0.5*h && r*w<fine, oldThin=t<1.0 && w>=0.5*h && r*(h-w)<fine;
+  if(far<w && !newThin || oldThin || t>=1.0){                             // a pair of new wedges. What is in them comes out of the mirror between the two
+    float c=min(far+h-w,h);
+    Fold f=cell;
+    f.q=r*vec2(cos(c),sin(c));
+    f.edge=min(f.edge,min(r*sin(far),max(r*sin(w-far),0.0)/max(smoothstep(0.0,0.3,t),1e-3)));
+    if(!shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s)) return false;
+    if(oldThin) s.F.dark=max(s.F.dark,0.9*r*(h-w)/fine*(1.0-smoothstep(0.5*fine,1.5*fine,r*(h-far))));
+    return true;
+  }
+  // what is left of the old ones, from the line it closes up at
+  float line=a-off+side*h, on=h-far, into=0.0;
+  if(A.p0.z>0.5){
+    float step2=A.p0.y<0.5 ? PI/3.0 : A.p0.w>0.999 ? 0.25*PI : 0.5*PI;
+    a+=(step2*floor(line/step2+0.5)-line)*uMove[0].w;
+    into=uMove[1].x*h;
+  }
+  a-=side*into;
+  Fold f=leftOf(A,walls,r*vec2(cos(a),sin(a)),cell.odd);
+  f.back=v;
+  if(t>0.0) f.edge=min(min(f.edge,cell.edge),max(r*sin(h-w-on),0.0)/max(smoothstep(0.0,0.3,t),1e-3));
+  if(into>0.0) f.edge=min(f.edge,r*sin(on)/smoothstep(0.0,0.1,uMove[1].x));
+  if(!shown(A,uStyle[0],0.0,f,px*B.cam.w,rad,roomIn(A),first,s)) return false;
+  if(newThin) s.F.dark=max(s.F.dark,0.9*r*w/fine*(1.0-smoothstep(0.5*fine,1.5*fine,r*far)));
+  return true;
+}
+
+// Stage 46: the edge of a snowflake straightens out until it is the walls of a room's cells, or the other way. See circles.js.
+// uMove[0]  the size of the cells and how narrow they are; how much of a cell is the snowflake's; how much larger what is left of the room has got
+//       1   the star: how far out its points reach, how far the notches between them as a share of that, and how steep the points on its sides are
+bool crystal(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float size=uMove[0].x, narrow=uMove[0].y, t=uMove[0].z, h=A.p0.y>0.5 ? 0.25*PI : PI/6.0;
+  Layer walls=A;
+  walls.p0=vec4(size,A.p0.y,0.0,narrow);
+  Fold cell=foldRoom(walls,camFwd(B,p));
+  // the way from the middle of the star, with one of its points straight ahead along x
+  vec2 seat=vec2(0.0), v=cell.back;
+  if(A.p0.y<0.5){                                  // round every corner where six triangles meet: the nearest
+    float a=2.0943951*floor(atan(v.y,v.x)/2.0943951+0.5);
+    seat=0.94280904*size*vec2(cos(a),sin(a)); v=rot(a)*(v-seat);
+    v=vec2(-v.x,abs(v.y));
+  } else { v=abs(v)/vec2(1.0,narrow); if(v.y>v.x) v=v.yx; }
+  v=vec2(v.x*cos(h)+v.y*sin(h), abs(v.x*sin(h)-v.y*cos(h)));
+  vec2 tip=vec2(uMove[1].x,0.0), notch=uMove[1].y*uMove[1].x*vec2(cos(h),sin(h)), along=normalize(tip-notch), up=vec2(-along.y,along.x);
+  float ray=min(v.y,max(v.x*sin(h)-v.y*cos(h),0.0)), deep=dot(0.5*(tip+notch)-v,up), left=(1.0-t)*(ray+deep), fine=px*B.cam.w;       // deep: how far inside the straight side it is
+  if(t<=0.0 || left>ray && left>=fine){
+    // The room is left along the mirrors of the star, in rays that get thinner
+    vec2 u=seat+(cell.back-seat)/uMove[0].w;
+    Fold f=leftOf(A,walls,u,cell.odd);
+    f.back=u; f.size=1.0/uMove[0].w;
+    if(t>0.0) f.edge=min(f.edge,(left-ray)/smoothstep(0.0,0.3,t));
+    return shown(A,uStyle[0],0.0,f,px*B.cam.w,rad,roomIn(A),first,s);
+  }
+  Layer star=B;
+  star.p0.x=size; star.p0.w=1.0; star.p1=vec4(uMove[1].y,uMove[1].z,B.p1.z,uMove[1].x);
+  vec2 y=camFwd(B,p);
+  Fold f=foldSnowflake(star,A.p0.y>0.5 ? y/vec2(1.0,narrow) : y);
+  if(!shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s)) return false;
+  if(deep>0.0 && left<fine) s.F.dark=max(s.F.dark,0.9*left/fine*(1.0-smoothstep(0.5*fine,1.5*fine,ray)));       // a ray too thin for a pixel is a line that gets fainter
+  return true;
+}
+
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==46) return crystal(p,px,rad,first,A,B,s);
+  if(STAGE==42) return slice(p,px,rad,first,A,B,s);
   if(STAGE==45) return unreel(p,px,rad,first,A,B,s);
   if(STAGE==44) return settle(p,px,rad,first,A,B,s);
   if(STAGE==43) return unwind(p,px,rad,first,A,B,s);
