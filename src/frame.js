@@ -341,12 +341,6 @@ function transformed({ change, way }, n, arrival, seconds, corner) {
   };
 }
 
-/** What the change out of scene n is: its name, and which way it runs. For the checks. */
-export function changeOf(n) {
-  const found = transformOf(n);
-  return found ? { kind: found.change.kind, way: found.way } : { kind: 'mirrors', way: opensOut(n) ? -1 : 1 };
-}
-
 /** What a frame shows: one scene at rest, two with only the mirrors on the move, or two with their textures morphing. */
 export const STAGE = { REST: 0, MIRRORS: 1, MORPH: 2 };
 

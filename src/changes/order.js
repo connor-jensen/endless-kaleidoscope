@@ -11,7 +11,7 @@
 //   - of what is left, what was seen lately is less likely, layouts as well as kinds, and two of one group (they move alike) seldom follow one another
 //   - a scene lies between two changes. So its settings are drawn until they fit the first, and are only kept if there is a way on from there
 
-import { FAMILY, scene, shapeOf, textureFor, travelOf, clash, pins, isPinned } from '../scenes.js';
+import { FAMILY, scene, shapeOf, textureFor, travelOf, TRAVEL, clash, pins, isPinned } from '../scenes.js';
 import { RECIPE } from '../materials.js';
 import { known, put, drop, entryAt } from '../series.js';
 import { rnd, between } from '../random.js';
@@ -27,7 +27,7 @@ const ODDS = {
   [MIRRORS]: 1,
 };
 /** How long a change takes, in seconds, from and to: any length, or what that kind needs. If it does not fit at that length it may take longer, up to LONGEST. */
-const SECONDS = [76, 125], NEEDS = {};
+const SECONDS = [76, 125], NEEDS = { tilt: [95, 125], wind: [105, 135] };
 const LONGEST = 150;
 /** How readily layouts are taken, against 1. Every other one can be reached from the room, which would have it be every second scene. */
 const LIKED = { [FAMILY.ROOM]: 0.3 };
@@ -50,12 +50,12 @@ const samplesOf = (fam, n) => {
   if (!probes.has(key)) probes.set(key, Array.from({ length: PROBES }, (_, i) => shapeOf(n, fam, RECIPE.VOID, i)));
   return probes.get(key);
 };
-/** Has `ask` called while the change out of scene n takes as long as any may. */
-function given(n, ask) {
-  const held = known(n), { long } = held ?? {};
-  if (held) held.long = LONGEST; else put(n, { n, start: 0, rest: 0, long: LONGEST });
+/** What `ask` says while the change out of scene n is taken to be this long. */
+function given(n, long, ask) {
+  const held = known(n);
+  put(n, { start: 0, rest: 0, ...held, n, long });
   const answer = ask();
-  if (held) held.long = long; else drop(n);
+  if (held) put(n, held); else drop(n);
   return answer;
 }
 
@@ -64,7 +64,7 @@ function reachOf(all, fam) {
   let reach = reaches.get(fam);
   if (reach) return reach;
   reaches.set(fam, reach = []);
-  given(PROBE, () => {
+  given(PROBE, LONGEST, () => {
     const from = samplesOf(fam, PROBE);
     for (const other of LAYOUTS) if (other !== fam) {
       const to = samplesOf(other, PROBE + 1);
@@ -88,8 +88,10 @@ function weighted(list, weight, r) {
 }
 
 const mirrors = { kind: MIRRORS };
+/** What a change is called, for telling whether two are alike. Where mirrors arrive that goes by how they travel. */
+export const nameOf = ({ change, travel }) => change?.kind ?? `${MIRRORS}, ${Object.keys(TRAVEL)[travel].toLowerCase()}`;
 
-/** @param {object[]} all the transformations there are. Returns what series.js wants: see chooseBy there. */
+/** @param {object[]} all the transformations there are. Returns what series.js wants: see chooseBy there. It yields wherever it may be left for a while, as some of what it asks takes long to answer. */
 export function dealer(all) {
   /** The transformations between a layout and any other that may be chosen. */
   const waysOf = (fam) => reachOf(all, fam).filter(({ change: { kind } }) => ODDS[kind] !== 0 || kind === pins().change);
@@ -101,14 +103,20 @@ export function dealer(all) {
     return count > 1 ? 1 : count === 0 ? LIKED_NO_WAY : LIKED_ONE_WAY * Math.min(1, ODDS[waysOf(fam)[0].change.kind] ?? USUAL) ** 0.5;      // (less if that one is not much liked)
   };
   /** Whether scene sc has a transformation to go on by, to some layout, and not of these kinds. to: the number of the scene it would go to. */
-  function leads(sc, to, kinds, layouts, only) {
+  function* leads(sc, to, kinds, layouts, only) {
     if (!only && (!kinds.includes(MIRRORS) || kindsOf(sc.fam) === 0)) return true;
-    const way = to > sc.n ? 1 : -1;
-    return given(Math.min(sc.n, to), () => waysOf(sc.fam).some(({ change, side, fam }) => (only ? change === only.change && (only.fam ?? fam) === fam : !kinds.includes(change.kind) && !layouts.includes(fam))
-      && Array.from({ length: DRAWS }, (_, i) => shapeOf(to, fam, RECIPE.VOID, i)).some((other) => (side > 0 ? change.fits(sc, other) : change.fits(other, sc)))));
+    for (const { change, side, fam } of waysOf(sc.fam)) {
+      if (only ? change !== only.change || (only.fam ?? fam) !== fam : kinds.includes(change.kind) || layouts.includes(fam)) continue;
+      for (let draw = 0; draw < DRAWS; draw++) {
+        const other = shapeOf(to, fam, RECIPE.VOID, draw);
+        if (given(Math.min(sc.n, to), LONGEST, () => (side > 0 ? change.fits(sc, other) : change.fits(other, sc)))) return true;
+        yield;
+      }
+    }
+    return false;
   }
 
-  return function choose(n, way) {
+  return function* choose(n, way) {
     const r = (salt) => rnd(n, 2200 + salt), { pair, layout, change: asked } = pins(), wanted = all.find((c) => c.kind === asked);
     const pinned = pair ? pair[isPinned(n) ? 0 : 1] : layout !== undefined && isPinned(n) ? layout : undefined;
     const restOf = (fam) => {
@@ -140,7 +148,7 @@ export function dealer(all) {
       * (wentBy === kind ? 0.3 : 1) * (kind === MIRRORS && kindsOf(from.fam) > 1 ? 0.04 : 1);
 
     /** Tries to have scene n be of a layout, reached by one kind of change. */
-    function settle({ change, side, fam }, strict, anyhow = false) {
+    function* settle({ change, side, fam }, strict, anyhow = false) {
       const { rest: rested } = beside, texture = textureFor(n, fam, beside.texture), rest = restOf(fam), [least, most] = NEEDS[change.kind] ?? SECONDS;
       const moving = change === mirrors;
       for (let draw = 0; draw < DRAWS; draw++) {
@@ -156,15 +164,12 @@ export function dealer(all) {
           if (!anyhow && mine && !mine.change && (way > 0 ? !mine.opens && opens : mine.opens && !opens)) continue;
           if (!anyhow && travels.slice(0, 2).includes(entry.found.travel)) continue;
         } else {
-          put(n, entry);
-          leaving.long = long;
-          const fits = side > 0 ? change.fits(from, sc) : change.fits(sc, from);
-          leaving.long = undefined;
-          drop(n);
+          const fits = given(at, long, () => (side > 0 ? change.fits(from, sc) : change.fits(sc, from)));
+          yield;
           if (!fits) continue;
         }
+        if (strict && !(yield* leads(sc, n + way, [change.kind, lastKinds[0]], [from.fam, fam], ahead))) continue;
         put(n, entry);
-        if (strict && !leads(sc, n + way, [change.kind, lastKinds[0]], [from.fam, fam], ahead)) { drop(n); continue; }
         Object.assign(leaving, { long, change: moving ? null : change, way: moving ? (entry.found.opens ? -1 : 1) : side * way, opens: moving && entry.found.opens, travel: moving ? entry.found.travel : undefined });
         delete entry.found;
         return true;
@@ -172,7 +177,7 @@ export function dealer(all) {
       return false;
     }
 
-    const everywhere = [...waysOf(from.fam), ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
+    const everywhere = [...waysOf(from.fam), ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam) && !(stranded && kindsOf(fam) === 0)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
     let tries = 0;
     for (const { rests, strict } of [{ rests: 1, strict: true }, { rests: 0.5, strict: true }, { rests: 0, strict: true }, { rests: 0, strict: false }]) {
       const away = (fam) => pinned !== undefined || ago(layouts, fam) > Math.max(2, Math.round(rests * (RESTS_OF[fam] ?? RESTS)));
@@ -181,13 +186,13 @@ export function dealer(all) {
         const by = [...new Set(open.map((o) => o.change))], best = (change) => Math.max(...open.filter((o) => o.change === change).map((o) => weightOf(o.fam, o.change.kind)));
         const change = weighted(by, (c) => weightOfKind(c) * Math.sqrt(best(c)), r(200 + tries)), choice = weighted(open.filter((o) => o.change === change), (o) => weightOf(o.fam, o.change.kind), r(300 + tries));
         tries++;
-        if (settle(choice, strict)) return;
+        if (yield* settle(choice, strict)) return;
         open = open.filter((o) => o !== choice);
       }
     }
     // Nothing fits by the rules: the mirrors arrive, which they can between any two layouts that do not clash
     const any = everywhere.filter((o) => o.change === mirrors);
-    settle(weighted(any, (o) => weightOf(o.fam, o.change.kind), r(400)), false, true);
+    yield* settle(weighted(any, (o) => weightOf(o.fam, o.change.kind), r(400)), false, true);
     known(at).forced = !pair && !must;
   };
 }

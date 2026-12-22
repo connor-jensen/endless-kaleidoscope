@@ -3,19 +3,19 @@
 
 import { frameAt, buildFor, buildsOf } from '../src/frame.js';
 import { placeOf, journeyAt, secondsAt } from '../src/timeline.js';
-import { scene } from '../src/scenes.js';
+import { lookAhead } from '../src/series.js';
 
 /** The clock. The picture follows from it and from nothing else: see timeline.js. */
 let seconds = 0;
 
-/** Jumps to a position in the journey. Scenes are chained from scene 0, so walk there instead of recursing all the way back. */
-function start(position) {
-  for (let n = 0; n <= position; n++) scene(n);
-  seconds = secondsAt(position);
-}
+/** Jumps to a position in the journey. */
+function start(position) { seconds = secondsAt(position); }
 
-/** Moves on by dt seconds. */
-function advance(dt) { seconds += dt; }
+/** Moves on by dt seconds, and goes on a little with choosing the scenes to come. The camera looks at the ones after the next. */
+function advance(dt) {
+  seconds += dt;
+  lookAhead(placeOf(seconds).n + 6);
+}
 
 /**
  * Packs one frame into `out`, four floats to a slot. Uniforms in shader-head.metal reads it back in the same order.

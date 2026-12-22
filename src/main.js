@@ -8,6 +8,7 @@ import { clamp01 } from './math.js';
 import { createRenderer } from './renderer.js';
 import { frameAt, buildFor, buildsOf } from './frame.js';
 import { placeOf, journeyAt, secondsAt } from './timeline.js';
+import { lookAhead } from './series.js';
 import { createClock } from './clock.js';
 import { scene, pin, FAMILY } from './scenes.js';
 import { RECIPE } from './materials.js';
@@ -24,11 +25,9 @@ const pair = params.get('pair')?.split(',').map((name) => named(FAMILY, name.tri
 // ?change=turn&pair=blocks,room has the changes out of odd-numbered scenes be that transformation: see changes/index.js
 pin({ change: params.get('change') ?? undefined, layout: named(FAMILY, params.get('layout')), texture: named(RECIPE, params.get('texture')), pair: pair?.length === 2 && !pair.includes(undefined) ? pair : undefined });
 
-// Every visit opens at a random scene, from as many as the screensaver chooses between. Scenes are chained from scene 0,
-// so walk there instead of recursing all the way back.
+// Every visit opens at a random scene, from as many as the screensaver chooses between.
 const OPENINGS = 400;
 const opening = params.has('journey') ? Number(params.get('journey')) || 0 : 1 + Math.floor(Math.random() * OPENINGS);
-for (let n = 0; n < opening; n++) scene(n);
 
 let seconds = secondsAt(opening);
 let preparedFor = null;          // the scene whose shaders were last asked for
@@ -120,6 +119,8 @@ function draw() {
 }
 
 // ---------- loop ----------
+/** How many scenes ahead are chosen, a little at each frame. The camera looks at the ones after the next. */
+const AHEAD = 6;
 let last = 0, drewLastFrame = false;
 
 function frame(now) {
@@ -141,6 +142,7 @@ function frame(now) {
   }
 
   seconds += clock.take(dt, scrolledScreens(dt, now));
+  lookAhead(placeOf(seconds).n + AHEAD);
 
   // A still picture is not redrawn at all.
   if (clock.moving || owed || scrolledWithin(300, now)) {

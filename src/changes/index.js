@@ -19,7 +19,7 @@
 import { scene } from '../scenes.js';
 import { chooseBy, changeAfter } from '../series.js';
 import { wish } from '../camera.js';
-import { dealer } from './order.js';
+import { dealer, nameOf } from './order.js';
 import { CHANGES as straight } from './straight.js';
 import { CHANGES as round } from './round.js';
 import { CHANGES as eyes } from './eyes.js';
@@ -36,6 +36,9 @@ export function transformOf(n) {
 
 /** For the other changes, which way they go. False: the next scene's mirrors close in over this one. True: this scene's open out and uncover the next, which is the same change run backwards. */
 export const opensOut = (n) => changeAfter(n).opens;
+
+/** What the change out of scene n is: its name, and which way it runs. For the checks. */
+export const changeOf = (n) => ({ kind: nameOf(changeAfter(n)), way: changeAfter(n).way });
 
 wish((n) => {
   const found = transformOf(n);
