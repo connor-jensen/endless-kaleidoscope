@@ -371,7 +371,7 @@ function stateAt(n, seconds) {
       const on = plan.sc.fam === FAMILY.BLOCKS ? Math.round((a.turn - b.turn) / round) * round : a.turn - b.turn;
       const { x, y } = { x: a.ground[0] - b.ground[0], y: a.ground[1] - b.ground[1] }, shift = plan.motion.grounded && !movesFor(plan.sc).field && plan.goes !== 'home' ? [x, y] : [0, 0], seen = about(a, [b.ground[0] + shift[0], b.ground[1] + shift[1]]);
       const far = Math.hypot(seen.lean[0] - b.lean[0], seen.lean[1] - b.lean[1]) + CORNER * Math.hypot(a.zoom - b.zoom, a.turn - b.turn - on);
-      plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(60, by, far * 1.9 / 0.03)) };
+      plan.joins = { on, shift, long: Math.min(plan.t3 - plan.t0, Math.max(60, by, far * 1.9 / 0.02)) };
     }
     const { on, shift, long } = plan.joins, t = ease(plan.t0, plan.t0 + long, seconds);
     s.turn += on;
