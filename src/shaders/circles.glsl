@@ -421,29 +421,34 @@ bool unreel(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     f.back=f.q; f.size=r2/far*grown;
     return shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,1e9,first,s);
   }
-  // The room opens in the middle of every piece of glass and grows until it meets the lead, whatever shape that gives it. Then the lead gets thinner. Every other pane starts a little later
+  // The room opens along the mirrors in every pane, as thin rays that taper off towards the lead, and those widen until only a rim of glass is left along the lead. So whichever
+  // way it plays, what comes first follows lines that were there. The glass round the panes has no such mirror, and goes from its middle. Then the lead gets thinner. Every other
+  // pane starts a little later
   float open=uMove[1].y, glass=smoothstep(0.0,0.75,open), lead=1.0-smoothstep(0.6,1.0,open);
   if(mod(own,2.0)>0.5) glass=pow(glass,1.3);
-  float r=r0*pow(r1/r0,min(up,0.99999)), deep=min(0.5*(r1-r0),0.5*(r0+r1)*sin(turn))*(1.0-glass);
+  float r=r0*pow(r1/r0,min(up,0.99999));
   Layer window=B;
   window.p1.w*=lead;
   Fold f=roseAt(window,plainFold(),r,pane,true);
+  float ray=abs(f.back.y), deep=min(0.5*(r1-r0),0.5*(r0+r1)*sin(turn))*(1.0-glass), inside=ray<1e2 ? glass*(ray+f.edge)-ray : f.edge-deep;       // above 0 in the room
   vec2 larger=r*vec2(log(r1/r0)/tall,2.0*turn/it.y);
-  float fine=px*B.cam.w*max(larger.x,larger.y)*grown, half2=0.02*window.p1.w;       // half the width of the lead
-  if(open>=1.0 || glass>0.0 && f.edge>deep || glass>=1.0 && half2<fine){
+  float fine=px*B.cam.w*max(larger.x,larger.y)*grown, half2=0.02*window.p1.w, thin=ray<1e2 && glass<1.0 ? glass*(ray+f.edge) : 1e9;      // half the width of the lead, and of a ray
+  if(open>=1.0 || glass>0.0 && inside>0.0 && thin>=fine || glass>=1.0 && half2<fine){
     vec2 cell=A.p0.y>0.5 ? A.p0.x*vec2(1.0,A.p0.w) : 1.6329932*A.p0.x*vec2(0.8660254,1.0), corner=A.p0.y>0.5 ? 0.5*cell : vec2(0.9428090*A.p0.x,0.0), size=cell;
     if(A.p0.y>0.5 && mod(floor(uMove[1].x/1.5707963+0.5),2.0)>0.5) size=size.yx;
     vec2 seat=vec2(low+0.5*high,0.5*slid+wide*own)*size, step2=vec2(high,wide)*size, most=step2/(vec2(tall,it.y)*sqrt(glass));
     Fold c=foldRoom(A,corner+rot(-uMove[1].x)*(seat+vec2(up-0.5,pane-own)*step2/sqrt(glass)));
     c.size=max(most.x,most.y)*grown;
-    if(open<1.0) c.edge=min(c.edge,(f.edge-deep)*min(most.x,most.y)/max(larger.x,larger.y)/max(lead,1e-3));
+    if(open<1.0) c.edge=min(c.edge,inside*min(most.x,most.y)/max(larger.x,larger.y)/max(lead,1e-3));
     if(!shown(A,uStyle[0],0.0,c,px*B.cam.w,rad,roomIn(A),first,s)) return false;
     // Lead too thin for a pixel to hit is a line that gets fainter, or it would break up into specks
     if(open<1.0 && half2<fine) s.F.dark=max(s.F.dark,0.9*half2/fine*(1.0-smoothstep(0.5*fine,1.5*fine,f.edge)));
     return true;
   }
   f.back=f.q; f.size=max(larger.x,larger.y)*grown;
-  return shown(window,uStyle[1],1.0,f,px*B.cam.w,rad,1e9,first,s);
+  if(!shown(window,uStyle[1],1.0,f,px*B.cam.w,rad,1e9,first,s)) return false;
+  if(thin<fine) s.F.dark=max(s.F.dark,0.9*thin/fine*(1.0-smoothstep(0.5*fine,1.5*fine,ray)));        // so does a ray that is as thin
+  return true;
 }
 
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){

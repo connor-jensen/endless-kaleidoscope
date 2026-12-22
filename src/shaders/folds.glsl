@@ -1346,6 +1346,7 @@ Fold roseAt(Layer L, Fold f, float r, float a, bool counted){
   f.edge=max(edge-L.p1.w*0.02,0.0);
   f.order=clamp(f.edge/(0.8*room),0.0,1.0);                // the new glass comes in from the lead
   float part=2.4*ring+(within>0.0 ? 0.0 : 1.2);
+  if(counted) f.back=within>0.0 ? q : vec2(0.0,1e3);         // for circles.glsl: where it is in the pane, with a mirror along x
   f.q=q+0.9*vec2(cos(part),sin(part));                     // a different part of the texture for every ring. They cannot be far apart: the texture turns, and far from the middle that is fast
   f.odd=within>0.0 ? (shape>1.5 && shape<4.5 ? mod(pane,2.0) : 0.0) : 1.0;
   f.tint=mix(1.0, within>0.0 ? 1.08 : 0.66, smoothstep(0.0,0.03,f.edge));
