@@ -188,7 +188,7 @@ export function dealer(all) {
       return false;
     }
 
-    // One that joins two layouts whichever comes first is played as it is written, not backwards. (`wind` can only be played that way)
+    // One that joins two layouts whichever comes first is played as it is written, not backwards.
     const ways = waysOf(from.fam), forward = ways.filter(({ change, side, fam }) => side === way || !ways.some((o) => o.change === change && o.fam === fam && o.side === way));
     const everywhere = [...forward, ...LAYOUTS.filter((fam) => pinned !== undefined || !clash(fam, from.fam) && !(stranded && kindsOf(fam) === 0)).map((fam) => ({ change: mirrors, fam }))].filter(({ fam }) => pinned === undefined ? fam !== layout : fam === pinned);
     let tries = 0;

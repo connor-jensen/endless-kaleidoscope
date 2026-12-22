@@ -11,16 +11,6 @@
 // crossing one of the lines across it steps over that side. So a place on the ground, between the lines, stands for a corner, the place where two lines cross for a
 // tile. To find the tile at a point is to find the crossing that lies furthest towards it, from corner to corner till it fits.
 
-// The axis i of a tiling of squares so long, with a corner at `from`, and lying on the ground as (turn and scale, offset)
-// v: its side on the ground. at: which line of it the origin is between, as a fraction. apart: how far its lines are from one another, times the length of v
-void axisOf(float long1, vec2 from, vec4 lie, int i, out vec2 v, out float at, out float apart){
-  float size=dot(lie.xy,lie.xy);
-  vec2 u=i==0 ? vec2(1.0,0.0) : vec2(0.0,1.0);
-  v=long1*vec2(lie.x*u.x+lie.y*u.y, lie.x*u.y-lie.y*u.x)/size;
-  at=-dot(lie.zw-from,u)/long1;
-  apart=long1*long1/size;
-}
-
 struct Woven {
   vec2 a;         // the corners of A and of B that the point belongs with, on the ground
   vec2 b;
@@ -32,108 +22,111 @@ struct Woven {
 };
 float cross2(vec2 a, vec2 b){ return a.x*b.y-a.y*b.x; }
 
-// The axes of both tilings, A's two first. near: where the middle between the two lines round this place is, along v, seen from `spot`. wide: how far the lines are apart, long1: the length of v
-vec2 axisV[4];
-float axisNear[4], axisWide[4], axisLong[4];
+// The axes of both tilings, A's two first, one in each part of these: arrays that are looked into by a number are slow. axisX and axisY: the sides themselves. axisNear: where the middle between
+// the two lines round this place is, along the side, seen from `spot`. axisWide: how far the lines are apart. axisLong: how long the side is
+vec4 axisX, axisY, axisNear, axisWide, axisLong;
 vec2 spot, cornerA, cornerB;                       // a place on the ground, and the corners it stands for
 
 // Finds the corner of a tiling that place c stands for
-vec2 cornerAt(vec2 c, bool isB, float long1, vec2 from, vec4 lie){
-  int start=isB ? 2 : 0;
-  vec2 o=from-lie.zw, corner=vec2(lie.x*o.x+lie.y*o.y, lie.x*o.y-lie.y*o.x)/dot(lie.xy,lie.xy);
-  for(int i=0;i<2;i++){
-    float at, apart;
-    vec2 v;
-    axisOf(long1,from,lie,i,v,at,apart);
-    float k=floor(dot(c,v)/apart-at+0.5);
-    axisV[start+i]=v; axisWide[start+i]=apart; axisLong[start+i]=length(v);
-    corner+=k*v;
-    axisNear[start+i]=(k+at)*apart-dot(spot,v);
-  }
-  if(isB) cornerB=corner; else cornerA=corner;
-  return corner;
+void cornerAt(vec2 c, bool isB, float long1, vec2 from, vec4 lie){
+  float size=dot(lie.xy,lie.xy), l=long1/size, apart=long1*l;
+  vec2 o=from-lie.zw, corner=vec2(lie.x*o.x+lie.y*o.y, lie.x*o.y-lie.y*o.x)/size, X=l*vec2(lie.x,lie.y), Y=l*vec2(-lie.y,lie.x), at=o/long1;
+  vec2 k=floor((c.x*X+c.y*Y)/apart-at+0.5), near=(k+at)*apart-(spot.x*X+spot.y*Y);
+  corner+=vec2(dot(k,X),dot(k,Y));
+  float along=length(vec2(X.x,Y.x));
+  if(isB){ axisX.zw=X; axisY.zw=Y; axisNear.zw=near; axisWide.zw=vec2(apart); axisLong.zw=vec2(along); cornerB=corner; }
+  else { axisX.xy=X; axisY.xy=Y; axisNear.xy=near; axisWide.xy=vec2(apart); axisLong.xy=vec2(along); cornerA=corner; }
 }
-// Of the lines round this place, of the axes from `start` on, the two that cross furthest towards r. r lies between the sides that they step over, L to its left and R to its right,
+// Of the lines round this place, of the axes that `which` is 1 for, the two that cross furthest towards r. r lies between the sides that they step over, one to its left and one to its right,
 // and is so much of the one and so much of the other. (Of every two that r lies between, the crossing is no nearer than the true one. So the nearest is it.)
-vec2 towards(vec2 r, int start, int end, out int l, out int k){
-  float best=1e18, way[4];
+// left and right: 1 for that axis and 0 for the others. way: on which side of r each axis lies. The step to the left goes way times its side, and the one to the right goes the other way
+vec2 towards(vec2 r, vec4 which, out vec4 left, out vec4 right, out vec4 way){
+  vec4 c=r.x*axisY-r.y*axisX;
+  way=step(vec4(0.0),c)*2.0-1.0;
+  c=abs(c);
+  vec4 farL=0.5*axisWide+way*axisNear, farR=0.5*axisWide-way*axisNear, one=vec4(1.0,0.0,0.0,0.0);
+  float best=1e18;
   vec2 much=vec2(0.0);
-  l=start; k=start;
-  for(int i=start;i<end;i++) way[i]=cross2(r,axisV[i])>=0.0 ? 1.0 : -1.0;
-  for(int i=start;i<end;i++){
-    vec2 L=way[i]*axisV[i];
-    float far=way[i]*axisNear[i]+0.5*axisWide[i], c=cross2(r,L);
-    for(int j=start;j<end;j++){
-      vec2 R=-way[j]*axisV[j];
-      float d=cross2(R,L);
-      if(d<1e-3*axisLong[i]*axisLong[j]) continue;         // the same axis, or one that runs alongside
-      vec2 m=vec2(cross2(R,r),c)/d;
-      float here=m.x*far+m.y*(0.5*axisWide[j]-way[j]*axisNear[j]);
-      if(here<best){ best=here; l=i; k=j; much=m; }
+  left=one; right=one;
+  for(int i=0;i<4;i++){
+    if(dot(one,which)>0.5){
+      float ci=dot(one,c);
+      vec4 d=dot(one,way)*way*(dot(one,axisX)*axisY-dot(one,axisY)*axisX), good=which*step(1e-3*dot(one,axisLong)*axisLong,d);      // not the same axis, nor one that runs alongside
+      vec4 here=mix(vec4(1e18),(c*dot(one,farL)+ci*farR)/max(d,vec4(1e-12)),good);
+      float least=min(min(here.x,here.y),min(here.z,here.w));
+      if(least<best){
+        best=least;
+        left=one;
+        right=here.x<=least ? vec4(1.0,0.0,0.0,0.0) : here.y<=least ? vec4(0.0,1.0,0.0,0.0) : here.z<=least ? vec4(0.0,0.0,1.0,0.0) : vec4(0.0,0.0,0.0,1.0);
+        much=vec2(dot(right,c),ci)/dot(right,d);
+      }
     }
+    one=one.wxyz;
   }
   return much;
 }
-// Steps from this place's corner to the next, over one of its sides: +1 or -1 times axis i
-void stepOver(int i, float way){
-  vec2 v=way*axisV[i];
-  if(i<2) cornerA+=v; else cornerB+=v;
-  axisNear[i]+=way*axisWide[i];
+vec2 sideOf(vec4 axis){ return vec2(dot(axis,axisX),dot(axis,axisY)); }
+// Steps from this place's corner to the next, over one of its sides: `by` is 1 or -1 for that axis
+void stepOver(vec4 by){
+  cornerA+=vec2(dot(by.xy,axisX.xy),dot(by.xy,axisY.xy));
+  cornerB+=vec2(dot(by.zw,axisX.zw),dot(by.zw,axisY.zw));
+  axisNear+=by*axisWide;
 }
 
 // x: the point, on the ground's way up. grown: how large tiles of A and of B are now
 Woven woven(vec2 x, vec2 grown, float longA, vec4 lieA, float longB, vec4 lieB, vec4 from2){
   spot=x/(grown.x+grown.y);
+  axisX=vec4(0.0); axisY=vec4(0.0); axisNear=vec4(0.0); axisWide=vec4(0.0); axisLong=vec4(0.0);
   // Begin with the larger of the two alone, as if the other's tiles were too small to tell apart. That gets close to the right place at once
   bool bigB=grown.y>grown.x;
   float large=max(grown.x,grown.y), small=min(grown.x,grown.y);
-  vec2 corner=bigB ? cornerAt(spot,true,longB,from2.zw,lieB) : cornerAt(spot,false,longA,from2.xy,lieA), c=spot;
-  int start=bigB ? 2 : 0, end=bigB ? 4 : 2, l=0, k=0;
+  if(bigB) cornerAt(spot,true,longB,from2.zw,lieB); else cornerAt(spot,false,longA,from2.xy,lieA);
+  vec2 c=spot;
+  vec4 which=bigB ? vec4(0.0,0.0,1.0,1.0) : vec4(1.0,1.0,0.0,0.0), left, right, way;
   for(int turn=0;turn<4;turn++){
-    corner=bigB ? cornerB : cornerA;
-    vec2 free=(x-large*corner)/small, d=free-corner;
+    vec2 corner=bigB ? cornerB : cornerA, free=(x-large*corner)/small, d=free-corner;
     c=free;
-    towards(d,start,end,l,k);
-    vec2 L=cross2(d,axisV[l])>=0.0 ? axisV[l] : -axisV[l], R=cross2(d,axisV[k])>=0.0 ? -axisV[k] : axisV[k];
-    float wayL=dot(L,axisV[l])>0.0 ? 1.0 : -1.0, wayR=dot(R,axisV[k])>0.0 ? 1.0 : -1.0;
-    float pastL=dot(L,free-spot)-wayL*axisNear[l]-0.5*axisWide[l], pastR=dot(R,free-spot)-wayR*axisNear[k]-0.5*axisWide[k];
+    towards(d,which,left,right,way);
+    float wayL=dot(left,way), wayR=-dot(right,way);
+    vec2 L=wayL*sideOf(left), R=wayR*sideOf(right);
+    float pastL=dot(L,free-spot)-wayL*dot(left,axisNear)-0.5*dot(left,axisWide), pastR=dot(R,free-spot)-wayR*dot(right,axisNear)-0.5*dot(right,axisWide);
     if(pastL<=0.0 && pastR<=0.0) break;
     // the place nearest to `free` that is still this side of both lines
     vec2 onL=free-L*max(pastL,0.0)/dot(L,L), onR=free-R*max(pastR,0.0)/dot(R,R);
     if(dot(R,onL-free)+pastR<=1e-6) c=onL;
     else if(dot(L,onR-free)+pastL<=1e-6) c=onR;
     else { float D=cross2(L,R); c=free-vec2(pastL*R.y-pastR*L.y, L.x*pastR-R.x*pastL)/D; }
-    vec2 left=small*(free-c)/large;
-    float D=cross2(R,L), X=cross2(R,left)/D, Y=cross2(left,L)/D;
+    vec2 rest=small*(free-c)/large;
+    float D=cross2(R,L), X=cross2(R,rest)/D, Y=cross2(rest,L)/D;
     if(max(X,Y)<=1.0) break;
-    if(X>=Y) stepOver(l,wayL); else stepOver(k,wayR);
+    stepOver(X>=Y ? wayL*left : wayR*right);
   }
   if(bigB) cornerAt(c,false,longA,from2.xy,lieA); else cornerAt(c,true,longB,from2.zw,lieB);
 
-  Woven f=Woven(cornerA,cornerB,9.0,1e3,1e3,0.0,1e3);
+  vec4 size=grown.xxyy;
+  float gl=1.0, gk=1.0, X=0.0, Y=0.0, wayL=1.0, wayR=1.0;
   for(int turn=0;turn<12;turn++){
-    vec2 r=x-grown.x*cornerA-grown.y*cornerB, much=towards(r,0,4,l,k);
-    bool lA=l<2, kA=k<2;
-    float gl=lA ? grown.x : grown.y, gk=kA ? grown.x : grown.y, X=much.x/gl, Y=much.y/gk;
-    float wayL=cross2(r,axisV[l])>=0.0 ? 1.0 : -1.0, wayR=cross2(r,axisV[k])>=0.0 ? -1.0 : 1.0;
-    if(max(X,Y)<=1.0){
-      vec2 L=wayL*axisV[l], R=wayR*axisV[k];
-      f.a=cornerA; f.b=cornerB;
-      float area=abs(cross2(L,R))*gl*gk, hx=area/(gk*axisLong[k]), hy=area/(gl*axisLong[l]);       // how wide the piece is, either way
-      f.thin=min(hx,hy);
-      if(lA==kA){ f.kind=lA ? 0.0 : 1.0; return f; }
-      float dx=min(X,1.0-X)*hx, dy=min(Y,1.0-Y)*hy;       // how far from the sides along R, and from those along L
-      // Near a side of A the strip shows A, going on from there, and near a side of B it shows B
-      bool showA=lA ? dy<dx : dx<dy;
-      f.kind=showA ? 2.0 : 3.0;
-      f.seam=0.6*abs(dy-dx);
-      if(showA==lA){ f.fold=abs(Y-0.5)*hy; f.slip=abs(dot(L,R))*gk/axisLong[l]; if(Y>0.5){ if(kA) f.a+=R; else f.b+=R; } }
-      else { f.fold=abs(X-0.5)*hx; f.slip=abs(dot(L,R))*gl/axisLong[k]; if(X>0.5){ if(lA) f.a+=L; else f.b+=L; } }
-      return f;
-    }
-    if(X>=Y) stepOver(l,wayL); else stepOver(k,wayR);
+    vec2 much=towards(x-grown.x*cornerA-grown.y*cornerB,vec4(1.0),left,right,way);
+    gl=dot(left,size); gk=dot(right,size); X=much.x/gl; Y=much.y/gk; wayL=dot(left,way); wayR=-dot(right,way);
+    if(max(X,Y)<=1.0) break;
+    stepOver(X>=Y ? wayL*left : wayR*right);
   }
-  return f;                                        // never seen
+  Woven f=Woven(cornerA,cornerB,0.0,1e3,1e3,0.0,1e3);
+  bool lA=left.x+left.y>0.5, kA=right.x+right.y>0.5;
+  vec2 L=wayL*sideOf(left), R=wayR*sideOf(right);
+  float longL=dot(left,axisLong), longR=dot(right,axisLong), area=abs(cross2(L,R))*gl*gk, hx=area/(gk*longR), hy=area/(gl*longL);       // how wide the piece is, either way
+  f.thin=min(hx,hy);
+  if(lA==kA) f.kind=lA ? 0.0 : 1.0;
+  else {
+    float dx=min(X,1.0-X)*hx, dy=min(Y,1.0-Y)*hy;       // how far from the sides along R, and from those along L
+    // Near a side of A the strip shows A, going on from there, and near a side of B it shows B
+    bool showA=lA ? dy<dx : dx<dy;
+    f.kind=showA ? 2.0 : 3.0;
+    f.seam=0.6*abs(dy-dx);
+    if(showA==lA){ f.fold=abs(Y-0.5)*hy; f.slip=abs(dot(L,R))*gk/longL; if(Y>0.5){ if(kA) f.a+=R; else f.b+=R; } }
+    else { f.fold=abs(X-0.5)*hx; f.slip=abs(dot(L,R))*gl/longR; if(X>0.5){ if(lA) f.a+=L; else f.b+=L; } }
+  }
+  return f;
 }
 vec2 onto(vec4 lie, vec2 c){ return vec2(lie.x*c.x-lie.y*c.y, lie.y*c.x+lie.x*c.y)+lie.zw; }
 
@@ -150,16 +143,15 @@ bool weave(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   }
   Woven f=woven(x,grown,uMove[1].z,lieA,uMove[4].x,lieB,uMove[5]);
   bool isA=f.kind<0.5 || abs(f.kind-2.0)<0.5;
-  Layer L=B;
-  if(isA) L=A;
   float shrunk=px*(isA ? length(lieA.xy)/grown.x : length(lieB.xy)/grown.y);
-  s.crowding=max(0.8*px/f.thin*step(1.5,f.kind), 2.0*shrunk*L.mat.w);
+  // Four looks will do for a strip as thin as a hair, and nine for the smallest tiles. (Their textures are drawn for a pixel this large as it is. More looks took twice as long, and next to a picture
+  // with sixteen of them everywhere it came out no nearer)
+  s.crowding=max(min(0.8*px/f.thin,0.23)*step(1.5,f.kind), min(shrunk*(isA ? A.mat.w : B.mat.w),0.35));
   if(first && s.crowding>0.12) return false;
-  vec2 y=isA ? onto(lieA,(x-grown.y*f.b)/grown.x) : onto(lieB,(x-grown.x*f.a)/grown.y);
-  Fold at=fold(L,y);
   s.w=t;
-  if(isA){ s.F=fields(L,uStyle[0],at,shrunk,rad,1.0); s.style=uStyle[0]; }
-  else { s.F=fields(L,uStyle[1],at,shrunk,rad,1.0); s.style=uStyle[1]; }
+  // (Each by its own name. With the one that shows put into a variable first, as `fan` has it, this was a twentieth slower to draw)
+  if(isA){ s.F=fields(A,uStyle[0],fold(A,onto(lieA,(x-grown.y*f.b)/grown.x)),shrunk,rad,1.0); s.style=uStyle[0]; }
+  else { s.F=fields(B,uStyle[1],fold(B,onto(lieB,(x-grown.x*f.a)/grown.y)),shrunk,rad,1.0); s.style=uStyle[1]; }
   s.F.blend=1.0;
   float seen=smoothstep(2.0*px,7.0*px,f.thin);     // strips thinner than that go on just as the tiles beside them do
   s.F.dark=over(s.F.dark, line(f.seam,min(0.007,0.12*f.thin),1.4*px,1.0)*seen);

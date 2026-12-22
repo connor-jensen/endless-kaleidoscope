@@ -195,12 +195,12 @@ function tradeOf(n, r, floor, from, to, scenes, mirrors = true) {
  * Finds the way of the front, such that as much of the screen changes hands in one moment as in the next, however much of it is close to an eye. at(t): the floor, and
  * sizeAt(floor, p): how large a step is on it at p. Before and after, the front is out of reach of everything. `alone`: until when, and from when, only one of the two scenes shows.
  */
-function runs(trade, at, sizeAt, corner) {
+function* runs(trade, at, sizeAt, corner) {
   const { from, to, out, soft, both } = trade, track = [], ends = [], points = [[0, 0]], N = 80;
   for (let k = 0; k < 24; k++) for (const share of [0.3, 0.55, 0.8, 1]) points.push(polar(share * corner, k * TURN / 24));
   const seen = at((from + to) / 2);
   // tiles of which only two or three are on screen would be left as so many lone blocks
-  if (trade.instead && middling(points.map((p) => sizeAt(seen, p))) < SMALL) { Object.assign(trade, trade.instead, { instead: null }); return runs(trade, at, sizeAt, corner); }
+  if (trade.instead && middling(points.map((p) => sizeAt(seen, p))) < SMALL) { Object.assign(trade, trade.instead, { instead: null }); return yield* runs(trade, at, sizeAt, corner); }
   trade.middle = both ? middling(points.map((p) => outward(sizeAt(seen, p)))) : 0;
   for (let i = 0; i <= N; i++) {
     const t = i / N, now = at(Math.min(1 - 1e-4, Math.max(1e-4, t))), there = points.map((p) => fromEnds(outward(sizeAt(now, p)), trade.middle)), least = Math.min(...there), most = Math.max(...there);
@@ -216,6 +216,7 @@ function runs(trade, at, sizeAt, corner) {
     track.push(lerp(shut, wide, (lo + hi) / 2));
     // (however near an eye a pixel is, and a little beyond the points looked at)
     ends.push([Math.min(least, fromEnds(0, trade.middle)) - 0.05, Math.max(most, both ? -0.15 : most) + 0.1]);
+    yield;
   }
   for (let k = 0; k < 6; k++) for (let i = 1, before = track[0]; i < N; i++) { const own = track[i]; track[i] = (before + 2 * own + track[i + 1]) / 4; before = own; }
   trade.track = track;
@@ -236,14 +237,46 @@ function tradeFor(trade, t) {
 const buildAt = ({ alone: [until, since] }, t, first) => (t < until ? first : t > since ? first + 2 : first + 1);
 
 // ---------- one change ----------
-const plans = new WeakMap();
 const STEPS = 160;
+const plans = new Map(), MOST_PLANS = 24;
+/** The sizes that a screen may be planned for, the usual ones first: see createScreen in frame.js. */
+const CORNERS = [1.9, 2.05, 2.45, 1.7, 2.8, 3.2, 4.4, 7];
+let drawnFor = null;                                        // the one of the last picture
 
+/** The plan of one change on one screen, as far as it has been worked out: { a, b, work, plan }. */
+function planned(a, b, corner, kind) {
+  const key = `${a.n},${b.n},${kind},${corner}`, known = plans.get(key);
+  if (known?.a === a && known.b === b) return known;
+  const made = { a, b, work: (kind === 'wind' ? winding : planning)(a, b, corner, kind), plan: null };
+  plans.delete(key);
+  plans.set(key, made);
+  if (plans.size > MOST_PLANS) plans.delete(plans.keys().next().value);
+  return made;
+}
+/** Goes on with it a little. True once it is done. */
+function further(made) {
+  if (made.plan) return true;
+  const { done, value } = made.work.next();
+  if (done) made.plan = value;
+  return done;
+}
 /** Everything about one change that is settled once. */
 function planOf(a, b, corner, kind = 'curl') {
+  const made = planned(a, b, corner, kind);
+  while (!further(made));
+  return made.plan;
+}
+/** Does that ahead of time, a little at each step. Until something has been drawn nobody knows how large the screen is. So then it is done for one size after another. */
+function inSteps(kind) {
+  return (a, b) => {
+    const left = drawnFor ? [drawnFor] : [...CORNERS];
+    return { step: () => { if (further(planned(a, b, left[0], kind))) left.shift(); return !left.length; } };
+  };
+}
+
+/** Works it out, a little between one yield and the next: some 20 ms in all. */
+function* planning(a, b, corner, kind) {
   const opens = kind === 'open';
-  const held = plans.get(b);
-  if (held?.a === a && held.corner === corner && held.kind === kind) return held;
   const n = Math.min(a.n, b.n), onward = a.n < b.n, r = (salt) => rnd(n, 3000 + salt), { change, end } = spanOf(n), secondsAt = (share) => lerp(change, end, onward ? share : 1 - share);
   const eyes = opens ? opening(b) : kind === 'bend' ? passing(b, corner) : EYES[b.fam](b), plan = { a, b, corner, kind, opens, eyes, near: 2, roll: between(0.45, 1, r(1)), step: 0, slip: homeward(b, viewOf(b.n, secondsAt(0.6))) };
   const meet = secondsAt(0.3), va = viewOf(a.n, meet), vb = viewOf(b.n, meet, plan.slip);
@@ -264,6 +297,7 @@ function planOf(a, b, corner, kind = 'curl') {
     const lean = -va.turn - mirrors.angle + quarter * QUARTER, way = opens ? angleOf(b.C) - lean : eyes.turnTo(vb, lean), size = seen.tight[0] - Math.log(unit) - (eyes.flat ? 0 : Math.log(Math.min(seen.long, plan.meet)));
     choices.push({ mirrors, wide, quarter, unit, from, again, fit, way, off: Math.abs(va.zoom - Math.log(wide) - size) + 3 * Math.abs(Math.log(fit)) + (eyes.size || eyes.flat ? 0.7 * Math.abs(way) : 0) });
   }
+  yield;
   const best = Math.min(...choices.map((c) => c.off));
   Object.assign(plan, pick(choices.filter((c) => c.off < best + 0.35), r(2)));
   plan.ribbons = [between(0, 0.15, r(4)), between(0.94, 1, r(5))];
@@ -271,28 +305,33 @@ function planOf(a, b, corner, kind = 'curl') {
   if (opens) {
     // the camera has far to go as it is, so the room should have little left to do
     const atRest = viewOf(b.n, secondsAt(1)), all = [];
-    for (const choice of choices) for (const { lock, off } of eyes.locksFor(atRest, choice.way, vb)) {
-      const { half, again } = choice.mirrors, it = { ...plan, ...choice, lock, deep: 0 };
-      it.deep = eyes.floor(atRest, { t: 1, plan: it }).small;
-      const { floorA, apart } = floorsOf(it, FLAT, { va, vb }), end = mul(eyes.around, polar(it.fit * it.wide, -it.quarter * QUARTER))[1];
-      // the room is held where it, too, looks the same turned half round at both ends of the opening
-      it.hold = (half - end + 0.5 * again * Math.round((floorA[1] * it.wide - half + end) / (0.5 * again))) / it.wide;
-      all.push({ it, off: off + 1.5 * choice.off + Math.hypot(nearest(apart, 2), it.hold - floorA[1]) * it.wide * Math.exp(-va.zoom) });
+    for (const choice of choices) {
+      yield;
+      for (const { lock, off } of eyes.locksFor(atRest, choice.way, vb)) {
+        const { half, again } = choice.mirrors, it = { ...plan, ...choice, lock, deep: 0 };
+        it.deep = eyes.floor(atRest, { t: 1, plan: it }).small;
+        const { floorA, apart } = floorsOf(it, FLAT, { va, vb }), end = mul(eyes.around, polar(it.fit * it.wide, -it.quarter * QUARTER))[1];
+        // the room is held where it, too, looks the same turned half round at both ends of the opening
+        it.hold = (half - end + 0.5 * again * Math.round((floorA[1] * it.wide - half + end) / (0.5 * again))) / it.wide;
+        all.push({ it, off: off + 1.5 * choice.off + Math.hypot(nearest(apart, 2), it.hold - floorA[1]) * it.wide * Math.exp(-va.zoom) });
+      }
     }
+    yield;
     const least = Math.min(...all.map((c) => c.off));
     Object.assign(plan, pick(all.filter((c) => c.off < least + 0.25), r(2)).it);
   }
   plan.step = 2 * Math.round(floorsOf(plan, 0.5 * plan.shut, { va, vb }).apart / 2);
 
-  // Pace it by how far the picture moves, with both cameras held. (But as an eye opens, the spiral's own running into it or out of it is a good part of the way.)
-  const seenAt = (t) => (opens ? { va: viewOf(a.n, secondsAt(t)), vb: viewOf(b.n, secondsAt(t)) } : { va, vb });
+  // Pace it by how far the picture moves, with both cameras held. (But as an eye opens, the spiral's own running into it or out of it is a good part of the way, and round the point
+  // that a room is turned inside out round everything goes fastest where the camera adds the most to it.)
+  const seenAt = (t) => (opens || kind === 'curl' && !eyes.period.length ? { va: viewOf(a.n, secondsAt(t)), vb: viewOf(b.n, secondsAt(t), plan.slip) } : { va, vb });
   const points = [[0, 0]], speeds = [];
   for (let k = 0; k < 12; k++) for (const out of [0.55, 1]) points.push(polar(out * corner, k * TURN / 12));
   if (kind === 'curl') {
     // only once there is an eye to run out of or into
     const at = (t) => floorsOf(plan, t, { va: viewOf(a.n, secondsAt(t)), vb: viewOf(b.n, secondsAt(t), plan.slip) }), sizeAt = (now, p) => onFloor(plan, now, p)[1];
     plan.trade = tradeOf(n, r, { eyes, unit: plan.unit, quarter: plan.quarter }, eyes.period.length ? (eyes.size ? 0.7 : 1) * plan.shut : 0.45, 0.95, [a, b]);
-    runs(plan.trade, at, sizeAt, corner);
+    yield* runs(plan.trade, at, sizeAt, corner);
   }
   for (let i = 0; i <= STEPS; i++) {
     const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = floorsOf(plan, t - h, seenAt(t - h)), y = floorsOf(plan, t + h, seenAt(t + h));
@@ -305,9 +344,11 @@ function planOf(a, b, corner, kind = 'curl') {
       sum += (1 - open) * (Math.hypot(own[0], own[1] / x.fit) / slope / (2 * h)) ** 6 + open * (Math.hypot(...its) / slope / (2 * h)) ** 6;
     }
     speeds.push((sum / points.length) ** (1 / 6));
+    if (i % 2) yield;
   }
-  paced(plan, speeds);
-  plans.set(b, plan);
+  // Where a room's tiles have come to the size of the spiral's and go on the other way with those, the picture all but stands still for a moment. It must not rush through that, or it
+  // would be turned about in a second: so no moment counts for much less than those around it do
+  paced(plan, opens ? speeds.map((v, i) => { const around = speeds.slice(Math.max(0, i - 14), i + 15), least = 0.78 * around.reduce((sum, x) => sum + x, 0) / around.length; return (v + least + Math.hypot(v - least, 0.3 * least)) / 2; }) : speeds);
   return plan;
 }
 /** Has a change go through all it does evenly. speeds: how fast the picture would move at every step of the way if it did not. */
@@ -404,6 +445,7 @@ const curl = {
   fits: (a, b) => a.fam === F.ROOM && EYES[b.fam] !== undefined,
   // Close to one of several eyes, all the others are out of sight. So there the camera keeps from diving into one
   wish: (a, b, way) => { const near = EYES[b.fam](b).size ? { spot: {}, by: 0.5 } : 'free'; return way > 0 ? { from: 'free', to: near } : { from: near, to: 'free' }; },
+  plan: inSteps('curl'),
   frame: (moment) => drawn(moment, 33, 'curl'),
 };
 
@@ -413,6 +455,7 @@ const open = {
   kind: 'open', stages: [31, 31],
   fits: (a, b) => a.fam === F.ROOM && b.fam === F.SPIRAL && (a.four || a.across) && lasts(a, b) > 98,
   wish: (a, b, way) => (way > 0 ? { from: 'free', to: { spot: {}, by: 0.5 } } : { from: { spot: {}, by: 0.5 }, to: 'free' }),
+  plan: inSteps('open'),
   frame: (moment) => drawn(moment, 31, 'open'),
 };
 
@@ -420,10 +463,12 @@ const bend = {
   kind: 'bend', stages: [30, 30],
   fits: (a, b) => a.fam === F.ROOM && b.fam === F.VORTEX,
   wish: () => ({ from: 'free', to: 'free' }),
+  plan: inSteps('bend'),
   frame: (moment) => drawn(moment, 30, 'bend'),
 };
 
 function drawn({ a, b, share, seconds, corner }, stage, kind) {
+  drawnFor = corner;
   const plan = planOf(a, b, corner, kind), t = pathAt(plan, share), now = floorsOf(plan, t, { va: viewOf(a.n, seconds), vb: viewOf(b.n, seconds, plan.slip) });
   const { mirrors, wide, quarter, unit, from, again, eyes } = plan, far = now.long > FAR ? 1 : 0, M = polar(Math.exp(now.steep[0]), now.steep[1]), once = eyes.period.length ? 2 : 0;
   return { stage: plan.trade ? buildAt(plan.trade, t, stage) : stage, move: [
@@ -441,14 +486,12 @@ function drawn({ a, b, share, seconds, corner }, stage, kind) {
 // ran round it unrolls until it is flat. Then another one comes in, from wherever it likes, and winds it up
 // again. The textures change places round the first or the second, while the floor is wound up.
 const curled = (s) => s * s * (2 - s);                      // (coming to a rest where the floor is flat, as it bends another way afterwards)
-function windOf(a, b, corner) {
-  const held = plans.get(b);
-  if (held?.a === a && held.corner === corner && held.kind === 'wind') return held;
-  const { change, end } = spanOf(a.n), r = (salt) => rnd(a.n, 3000 + salt), near = 2, plan = { a, b, corner, kind: 'wind', step: 0 };
+function* winding(a, b, corner) {
+  const n = Math.min(a.n, b.n), onward = a.n < b.n, { change, end } = spanOf(n), secondsAt = (t) => lerp(change, end, onward ? t : 1 - t), r = (salt) => rnd(n, 3000 + salt), near = 2, plan = { a, b, corner, kind: 'wind', step: 0 };
   // They change places round one of the two eyes: the one that leaves, or the one that comes. A rosette's tiles are no mirror images, so it has to be round its own.
   const host = a.fam === F.ROSETTE ? 0 : b.fam === F.ROSETTE ? 1 : r(24) < 0.5 ? 0 : 1, guest = 1 - host;
   const sides = [a, b].map((sc, i) => {
-    const at = (s) => lerp(change, end, 0.5 + (i ? 0.5 : -0.5) * s), slip = homeward(sc, viewOf(sc.n, at(0.8))), eyes = EYES[sc.fam](sc);
+    const at = (s) => secondsAt(0.5 + (i ? 0.5 : -0.5) * s), slip = homeward(sc, viewOf(sc.n, at(0.8))), eyes = EYES[sc.fam](sc);
     const meet = corner + 0.1 + Math.max(...[0.3, 0.6, 0.8].map((s) => Math.hypot(...viewOf(sc.n, at(s), slip).middle))), goal = near / (near + meet);
     let shut = 0;
     while (curled(shut) < goal) shut += 1e-3;                // from here on its eye may be on screen
@@ -458,6 +501,7 @@ function windOf(a, b, corner) {
   // Which way everything lies when it is flat, and which mirrors of either are cut along: such that both are about as large, and rows of eyes need not turn far
   const all = [], start = TURN * r(22);
   for (let i = 0; i < 24; i++) for (const qa of [0, 1, 2, 3]) for (const qb of [0, 1, 2, 3]) {
+    if (qb % 2 === 0) yield;
     const lean = start + i * TURN / 24, picks = sides.map(({ eyes, view, meet, roll }, k) => eyes.cuts[[qa, qb][k] % 2].map((cut) => {
       const quarter = [qa, qb][k], way = eyes.turnTo(view, lean + quarter * QUARTER), seen = eyes.floor(view, { far: meet, way: 0, meet, roll });
       return { ...cut, quarter, way, size: seen.tight[0] - Math.log(cut.unit) - Math.log(Math.min(seen.long, meet)), far: eyes.size ? 0.7 * Math.abs(nearest(way, TURN)) : 0 };
@@ -476,7 +520,7 @@ function windOf(a, b, corner) {
   const best = Math.min(...all.map((c) => c.off)), { lean, cuts, size } = pick(all.filter((c) => c.off < best + 0.3), r(23));
   sides.forEach((side, k) => Object.assign(side, cuts[k]));
   Object.assign(plan, { sides, host, guest, flat: [size, lean] });
-  const seenAt = () => sides.map(({ view }) => view), liveAt = (t) => sides.map(({ sc, slip }) => viewOf(sc.n, lerp(change, end, t), slip));
+  const seenAt = () => sides.map(({ view }) => view), liveAt = (t) => sides.map(({ sc, slip }) => viewOf(sc.n, secondsAt(t), slip));
   plan.step = 2 * Math.round(windsOf(plan, 0.5, seenAt()).apart / 2);
   // round the eye the guest goes along with its host's floor
   const beside = windsOf(plan, 0.5 + (host ? 0.25 : -0.25) * sides[host].shut, seenAt()).floors;
@@ -488,8 +532,8 @@ function windOf(a, b, corner) {
   // while its eye is on screen, or, as several come from all round, soon will be
   const half = (sides[host].eyes.size ? 0.35 : 0.5) * sides[host].shut;
   const at = (t) => windsOf(plan, t, liveAt(t)), sizeAt = (now, p) => onFloor({ b: now.of }, now, p)[1];
-  plan.trade = tradeOf(a.n, r, sides[host], host ? 0.5 + half : 0.05, host ? 0.95 : 0.5 - half, [a, b]);
-  runs(plan.trade, at, sizeAt, corner);
+  plan.trade = tradeOf(n, r, sides[host], host ? 0.5 + half : 0.05, host ? 0.95 : 0.5 - half, [a, b]);
+  yield* runs(plan.trade, at, sizeAt, corner);
   for (let i = 0; i <= STEPS; i++) {
     const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = windsOf(plan, t - h, liveAt(t - h)), y = windsOf(plan, t + h, liveAt(t + h));
     let sum = 0;
@@ -499,11 +543,11 @@ function windOf(a, b, corner) {
       sum += (1 - open) * moved[0] ** 6 + open * moved[1] ** 6;
     }
     speeds.push((sum / points.length) ** (1 / 6));
+    if (i % 2) yield;
   }
   // Where the floor is flat there is little to pace by, and it must not rush through. There it slows down
   const least = 0.6 * speeds.reduce((sum, v) => sum + v, 0) / speeds.length;
   paced(plan, speeds.map((v) => Math.hypot(v, least)));
-  plans.set(b, plan);
   return plan;
 }
 
@@ -531,8 +575,10 @@ const wind = {
   kind: 'wind', stages: [36, 38],
   fits: (a, b) => a.fam !== b.fam && EYES[a.fam] !== undefined && EYES[b.fam] !== undefined && lasts(a, b) > (a.fam === F.EYEROWS || b.fam === F.EYEROWS ? 100 : 92),
   wish: (a, b) => ({ from: askFor(a), to: askFor(b) }),
+  plan: inSteps('wind'),
   frame({ a, b, share, seconds, corner }) {
-    const plan = windOf(a, b, corner), t = pathAt(plan, share), now = windsOf(plan, t, plan.sides.map(({ sc, slip }) => viewOf(sc.n, seconds, slip)));
+    drawnFor = corner;
+    const plan = planOf(a, b, corner, 'wind'), t = pathAt(plan, share), now = windsOf(plan, t, plan.sides.map(({ sc, slip }) => viewOf(sc.n, seconds, slip)));
     const far = now.long > FAR ? 1 : 0, M = polar(Math.exp(now.steep[0]), now.steep[1]), cuts = plan.sides.map(({ unit, from, quarter }) => [unit, from, ...[[1, 0], [0, 1], [-1, 0], [0, -1]][quarter]]);
     const [first, second] = plan.sides, whole = first.eyes.period.length && second.eyes.period.length;
     return { stage: buildAt(plan.trade, t, 36), move: [
@@ -546,4 +592,4 @@ const wind = {
 
 export const CHANGES = [curl, open, bend, wind];
 /** For looking into it: see checks. */
-export const curlPlan = planOf, windPlan = windOf, whereIs = pathAt, floorOfCurl = floorsOf, floorOfWind = windsOf, seenOf = viewOf, sizeOn = onFloor, openIn = openAt;
+export const curlPlan = planOf, windPlan = (a, b, corner) => planOf(a, b, corner, 'wind'), whereIs = pathAt, floorOfCurl = floorsOf, floorOfWind = windsOf, seenOf = viewOf, sizeOn = onFloor, openIn = openAt;
