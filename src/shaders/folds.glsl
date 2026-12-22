@@ -1296,11 +1296,9 @@ float ringEnd(float shape, float g, float r){
   float s=sin(g), t=tan(g), k=1.9*s;
   return r*(shape<1.5 ? 1.0+min(3.2*t/max(1.0-1.98*t,0.3),2.2) : shape<2.5 || shape>3.5 && shape<4.5 ? (1.0+s)/(1.0-s) : shape<3.5 ? 1.0+2.0*min(k/max(1.0-k,0.3),1.1) : 1.0+2.4*s);
 }
-Fold foldRose(Layer L, vec2 y){
-  Fold f=foldWedge(L,y);
-  float h=PI/L.p0.x, r0=0.0, r1=L.p0.z, shape=0.0, points=L.p0.x, g=PI, turn=1.0, ring=0.0;
-  vec2 v=y+L.p0.y*vec2(cos(0.5*h),sin(0.5*h));
-  float r=length(v), a=r>0.0 ? atan(v.y,v.x) : 0.0;
+// The pane at a distance r from the middle and at the angle a. Or, told so, at the a-th pane of its ring
+Fold roseAt(Layer L, Fold f, float r, float a, bool counted){
+  float r0=0.0, r1=L.p0.z, shape=0.0, points=L.p0.x, g=PI, turn=1.0, ring=0.0;
   for(int i=0;i<12;i++){                                   // out to the ring this is in. Past the sixth, the last two go on by turns
     if(r<=r1) break;
     float n=i<4 ? L.anim[i] : mod(float(i),2.0)<0.5 ? L.p1.x : L.p1.y;
@@ -1308,7 +1306,7 @@ Fold foldRose(Layer L, vec2 y){
     r0=r1; r1=ringEnd(shape,g,r0);
     ring+=1.0; turn=-turn;
   }
-  a+=turn*L.p0.w/(0.6+r0);
+  a=counted ? a*2.0*g : a+turn*L.p0.w/(0.6+r0);
   float pane=floor((a+g)/(2.0*g)), t=abs(a-pane*2.0*g);    // which pane, and the angle from its middle line
   vec2 w=r*vec2(cos(t),sin(t)), q=w;
   float mid=0.5*(r0+r1), within=1.0, room=mid*sin(g), edge=min(r-r0,r1-r);     // within: above 0 in the pane itself, below in the glass round it
@@ -1344,6 +1342,12 @@ Fold foldRose(Layer L, vec2 y){
   f.odd=within>0.0 ? (shape>1.5 && shape<4.5 ? mod(pane,2.0) : 0.0) : 1.0;
   f.tint=mix(1.0, within>0.0 ? 1.08 : 0.66, smoothstep(0.0,0.03,f.edge));
   return f;
+}
+Fold foldRose(Layer L, vec2 y){
+  float h=PI/L.p0.x;
+  vec2 v=y+L.p0.y*vec2(cos(0.5*h),sin(0.5*h));
+  float r=length(v);
+  return roseAt(L,foldWedge(L,y),r,r>0.0 ? atan(v.y,v.x) : 0.0,false);
 }
 
 // 30. Swell: a cloth of small tiles that balls push up from below, as in Vasarely's paintings. Tiles grow towards the middle of a ball and crowd

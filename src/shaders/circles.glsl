@@ -232,63 +232,6 @@ bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   return true;
 }
 
-// 42. Bloom: in the middle of every cell of a room a whole new layout grows. uMove[0]: the size of the room, how narrow it is, how large the new layout is drawn, and how far out it goes in
-// terms of its own size. uMove[1]: the shape of its edge (0 round, 1 petals, 2 seeds, 3 a crinkled star), how many petals, seeds or points, how deep they are, and how far all of it has got.
-
-// How far inside the edge of a crinkled star a place is, seen from its middle, with a point straight ahead. h: half the angle from one point to the next. See foldSnowflake.
-float inStar(vec2 v, float h, float size, float inner, float lean){
-  vec2 tip=vec2(size,0.0), notch=inner*size*vec2(cos(h),sin(h)), along=tip-notch;
-  float side=length(along);
-  along/=side;
-  v-=0.5*(tip+notch);
-  v=vec2(dot(v,along),dot(v,vec2(-along.y,along.x)));
-  float piece=0.5/(1.0+cos(lean));
-  vec2 crease=vec2(-cos(0.5*lean),sin(0.5*lean));
-  for(int i=0;i<4;i++){
-    v.x=abs(v.x);
-    float foot=side*(0.5-piece), over=dot(v-vec2(foot,0.0),crease);
-    if(over>0.0) v-=2.0*over*crease;
-    v.x-=foot+0.5*side*piece;
-    side*=piece;
-  }
-  return -v.y;
-}
-
-bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
-  float grown=uMove[0].z, far=uMove[0].w, edge=uMove[1].x, many=uMove[1].y, narrow=uMove[0].y;
-  Layer room=A;
-  room.p0.x=uMove[0].x; room.p0.w=narrow; room.p0.z=0.0;
-  Fold cell=foldRoom(room,camFwd(B,p));
-  vec2 v=cell.back, y=v/grown;
-  float inside=far-length(y);                      // how far it is from the edge of the flower, in its own terms
-  if(edge>2.5){
-    float h=PI/many;
-    vec2 star=y;
-    rosetteFold(star,many,B.anim.z>0.5 ? h : 0.0);
-    inside=inStar(star,h,far,B.p1.x,B.p1.y);
-  } else if(edge>0.5 && edge<1.5){
-    float r=length(y), a=r>0.0 ? atan(y.y,y.x) : 0.0;
-    inside=far*(1.0-uMove[1].z+uMove[1].z*cos(many*a-uMove[1].w*2.0))-r;
-  }
-  if(inside>0.0){
-    Fold f=fold(B,y);
-    f.size/=grown;
-    if(inside>0.0){
-      // A flower that is small all over would take too many looks. It gets crowded everywhere at once too, so it is let be more so than usual, until it covers less of the screen.
-      // That starts at its rim and takes some seconds to reach its middle, or the picture would change a little everywhere in one frame.
-      float full=smoothstep(0.6,1.0,grown);
-      bool whole=shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,(isFlower(B) || isLagoons(B) ? roomOf(B) : roomIn(B))/mix(mix(0.4,0.55,min(dot(y,y)/(far*far),1.0)),1.0,full),first,s);
-      s.crowding=min(s.crowding,CROWDED_ROOM*mix(1.9,12.0,full));
-      return whole;
-    }
-  }
-  Fold f;
-  room.p0.zw=A.p0.zw;
-  if(A.p0.y>0.5) f=inRoom(room,v,narrow); else f=foldRoom(room,v);
-  f.edge=min(f.edge,abs(inside)*grown);
-  return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s);
-}
-
 // Stage 43: a sunflower whose spirals straighten out into the rows of a room. See circles.js.
 // uMove[0]  from its layout to the grid the seeds lie on: a matrix, row by row
 //       1   and what is added after that; how far off the flower's middle is, in seeds' widths; how much of the bend is left
@@ -421,10 +364,70 @@ bool settle(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   return true;
 }
 
+// Stage 45: the rings of a rose window straighten out into rows of a room's cells. See circles.js.
+// uMove[0]  what takes the middle of the screen to the middle of the rows; how far off the window's middle is; how much of the bend is left
+//       1   which way the middle lies; how far the panes have opened; where the last row ends; how far the rows have been laid out
+//       2.. for each of six rows where it starts, how wide a pane is, which pane is in the middle, and one number made of five: how many cells a pane is high and wide, how many half
+//           cells the pane counted as 0 ends up from the middle, how many cells up the row ends up, and which ring it is
+bool unreel(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float far=uMove[0].z, bend=uMove[0].w;
+  vec2 y=camFwd(B,p), g=rot(uMove[1].x)*y+uMove[0].xy, flat2=g;
+  if(uMove[1].w<=0.0) return shown(B,uStyle[1],1.0,foldRose(B,rot(-uMove[1].x)*(g+vec2(far,0.0))),px*B.cam.w,rad,1e9,first,s);
+  float grown=1.0;                                 // how many times larger the rows are here than on the screen
+  if(bend>1e-5){
+    vec2 k=bend*g/far;
+    float more=2.0*k.x+dot(k,k);
+    flat2=far/bend*vec2(0.5*(abs(more)<0.01 ? more*(1.0-more*(0.5-more*(0.3333333-0.25*more))) : log(max(1.0+more,1e-9))), atan(k.y,1.0+k.x));
+    grown=1.0/sqrt(max(1.0+more,1e-6));
+  }
+  int row=0;
+  for(int i=1;i<6;i++) if(flat2.x>uMove[2+i].x) row=i;
+  vec4 it=uMove[2+row];
+  float top=row<5 ? uMove[min(3+row,7)].x : uMove[1].z, tall=top-it.x, up=(flat2.x-it.x)/tall, pane=flat2.y/it.y+it.z, own=floor(pane+0.5);
+  float code=it.w, high=mod(code,8.0), wide=mod(floor(code/8.0),8.0), slid=mod(floor(code/64.0),16.0), low=mod(floor(code/1024.0),16.0);
+  // The same place in the window at rest: as far up in its ring, and in the same pane
+  float r0=0.0, r1=B.p0.z, turn=PI, ring=floor(code/16384.0);
+  for(int i=0;i<12;i++){
+    float n=i<4 ? B.anim[i] : mod(float(i),2.0)<0.5 ? B.p1.x : B.p1.y;
+    turn=PI/floor(mod(n,1000.0)/10.0);
+    r0=r1; r1=ringEnd(floor(n/1000.0),turn,r0);
+    if(float(i)>=ring) break;
+  }
+  if(up<0.0 || up>1.0){                            // further in than these six, or further out, where it is soon off the screen: as at rest, and moved along
+    float r2=(up<0.0 ? r0 : r1)*exp((flat2.x-(up<0.0 ? it.x : top))/far);
+    Fold f=roseAt(B,plainFold(),r2,flat2.y/far+uMove[1].x,false);
+    f.back=f.q; f.size=r2/far*grown;
+    return shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,1e9,first,s);
+  }
+  // The room opens in the middle of every piece of glass and grows until it meets the lead, whatever shape that gives it. Then the lead gets thinner. Every other pane starts a little later
+  float open=uMove[1].y, glass=smoothstep(0.0,0.75,open), lead=1.0-smoothstep(0.6,1.0,open);
+  if(mod(own,2.0)>0.5) glass=pow(glass,1.3);
+  float r=r0*pow(r1/r0,min(up,0.99999)), deep=min(0.5*(r1-r0),0.5*(r0+r1)*sin(turn))*(1.0-glass);
+  Layer window=B;
+  window.p1.w*=lead;
+  Fold f=roseAt(window,plainFold(),r,pane,true);
+  vec2 larger=r*vec2(log(r1/r0)/tall,2.0*turn/it.y);
+  float fine=px*B.cam.w*max(larger.x,larger.y)*grown, half2=0.02*window.p1.w;       // half the width of the lead
+  if(open>=1.0 || glass>0.0 && f.edge>deep || glass>=1.0 && half2<fine){
+    vec2 cell=A.p0.y>0.5 ? A.p0.x*vec2(1.0,A.p0.w) : 1.6329932*A.p0.x*vec2(0.8660254,1.0), corner=A.p0.y>0.5 ? 0.5*cell : vec2(0.9428090*A.p0.x,0.0), size=cell;
+    if(A.p0.y>0.5 && mod(floor(uMove[1].x/1.5707963+0.5),2.0)>0.5) size=size.yx;
+    vec2 seat=vec2(low+0.5*high,0.5*slid+wide*own)*size, step2=vec2(high,wide)*size, most=step2/(vec2(tall,it.y)*sqrt(glass));
+    Fold c=foldRoom(A,corner+rot(-uMove[1].x)*(seat+vec2(up-0.5,pane-own)*step2/sqrt(glass)));
+    c.size=max(most.x,most.y)*grown;
+    if(open<1.0) c.edge=min(c.edge,(f.edge-deep)*min(most.x,most.y)/max(larger.x,larger.y)/max(lead,1e-3));
+    if(!shown(A,uStyle[0],0.0,c,px*B.cam.w,rad,roomIn(A),first,s)) return false;
+    // Lead too thin for a pixel to hit is a line that gets fainter, or it would break up into specks
+    if(open<1.0 && half2<fine) s.F.dark=max(s.F.dark,0.9*half2/fine*(1.0-smoothstep(0.5*fine,1.5*fine,f.edge)));
+    return true;
+  }
+  f.back=f.q; f.size=max(larger.x,larger.y)*grown;
+  return shown(window,uStyle[1],1.0,f,px*B.cam.w,rad,1e9,first,s);
+}
+
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==45) return unreel(p,px,rad,first,A,B,s);
   if(STAGE==44) return settle(p,px,rad,first,A,B,s);
   if(STAGE==43) return unwind(p,px,rad,first,A,B,s);
-  if(STAGE==42) return bloom(p,px,rad,first,A,B,s);
   if(STAGE==41) return bulge(p,px,rad,first,A,B,s);
   return holes(p,px,rad,first,A,B,s);
 }
