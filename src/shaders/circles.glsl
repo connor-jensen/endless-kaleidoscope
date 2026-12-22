@@ -221,8 +221,12 @@ bool bulge(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   float rim=0.0;
   // rings of light round the mirrors, which widen as those bend, and one round the disc
   if(ringed>0.5) rim=max(line(max(edge,0.0),RIM,1.5*size,u), line(front,RIM,1.5*size,min(1.0,30.0*filled)))*0.9;
-  if(fresh){ if(!shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s)) return false; }
-  else if(!shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s)) return false;
+  bool whole=fresh ? shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s) : shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomIn(A),first,s);
+  // Three by three looks at so many places at once would take too long. In the middle of the change it is two by two, which spreads from the most crowded places as it
+  // starts and draws back into them as it ends, so that it never changes everywhere at once.
+  float hurried=smoothstep(0.0,0.015,min(u,1.0-u));
+  if(s.crowding*hurried>CROWDED_ROOM*1.9) s.crowding=CROWDED_ROOM*1.9;
+  if(!whole) return false;
   if(ringed>0.5) s.F.rim=rim*(1.0-s.F.wash);
   return true;
 }
@@ -275,8 +279,11 @@ bool bloom(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
       f.q/=size; f.size/=size;
     }
     if(inside>0.0){
-      bool whole=shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,isFlower(B) || isLagoons(B) ? roomOf(B) : roomIn(B),first,s);
-      s.crowding=min(s.crowding,CROWDED_ROOM*mix(isFlower(B) || isRose(B) ? 2.0 : 2.9,12.0,smoothstep(0.6,1.0,grown)));       // a flower that is small all over would take too many looks
+      // A flower that is small all over would take too many looks. It gets crowded everywhere at once too, so it is let be more so than usual, until it covers less of the screen.
+      // That starts at its rim and takes some seconds to reach its middle, or the picture would change a little everywhere in one frame.
+      float full=smoothstep(0.6,1.0,grown);
+      bool whole=shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,(isFlower(B) || isLagoons(B) ? roomOf(B) : roomIn(B))/mix(mix(0.4,0.55,min(dot(y,y)/(far*far),1.0)),1.0,full),first,s);
+      s.crowding=min(s.crowding,CROWDED_ROOM*mix(1.9,12.0,full));
       return whole;
     }
   }
