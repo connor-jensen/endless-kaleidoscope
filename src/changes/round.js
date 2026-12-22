@@ -419,7 +419,7 @@ function* planning(a, b, way) {
   // Where much happens within one of those steps, that misses it. So go along that course, look again, and spend more time where it is still too fast. And once more
   for (let i = 0; i < 2; i++) {
     const before = plan.course, along = (u) => Math.min(1, Math.max(0, spline(before, 1 + STEPS * u)));
-    const again = yield* pathOf(plan, during, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v, i) => Math.max(v, least, again[i - 1] ?? 0, again[i + 1] ?? 0)), 2);      // (what is fast comes and goes within a step or two)
+    const again = yield* pathOf(plan, during, STEPS, MANY, along), least = 0.5 * again.reduce((x, y) => x + y, 0) / STEPS, left = smooth(again.map((v, i) => Math.max(least, ...again.slice(Math.max(0, i - 2), i + 3))), 2);      // (what is fast comes and goes within a few steps)
     plan.far = total(left)[STEPS];
     plan.course = steady(even(left).map(along));
   }
