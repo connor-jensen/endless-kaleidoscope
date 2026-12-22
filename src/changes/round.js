@@ -74,6 +74,7 @@ function pieceOf(sc) {
     case F.QUILT: p = hyperbolic(Math.PI / sc.sides, 0.5 * (1 / sc.open - sc.open), sc.R1 / PRESSED[sc.four ? 0 : 1], { quilt: 1 }); break;
     case F.SPHERE: p = { k: 1 / (sc.R1 * sc.R1), unit: sc.R1, corners: sc.ball.corners.map((c) => [c[0] / (1 + c[2]) * sc.R1, c[1] / (1 + c[2]) * sc.R1]), angles: sc.ball.mirrors.map((m, i, all) => { const o = all[(i + 1) % 3]; return Math.acos(-(m[0] * o[0] + m[1] * o[1] + m[2] * o[2])); }) }; break;
     case F.ROOM: p = room(sc.L1, sc.narrow, sc.four, sc.across); break;
+    case F.LIMIT: { const S = sc.narrow * sc.L1 / 4; p = { k: 0, unit: 1, corners: [[0, 0], [S, 0], [S / 2, S / 2]], angles: [Math.PI / 4, Math.PI / 4, Math.PI / 2], side: S }; break; }      // one of its largest, once they lie in rows that are all alike
     case F.SWELL: p = room(sc.L1 / sc.tiles, 1, sc.four, true); break;
   }
   pieces.set(sc, p);
@@ -122,6 +123,10 @@ function fixed(sc, seconds) {
   if (sc.fam === F.ROOM) hold.cell = alike(v.pan, sc.L1, sc.narrow, sc.four, false);
   if (sc.fam === F.QUILT) hold.cell = alike(v.pan, sc.R1 * (sc.four ? 1 : 0.61237244), 1, sc.four, false);
   if (sc.fam === F.SWELL) { hold.cell = alike(v.pan, sc.L1, 1, sc.four, true); hold.odd = sc.four ? Math.abs(Math.round(hold.cell[0] / sc.L1) + Math.round(hold.cell[1] / sc.L1)) % 2 : 0; }
+  if (sc.fam === F.LIMIT) {                                 // (and its cells are mirror images of each other)
+    hold.cell = alike(v.pan, sc.L1, sc.narrow, true, true);
+    hold.signs = [hold.cell[0] / sc.L1, hold.cell[1] / (sc.L1 * sc.narrow)].map((n) => (Math.abs(Math.round(n)) % 2 ? -1 : 1));
+  }
   if (sc.fam === F.BAND) hold.flow = 2 * sc.band.step * Math.round((v.flow + sc.band.anchor[0]) / (2 * sc.band.step));
   if (sc.fam === F.QUILT) hold.flow = 2 * Math.PI / sc.sides * Math.round(v.flow * sc.sides / (2 * Math.PI));
   hold.piece = piece;
@@ -151,6 +156,21 @@ function bend([al, be, ga], c) {
 /** How far each part of the shape has come when the whole is s of the way: some start a little sooner than others, and some end later. */
 const part = (plan, i, s) => { const [from, to] = plan.windows[i]; return ease(from, to, s); };
 
+// ---------- the limit ----------
+// Its tiles get smaller towards the walls, so before it can be one triangle it has to come to lie in rows that are all alike. New rows of the largest tiles come out
+// of the middle of each cell, along the lines where its halves (or quarters) meet, and push the others and the walls outwards until only new ones show. Its sides are
+// straightened first: a half cut off by a mirror fits the other half only if it is the same in it.
+/** Until when that goes on, and by when the sides are straight. */
+const ROWS = 0.45, STRAIGHT = 0.14;
+/** The limit at s: half a cell's height, against what it is at rest, how much of the bend is left, and from the triangle's plane to the cell. null once it is a floor like any other. */
+function rowsAt(plan, s, corner, pan, zoom) {
+  const { a: sc, A } = plan;
+  if (sc.fam !== FAMILY.LIMIT || s >= ROWS) return null;
+  const across = 2 / (sc.L1 * sc.narrow), last = Math.max(2, Math.ceil(2 * (1.25 * corner * Math.exp(Math.max(0, zoom)) + size(plus(pan, A.hold.middle ?? [0, 0]))) * across + 2.5) / 2);
+  // (it ends on a whole row, as then the lines where the halves meet are mirrors of the floor itself. The last bit past the screen's corner may be of either kind)
+  return { half: 1 + (plan.rows ??= last, plan.rows - 1) * ease(STRAIGHT, ROWS, s), last: plan.rows, bent: 1 - ease(0, STRAIGHT, s), across, home: back(A.to), signs: A.hold.signs, ends: sc.way === 1 ? 1 / sc.narrow : 0 };
+}
+
 /** The shape at s, and the view that goes with it. a, b: the views of both, as held() gives them. */
 function shapeAt(plan, s, a, b, corner = 2.1) {
   const { A, B } = plan, angle = [0, 1, 2].map((i) => lerp(A.way.angle[i], B.way.angle[i], part(plan, i, s))), c = Math.exp(lerp(Math.log(A.way.c), Math.log(B.way.c), part(plan, 3, s)));
@@ -174,10 +194,12 @@ function shapeAt(plan, s, a, b, corner = 2.1) {
     const { L1, four } = [plan.a, plan.b][i], gone = ease(0, 1, i ? 1 - s : s), { middle } = X.hold, far = (1.1 * corner + size(plus(pan, middle))) / 0.4714;
     cell = { four, size: L1 * Math.exp(Math.log(Math.max(1, far / L1)) * gone), off: times(middle, 1 - gone) };      // (off: from the point that space bends round to the middle of the cell)
   }
+  const zoom = lerp(a.zoom, b.zoom, t);
   return {
+    rows: rowsAt(plan, s, corner, pan, Math.max(a.zoom, b.zoom)),
     angle, c, third, k, way, four: plan.four, cell, pan,
     c4: cut > 1e-7 ? 2 * r / (1 + k * r * r) : 0,
-    zoom: lerp(a.zoom, b.zoom, t), turn: lerp(a.turn, b.turn + plan.round, t),
+    zoom, turn: lerp(a.turn, b.turn + plan.round, t),
     move: between(both[0], both[1]),
     band: share(A.piece.band ?? 0, B.piece.band ?? 0), quilt: share(A.piece.quilt ?? 0, B.piece.quilt ?? 0),
   };
@@ -234,6 +256,12 @@ function folded(shape, p, word, making) {
   const { third, c, k, way, c4, move, pan, zoom, turn } = shape, w = Math.exp(zoom), y = plus(times(mul(p, at(-turn)), w), pan), cloth = shape.cell ? plus(floored(plus(y, shape.cell.off), shape.cell.four, shape.cell.size * (shape.cell.four ? 0.5 : 0.47140452), word.cell, making), times(shape.cell.off, -1)) : y, strip = unrolledAt(cloth, shape), patch = quiltedAt(strip.z, shape, word, making), first = patch.z, grown = strip.grown * patch.grown;
   const edge = 1 + k * (first[0] ** 2 + first[1] ** 2);
   let z = moved(k, move, edge < 0 ? times(first, 1 / (1 - edge)) : first), step = 0;
+  if (shape.rows) {                                         // in the limit: how far along its row it is, and how far from the wall
+    const { half, across, home, signs, ends } = shape.rows, high = 2 * half, wide = 2 * (ends || half), q = times(moved(0, home, z), across), cell = making ? (word.cell = [Math.round(q[0] / wide), Math.round(q[1] / high)]) : word.cell;
+    const x = q[0] - cell[0] * wide, u = q[1] - cell[1] * high;
+    if (making) word.upright = ends > 0 || Math.abs(u) >= Math.abs(x);
+    return { z: times(word.upright ? [x, half - Math.abs(u)] : [u, half - Math.abs(x)], 1 / across), grown: w * grown, whole: signs !== null };
+  }
   const fourth = times(way, -Math.sqrt(Math.max(0, 1 - k * c4 * c4)));
   const meet = [
     () => { z = [z[0], -z[1]]; }, () => { const d = z[0] * way[1] - z[1] * way[0]; z = [z[0] - 2 * d * way[1], z[1] + 2 * d * way[0]]; },
@@ -336,7 +364,8 @@ function planFor(a, b, way) {
   const made = tries.map(({ la: A, lb: B }) => {
     // small tiles in a space that bends as much as large ones do would lie in a tiny disc: of the flat one's, small ones grow first, or shrink last
     const wide = Math.log(A.way.c / B.way.c), late = A.piece.k < 0 && B.piece.k === 0 && wide > 0 ? Math.min(0.6, wide) : 0, early = B.piece.k < 0 && A.piece.k === 0 && wide < 0 ? Math.min(0.6, -wide) : 0;
-    const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 3 ? [w[0] + late, w[1] - early] : w)), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
+    const later = a.fam === FAMILY.LIMIT ? (x) => ROWS + (1 - ROWS) * x : (x) => x;
+    const plan = { a, b, A, B, round, windows: windows.map((w, i) => (i === 4 ? w : (i === 3 ? [w[0] + late, w[1] - early] : w).map(later))), sign: 1, ball: A.piece.k > 0 || B.piece.k > 0, four: (a.fam === FAMILY.QUILT ? a : b).four }, [ma, mb] = [A, B].map(({ piece, to, view }) => after(piece.k, to, view.own));
     if (ma[0][0] * mb[0][0] + ma[0][1] * mb[0][1] < 0) plan.sign = -1;      // [a, b] and [-a, -b] are one and the same
     return judged(plan, few, 4, FEW);
   }).sort(shorter).slice(0, 4).map((plan) => judged(plan, dozen, 12, LOOKS)).sort(shorter);
@@ -377,6 +406,13 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
       L.anim = [lamp[0], lamp[1], L.anim[2], L.anim[3]];
       L.p0 = [Math.min(1, Math.max(0, k / X.piece.k)), ...L.p0.slice(1)];
     }
+    if (sc.fam === FAMILY.LIMIT) {
+      const { rows } = shape, { signs } = X.hold;
+      L.p0 = [X.piece.side, rows ? rows.half : 0, rows ? rows.ends : 0, rows ? 2 * rows.last + (signs[0] * signs[1] < 0 ? 1 : 0) : 0];
+      L.p1 = [L.p1[0] * (rows?.bent ?? 0), L.p1[1] * (rows?.bent ?? 0), L.p1[2], L.p1[3]];
+      L.anim = [L.anim[0], 0, ...signs];
+      L.cam = rows ? [mul(rows.home[0], rows.home[0]), over(rows.home[1], conj(rows.home[0]))].flat() : [1, 0, 0, 0];
+    }
     if (sc.fam === FAMILY.QUILT) L.anim = [1 - ease(0, 0.3, gone), 0, 0, 0];      // how thin the lines are along the mirrors where it has none
     if (sc.fam === FAMILY.SWELL) {                          // the balls sink into the cloth, and all but the one in the middle move away
       const sunk = ease(0, 0.8, gone), { cell } = shape, wide = cell.size / sc.L1;
@@ -391,17 +427,17 @@ function frame({ a, b, way, share, seconds, layers, corner }) {
   const flags = (plan.A.way.turned ? 1 : 0) + (plan.B.way.turned ? 2 : 0) + 4 * plan.order;
   const spin = at(-turn);
   return {
-    stage: 20, layers: mine, morph: glide((share - 0.08) / 0.84),
+    stage: 20, layers: mine, morph: a.fam === FAMILY.LIMIT ? glide((s - ROWS) / (0.96 - ROWS)) : glide((share - 0.08) / 0.84),
     move: [...pan, ...times(spin, w), k, shape.band * Math.sqrt(Math.abs(k)), shape.quilt * Math.sqrt(Math.abs(k)) / steep, plan.A.way.c / c, ...move[0], ...move[1], ...along, ...third,
       c, c4, inside(shape), flags + 0.5 + plan.spread, plan.A.piece.unit, plan.B.piece.unit, plan.A.wall + 8 * plan.B.wall, plan.B.way.c / c, ...plan.A.texture, ...plan.B.texture],
   };
 }
 
 // ---------- the transformations ----------
-const { DISC, BAND, QUILT, ROOM, SPHERE, SWELL } = FAMILY;
+const { DISC, BAND, QUILT, ROOM, SPHERE, SWELL, LIMIT } = FAMILY;
 const make = (kind, from, to) => ({
   kind, stages: [20, 20],
-  fits: (a, b) => a.fam !== b.fam && from.includes(a.fam) && to.includes(b.fam),
+  fits: (a, b) => a.fam !== b.fam && a.way !== 2 && from.includes(a.fam) && to.includes(b.fam),
   // near the middle of its layout while it changes, and otherwise as it likes
   wish: (a, b, way) => { const near = (sc, by) => (sc.fam === SPHERE ? { spot: {}, by } : 'home'); return { from: near(way > 0 ? a : b, 0), to: near(way > 0 ? b : a, 1) }; },
   frame,
@@ -412,6 +448,7 @@ export const CHANGES = [
   make('flatten', [DISC, BAND, QUILT], [ROOM]),
   make('ball', [SPHERE], [ROOM, DISC, BAND, QUILT]),
   make('sink', [SWELL], [ROOM, DISC, BAND, QUILT, SPHERE]),
+  make('rows', [LIMIT], [ROOM, DISC, BAND, SPHERE]),       // (not from one whose tiles shrink towards the middle: way 2)
 ];
 /** For the checks: how far the picture moves in the change from a to b, in half-screens. */
 export const farOf = (a, b, way) => planFor(a, b, way).far;
