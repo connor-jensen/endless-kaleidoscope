@@ -34,7 +34,7 @@
 //               On screen nothing happens at all. Or a function that gives those four numbers, from where the old camera is as the change starts: { ground, lean, zoom, turn }.
 //   { spot: { x, y, zoom, turn }, by: 0.4, turns: 6 }   comes to be at this very place when the change has run 0.4 of its way, in full motion, not stopping there. Then it goes its own way.
 //               Leave out what does not matter. turns: how many ways round look the same, so that it takes the nearest. Add hold: true to have it stand still there,
-//               until the end of its life. Allow it time: it sets out up to 80 seconds before, and half a screen takes 20.
+//               until the end of its life. Allow it time: it sets out up to 80 seconds before, and half a screen takes 20. over: 130 lets it take longer, both there and on from there.
 // What nobody wishes for goes as on main: the mirrors that travel belong to a camera at home, and the other is free.
 
 import { rnd, pick, between } from './random.js';
@@ -361,7 +361,7 @@ function drawnTo(plan, s, ask, at, seconds) {
   let lean = there.lean;
   if (spot.x !== undefined) lean = spun([there.ground[0] - spot.x, there.ground[1] - spot.y], turn).map((v) => v * Math.exp(-zoom));
   const off = { zoom: zoom - there.zoom, turn: turn - there.turn, lean: [lean[0] - there.lean[0], lean[1] - there.lean[1]] };
-  const far = Math.hypot(...off.lean) + CORNER * Math.hypot(off.zoom, off.turn), t = ease(at - Math.min(80, Math.max(25, far * 1.9 / 0.05)), at, seconds) * (ask === plan.came && !hold ? 1 - ease(at + 5, Math.max(at + 45, plan.t2 + 20), seconds) : 1);
+  const far = Math.hypot(...off.lean) + CORNER * Math.hypot(off.zoom, off.turn), t = ease(at - Math.min(ask.over ?? 80, Math.max(25, far * 1.9 / 0.05)), at, seconds) * (ask === plan.came && !hold ? 1 - ease(at + 5, Math.max(at + (ask.over ?? 45), plan.t2 + 20), seconds) : 1);
   const drawn = { ...s, zoom: s.zoom + t * off.zoom, turn: s.turn + t * off.turn, lean: [s.lean[0] + t * off.lean[0], s.lean[1] + t * off.lean[1]] };
   return hold ? between2(drawn, { ...s, ground: there.ground, lean, zoom, turn }, ease(at - 25, at, seconds)) : drawn;
 }

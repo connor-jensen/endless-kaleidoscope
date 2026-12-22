@@ -17,7 +17,7 @@
 //   frame.scenes            the scene of each of the two layers, where there is no frame.camera
 
 /** The same modules the page would load, from the checkout at `root`. */
-export async function openSource(root, { endless = false, bridges, way, pair, layout } = {}) {
+export async function openSource(root, { endless = false, bridges, way, pair, layout, change } = {}) {
   const load = (name) => import(`${root}/src/${name}.js`);
   const config = await load('config');
   if (endless) {
@@ -33,7 +33,7 @@ export async function openSource(root, { endless = false, bridges, way, pair, la
   /** Scenes are chained from scene 0, so walk there: main.js does the same. */
   const walk = (n) => { for (let i = 0; i <= n + 2; i++) scene(i); };
 
-  if (pair || layout !== undefined || bridges !== undefined || way) pin({ pair, layout, bridges, way });
+  if (pair || layout !== undefined || bridges !== undefined || way || change) pin({ change, pair, layout, bridges, way });
   const pairs = !pair || (walk(3), String([seen(2), seen(3)].sort()) === String([...pair].sort()));
 
   const SCENE = config.SCENE_SECONDS ?? 75, SCREENS = config.SCREENS_PER_SCENE ?? 3, MOTION = config.MOTION_PER_SCREEN ?? 5;
