@@ -2,6 +2,7 @@
 // Stages 30 to 39. A point p on screen is given its Fields in `s`, as picture() in main.glsl does for the other stages. See Shown in shade.glsl.
 // What each does is at the top of its part of ../changes/eyes.js.
 
+const float TOO_CROWDED=0.12;                    // CROWDED in main.glsl, which comes after this
 bool isTwins(Layer L){ return abs(L.family-9.0)<0.5; }
 bool isEyeRows(Layer L){ return abs(L.family-13.0)<0.5; }
 bool isInsideOut(Layer L){ return abs(L.family-14.0)<0.5; }
@@ -128,7 +129,7 @@ vec2 u;
   }
   if(share>0.0) fb=eyeTile(B,cmul(vec2((x-0.5)*unit+uMove[4].w,(uMove[2].z+u.y)*unit),uMove[4].xy),size*unit);
   if(open>0.0) s.crowding=max(s.crowding,px*(share>0.0 ? fb.size : size*unit)/roomOf(B)*smoothstep(0.0,0.1,open));
-  if(first && s.crowding>CROWDED) return false;
+  if(first && s.crowding>TOO_CROWDED) return false;
 
   Fields FA=emptyFields(), FB=emptyFields();
   if(share<1.0){
@@ -136,7 +137,9 @@ vec2 u;
     FA.blend=max(FA.blend,smoothstep(0.1,0.5,s.crowding));
   }
   if(share>0.0) FB=fields(B,uStyle[1],fb,px,rad,1.0);
-  s.F=share<=0.0 ? FA : share>=1.0 ? FB : besides(FA,FB,share);
+  if(share<=0.0) s.F=FA;
+  else if(share>=1.0) s.F=FB;
+  else s.F=besides(FA,FB,share);
   s.style=mixStyle(uStyle[0],uStyle[1],share);
   s.w=share;
   return true;
@@ -159,12 +162,14 @@ bool wound(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
     fb=eyeTile(B,cmul(vec2((x-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y)*uMove[4].x),uMove[4].zw),size*uMove[4].x);
     s.crowding=max(s.crowding,px*fb.size/roomOf(B));
   }
-  if(first && s.crowding>CROWDED) return false;
+  if(first && s.crowding>TOO_CROWDED) return false;
 
   Fields FA=emptyFields(), FB=emptyFields();
   if(share<1.0) FA=fields(A,uStyle[0],fa,px,rad,1.0);
   if(share>0.0) FB=fields(B,uStyle[1],fb,px,rad,1.0);
-  s.F=share<=0.0 ? FA : share>=1.0 ? FB : besides(FA,FB,share);
+  if(share<=0.0) s.F=FA;
+  else if(share>=1.0) s.F=FB;
+  else s.F=besides(FA,FB,share);
   s.style=mixStyle(uStyle[0],uStyle[1],share);
   s.w=share;
   return true;
