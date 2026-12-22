@@ -13,8 +13,8 @@
 // A scene whose mirrors come in ventures out from home and has no need to return, since the next one covers it up: it can go on gliding or diving to the end.
 // A scene whose mirrors go out does all of that backwards, and pulls out from wherever it was. One that does both goes out and returns.
 //
-// A dive towards an edge or a point that things shrink away to for ever has a clock of its own, `plunge`, which only runs while the scene turns into the next, or comes out of the
-// last one. So every scene rests at its usual size, as on main. Then the camera falls in, on and on, and all the while the next scene comes in at its own usual size: one has
+// A dive towards an edge or a point that things shrink away to for ever has a clock of its own, `plunge`, which only runs while the next scene's mirrors
+// come in over this one. So every scene rests at its usual size, as on main. Then the camera falls in, on and on, and all the while the next scene comes in at its own usual size: one has
 // zoomed in without end, and is back where one began. That is all that dives are for: only where there is no end to it, and never while a scene rests.
 //
 // ---------- where it is ----------
@@ -65,6 +65,8 @@ const SLOWEST = 0.02;
 const CORNER = 2;
 /** How far in and out a scene is zoomed at the most, as a logarithm: as on the main branch, where a room breathes more than the rest. Only a dive goes further: see `plunge` below. */
 const ZOOM = (sc) => (sc.fam === FAMILY.ROOM ? [-0.2, 0.2] : [-0.1, 0.1]);
+/** How near a spot has to be when a dive to it begins, in half-screens. To one that is further off the camera starts to drift while the scene still rests, or the dive would be over before it was in sight. */
+const NEARBY = 0.8;
 /** At home: how far the camera may lean, and how far it may be zoomed out, as a logarithm. With WIDEST in config.js this has to keep it inside the mirrors. */
 const HOME = { lean: 0.08, zoom: [-0.08, 0.04] };
 
@@ -107,8 +109,11 @@ function movesFor(sc) {
   return MOVES[sc.fam] ?? PLANE;
 }
 
-/** How often a scene that can dive into the next one, or come out of a dive from the last, does so. */
-const PLUNGES = 1;
+/**
+ * Whether the camera may dive while scene n goes: only where the next one's mirrors come in over it. In a transformation both cameras are part of how one pattern turns into the other,
+ * and a dive there is only a zoom from nowhere. Nor does a scene come out from under the last one by pulling back: that would be the trick told backwards.
+ */
+const fallsFrom = (n) => { const { change, opens } = changeAfter(n); return !change && !opens; };
 /**
  * The move that scene n is about. The odd ones look at the even ones on either side, and pick another. One that has a spot to be at, or whose camera the next scene
  * takes over, stays near the middle, or it would have to hurry back from wherever it had got to.
@@ -116,9 +121,8 @@ const PLUNGES = 1;
 function leadOf(n) {
   const next = wishFor(n), near = next.from?.spot || next.to === 'carry' || next.to?.carry || wishFor(n - 1).to?.spot;
   let kept = movesFor(scene(n)).leads.filter((lead) => !near || !['dive', 'glide'].includes(lead));
-  // A dive that has to end needs a change to end in: one where the next scene comes in over this one, or this one comes out from under the last. If there is one, it is often taken
-  const spot = !near && ENDLESS.includes(scene(n).fam) ? spotOf(scene(n)) : null, open = next.from !== 'home' || !['home', 'carry'].includes(wishFor(n - 1).to) && !wishFor(n - 1).to?.carry;
-  if (spot) { if (open && rnd(n, 74) < PLUNGES) return 'dive'; kept = kept.filter((lead) => lead !== 'dive'); }
+  const spot = !near && ENDLESS.includes(scene(n).fam) ? spotOf(scene(n)) : null, open = fallsFrom(n);
+  if (spot) { if (open) return 'dive'; kept = kept.filter((lead) => lead !== 'dive'); }
   const all = kept.length ? kept : ['turn'], taken = n % 2 ? [leadOf(n - 1), leadOf(n + 1)] : [], free = all.filter((lead) => !taken.includes(lead));
   return pick(free.length ? free : all, rnd(n, 73));
 }
@@ -173,7 +177,7 @@ function motionOf(n) {
   // diving
   const spot = lead === 'dive' ? spotOf(sc) : null;
   const deep = spot ? between(0.034, 0.044, r(98)) : 0;
-  const wave = between(50, 90, r(100)), swing = between(0, 0.25, r(101)), into = spot ? Math.max(20, 32 * Math.hypot(...spot.at)) : 1, facing = roaming(n, 8, between(40, 70, r(102)));
+  const wave = between(50, 90, r(100)), swing = between(0, 0.25, r(101)), distant = spot ? Math.hypot(...spot.at) : 0, into = Math.max(20, 32 * Math.min(NEARBY, distant)), early = Math.max(0, 1 - NEARBY / Math.max(distant, 1e-6)), facing = roaming(n, 8, between(40, 70, r(102)));
 
   // and what the layout does itself. The arms of a spiral run the way the dive goes, or they would undo each other
   const signed = [FAMILY.SPIRAL, FAMILY.TWINS, FAMILY.EYEROWS, FAMILY.LIMIT, FAMILY.ROSETTE, FAMILY.SUNFLOWER].includes(sc.fam);
@@ -208,7 +212,7 @@ function motionOf(n) {
       if (spot.glides !== undefined) s.glide = towards(spot.glides, x - whole);
       // the camera is at home on the middle of the layout, with the spot wherever that puts it, and then the spot moves to where it is to be looked at
       const seen = spun(spot.at, s.turn).map((v) => v * Math.exp(-s.zoom)), look = facing(gentle).map((v) => 0.45 * v);
-      s.lean = mix([s.lean[0] + seen[0], s.lean[1] + seen[1]], look, ease(0, into, by));
+      s.lean = mix([s.lean[0] + seen[0], s.lean[1] + seen[1]], look, 1 - (1 - early * ease(0, 45, venture)) * (1 - ease(0, into, by)));
       s.ground = spot.at;
     }
     if (walking) s.walk = walking(gentle).map((v) => v * sc.walkSize * away);
@@ -267,13 +271,13 @@ function planFor(n) {
   if (held?.sc === sc) return held;
   const { change: t0 } = spanOf(n - 1), { start: t1, change: t2, end: t3 } = spanOf(n), came = wishFor(n - 1).to, goes = wishFor(n).from;
   const homeFirst = came === 'home', homeLast = goes === 'home', carried = came === 'carry' || came?.carry;
-  const motion = motionOf(n), before = scene(n - 1).fam, next = scene(n + 1).fam, outwards = motion.plunges && !homeLast ? 1 : motion.plunges && !homeFirst && !carried ? -1 : 0;
-  const backwards = outwards ? outwards < 0 : homeLast && !homeFirst || !homeFirst && !homeLast && !carried && rnd(n, 110) < 0.5;
+  const motion = motionOf(n), before = scene(n - 1).fam, next = scene(n + 1).fam, dives = motion.plunges && fallsFrom(n);
+  const backwards = !dives && (homeLast && !homeFirst || !homeFirst && !homeLast && !carried && rnd(n, 110) < 0.5);
 
   // how far its mirrors are in, at either end of its life. At home it ventures out late, once they are nearly in place
   const inAt = (t) => [Math.min(1, Math.max(0, (t - t0) / (t1 - t0))), Math.min(1, Math.max(0, (t3 - t) / (t3 - t2)))];
   /** How far a dive is under way: 1 in the change that it belongs to, 0 at rest. */
-  const falls = (t) => (outwards > 0 ? ease(t2 - 8, t2 + 14, t) : outwards < 0 ? 1 - ease(t1 - 14, t1 + 8, t) : 0);
+  const falls = (t) => (dives ? ease(t2 - 8, t2 + 14, t) : 0);
   const letGo = (home, a) => (home ? ease(LENSES.includes(sc.fam) ? 0.75 : 0.6, 1, a) : 1), limit = (home, a, other) => (home ? lerp(FASTEST.over, FASTEST.rest, ease(0.7, 1, a)) : lerp(LENSES.includes(other) ? FASTEST.enlarged : FASTEST.under, FASTEST.rest, ease(0.85, 1, a)));
   const from = Math.floor(t0 / KNOT) - 3, count = Math.ceil((t3 + 90) / KNOT) - from + 4, gentle = new Array(count).fill(0), first = new Array(count).fill(0), rates = new Array(count).fill(0), falling = new Array(count).fill(0), drift = new Array(count).fill(0);
   const order = Array.from({ length: count - 1 }, (_, i) => (backwards ? count - 2 - i : i)), rooms = lattice(sc, motion);

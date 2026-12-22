@@ -47,8 +47,8 @@ const LIKED = { [FAMILY.ROOM]: 0.3 };
 const LIKED_BY_MIRRORS = { [FAMILY.ROOM]: 12 };
 /** How often mirrors open out rather than close in, where they could do either. More than half: those that have just closed in may not open again, so many of these fall through. */
 const OPENS_OUT = 0.75;
-/** How often mirrors go the way that has the camera dive, where one of the two scenes shrinks away without end (see spots.js) and the other does not. Its own mirrors then stay put: the other's close in over it while the camera falls in, or open out while it comes back up. */
-const DIVES = 0.8;
+/** How often a scene that shrinks away without end (see spots.js) has the next one's mirrors close in over it, rather than its own open out. Then the camera can dive into it. */
+const DIVES = 0.75;
 /** The same for those with only one kind of transformation: see kindsOf below. */
 const LIKED_ONE_WAY = 0.3;
 /** And for those with none, which take two arrivals of mirrors each time. */
@@ -181,7 +181,7 @@ export function dealer(all) {
         const leaving = way > 0 ? beside : entry;
         if (moving) {
           // The fractal's mirrors cross in the middle of the screen and cannot travel, so it is always the one underneath
-          const [old, next] = way > 0 ? [from, sc] : [sc, from], deep = ENDLESS.includes(old.fam) - ENDLESS.includes(next.fam), free = deep && r(150 + draw) < DIVES ? deep < 0 : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
+          const [old, next] = way > 0 ? [from, sc] : [sc, from], free = ENDLESS.includes(old.fam) && r(150 + draw) < DIVES ? false : r(120 + draw) < OPENS_OUT, opens = next.fam === FAMILY.FRACTAL || old.fam !== FAMILY.FRACTAL && free;
           entry.found = { opens, travel: travelOf(opens ? old : next) };
           // (its own mirrors have just come in, or are about to: not out again as well)
           const mine = way > 0 ? past(n - 2) : past(n + 1);
