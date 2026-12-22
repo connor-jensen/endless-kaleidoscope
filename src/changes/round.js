@@ -313,14 +313,14 @@ function* pathOf(plan, views, steps, looks = LOOKS, along = (s) => s) {
     seen.sort((x, y) => x - y);
     const top = here.rows ? seen.slice(Math.floor(looks.length * 0.95), Math.floor(looks.length * 0.99)) : seen.slice(Math.floor(looks.length * 0.91), Math.floor(looks.length * 0.97));      // (several, as one alone would leap about. The limit's neighbours in a corner go three times as fast as it does itself)
     far.push(top.reduce((x, y) => x + y, 0) / top.length);
-    yield;
+    if ((i + 1) * looks.length % 140 < looks.length || i === steps - 1) yield;      // (after about as much work every time)
   }
   return far;
 }
 
 // ---------- which tile becomes which ----------
 /** The tiles round the one that the screen's middle is in, as ways to bring each to the tile where the texture is: `map`, made after a look in the mirror if `flip`. walls: how many of the far side it takes. */
-function tilesNear(piece, view, many) {
+function* tilesNear(piece, view, many) {
   const { k } = piece, sides = laid(piece).filter((_, i) => i % 2 === 0).map((way) => ({ ...way, across: after(k, back(way.in), mirrored(way.in)) }));
   // (or, in a disc, the nearest that is not far out: from there all that shows would be a long way round)
   const near = k < 0 ? Math.min(1, NEAR / Math.sqrt(-k) / Math.max(1e-9, size(view.pan))) : 1, middle = moved(k, view.own, times(view.pan, near));
@@ -337,7 +337,7 @@ function tilesNear(piece, view, many) {
     here = reflect(here, out);
   }
   add(here);
-  for (let i = 0; i < list.length && list.length < many; i++) sides.forEach((_, j) => add(reflect(list[i], j)));
+  for (let i = 0; i < list.length && list.length < many; i++) { sides.forEach((_, j) => add(reflect(list[i], j))); if (i % 4 === 3) yield; }
   return list;
 }
 
@@ -364,11 +364,12 @@ function planFor(a, b, way) {
   while (!further(made));
   return made.plan;
 }
-/** Works that out, a little between one yield and the next. It takes some 20 ms in all, which would be a frame or two left out. */
+/** Works that out, a little between one yield and the next, in some 300 steps. In all it takes some 20 ms, and several times that when the code runs for the first time: a frame or more left out. */
 function* planning(a, b, way) {
   const first = way > 0 ? a.n : b.n;                        // the number of the scene on screen first
   const { change, end } = spanOf(first), [ta, tb] = way > 0 ? [change, end] : [end, change], r = (salt) => rnd(first, 3000 + salt);
-  const ends = [[a, ta], [b, tb]].map(([sc, t]) => { const hold = fixed(sc, t, t === ta ? tb : ta); return { hold, piece: hold.piece, view: held(sc, hold, t) }; });
+  const ends = [];
+  for (const [sc, t] of [[a, ta], [b, tb]]) { const hold = fixed(sc, t, t === ta ? tb : ta); ends.push({ hold, piece: hold.piece, view: held(sc, hold, t) }); yield; }
   // A flat floor has no middle of its own to bend round, so it takes the other's
   for (const [i, sc] of [[0, a], [1, b]]) if (pieceOf(sc).k === 0) {
     const { hold, view } = ends[i], there = ends[1 - i].view;
@@ -378,6 +379,7 @@ function* planning(a, b, way) {
   }
   // how much of the limit is ever seen while its rows come: how far from the middle of the new ones the screen's gets, and how large it is
   const glimpse = { off: 0, wide: 0 };
+  yield;
   if (a.fam === FAMILY.LIMIT) for (let i = 0; i <= 12; i++) {
     const { hold } = ends[0], t = lerp(ta, tb, 0.06 * i), v = held(a, hold, t), next = held(b, ends[1].hold, t);
     for (const by of [0, ease(0, 1, ROWS)]) {               // (by then the camera is that much of the way to the next scene's)
@@ -389,29 +391,44 @@ function* planning(a, b, way) {
   const windows = Array.from({ length: 6 }, (_, i) => (i === 4 ? [0, 1] : [0.1 * r(i), 1 - 0.1 * r(10 + i)]));
   // Any tile of the one may become any of the other, lying any way round. Take a pair that is nearly in place already, or will be half-way there
   const spots = [[0, 0], [1, 0], [-0.5, 0.8], [-0.5, -0.8]];
-  const nearest = (views, many) => {
-    const layings = ends.map((end, e) => tilesNear(end.piece, views[e], e ? 60 : 1).flatMap((tile) => laid(end.piece).map((way) => {
-      const { piece: { k } } = end, inward = after(k, way.in, tile.map), to = tile.flip ? mirrored(inward) : inward;            // (a picture folded along the x axis first is the same upside down, so there is no need to be a mirror image)
-      const view = views[e], m = after(k, to, view.own);
-      return { lay: { ...end, way, tile, to }, at: spots.map((p) => moved(k, m, plus(times(mul(p, at(-view.turn)), Math.exp(view.zoom)), view.pan))) };
-    })));
-    const tries = [];
-    for (const { lay: la, at: pa } of layings[0]) for (const { lay: lb, at: pb } of layings[1]) {
-      const shift = pa.reduce((sum, p, i) => sum + Math.hypot(p[0] - pb[i][0], p[1] - pb[i][1]), 0) / spots.length;
-      const swirl = [0, 1, 2].reduce((sum, i) => sum + Math.abs(la.way.angle[i] - lb.way.angle[i]) * [2.2, 1, 1][i], 0);
-      tries.push({ la, lb, cost: Math.min(shift, 6) + swirl });
+  const nearest = function* (views, many) {
+    const layings = [[], []], tries = [];
+    for (const [e, end] of ends.entries()) {
+      const { piece } = end, { k } = piece, ways = laid(piece), view = views[e], seen = spots.map((p) => plus(times(mul(p, at(-view.turn)), Math.exp(view.zoom)), view.pan)), tiles = yield* tilesNear(piece, view, e ? 60 : 1);
+      for (const [i, tile] of tiles.entries()) {
+        for (const way of ways) {
+          const inward = after(k, way.in, tile.map), to = tile.flip ? mirrored(inward) : inward, m = after(k, to, view.own);            // (a picture folded along the x axis first is the same upside down, so there is no need to be a mirror image)
+          layings[e].push({ lay: { ...end, way, tile, to }, at: seen.map((p) => moved(k, m, p)) });
+        }
+        if (i % 6 === 5) yield;
+      }
     }
-    return tries.sort((x, y) => x.cost - y.cost).slice(0, many);
+    for (const { lay: la, at: pa } of layings[0]) {
+      for (const { lay: lb, at: pb } of layings[1]) {
+        let shift = 0, swirl = 0;
+        for (let i = 0; i < 4; i++) shift += Math.hypot(pa[i][0] - pb[i][0], pa[i][1] - pb[i][1]) / 4;
+        for (let i = 0; i < 3; i++) swirl += Math.abs(la.way.angle[i] - lb.way.angle[i]) * (i ? 1 : 2.2);
+        tries.push({ la, lb, cost: Math.min(shift, 6) + swirl });
+      }
+      yield;
+    }
+    // (only the best are wanted, and to put all of them in order would take long)
+    const best = [];
+    for (const [i, one] of tries.entries()) {
+      if (best.length < many || one.cost < best[many - 1].cost) { let j = best.length; while (j > 0 && best[j - 1].cost > one.cost) j--; best.splice(j, 0, one); if (best.length > many) best.pop(); }
+      if (i % 500 === 499) yield;
+    }
+    return best;
   };
   const seen = new Set(), twice = ({ la, lb }) => { const mark = [la, lb].map(({ to, way: { corner, next } }) => [corner, next, ...to.flat().map((x) => Math.round(x * 100))].join()).join(); return seen.has(mark) || !seen.add(mark); };
   yield;
-  const near = nearest(ends.map(({ view }) => view), 30);
-  yield;
-  const tries = [...near, ...nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
+  const near = yield* nearest(ends.map(({ view }) => view), 30);
+  const tries = [...near, ...yield* nearest(ends.map(({ hold }, i) => held([a, b][i], hold, (ta + tb) / 2)), 30)].filter((pair) => !twice(pair));
   // (when it will be that far is not known yet, but near enough: a layout goes on moving by itself meanwhile)
   yield;
   const seenAt = (when) => (s) => { const t = lerp(ta, tb, when(s)); return ends.map(({ hold }, i) => held([a, b][i], hold, t)); };
   const steps = (count) => { const views = Array.from({ length: count }, (_, i) => seenAt((s) => s)((i + 0.5) / count)); return (s) => views[Math.floor(s * count)]; }, few = steps(4), dozen = steps(12);
+  yield;
   const judged = function* (plan, views, count, looks) { plan.path = yield* pathOf(plan, views, count, looks); plan.length = plan.path.reduce((x, y) => x + y, 0) + 3 * Math.max(...plan.path) * 14 / count; return plan; };
   const shorter = (x, y) => x.length - y.length;
   let made = [];
