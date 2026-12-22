@@ -278,7 +278,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float turn=0.0, out3=0.0;
   for(int pass=0;pass<4;pass++){
     out3=outTo(seed+age0,soon,inmost); turn=goldenTurn(seed)+angle0;
-    if(abs(turn)>PI) turn-=sign(turn)*2.0*PI;
+    turn+=2.0*PI*floor((angle-turn)/(2.0*PI)+0.5);  // once less bent there is room for more than one turn, and there the same grid goes on without a seam
     vec2 here=bentTo(out3,turn,far,bend);
     v=by2(uMove[3],g-here);
     // Which four numbers the neighbours have goes by how far out a seed is, and where they change over both sets have to hold every neighbour, or a side of the cell comes up all at
@@ -333,7 +333,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float size=soon>100.0 ? 1.0 : sqrt(1.0-exp(-min(soon*max(out2,1e-7),30.0)));
   if(open>0.0) v*=1.0-0.5*open/out1;               // what is in the seed moves out from its middle with the opening, half as far
   vec2 w=v;
-  f.edge=foldCell(w,near);
+  f.edge=foldCell(w,near,0.15*smoothstep(0.0,0.15,1.0-uMorph));
   if(open>0.0) f.edge=min(f.edge,rim/smoothstep(0.0,0.3,open));                // the shade round the opening deepens as that grows
   size/=uMove[7].z;
   f.edge/=size;
@@ -469,18 +469,22 @@ bool slice(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   walls.p0=vec4(uMove[0].x,A.p0.y,0.0,uMove[0].y);
   Fold cell=foldRoom(walls,camFwd(B,p));
   vec2 v=cell.back;
-  float t=uMove[0].z, h=PI/B.p1.y, w=t*h, r=length(v), a=r>0.0 ? atan(v.y,v.x) : 0.0, off=a-B.p1.w;
+  // They start as spears, that run to a point where the walls are, and reach those as they widen. As wide there as elsewhere they would look like strips laid over the cells. The last of
+  // the old ones are spears too
+  float t=uMove[0].z, blunt=0.35*uMove[0].x*(t<0.5 ? 1.0-smoothstep(0.0,0.5,t) : smoothstep(0.5,1.0,t)), sharp=cell.edge/max(cell.edge+blunt,1e-6), h=PI/B.p1.y, w=h*(t<0.5 ? t*sharp : 1.0-(1.0-t)*sharp), r=length(v), a=r>0.0 ? atan(v.y,v.x) : 0.0, off=a-B.p1.w;
   off-=2.0*h*floor(0.5*off/h+0.5);                 // from the mirror a new wedge opens at
-  float side=off<0.0 ? -1.0 : 1.0, far=abs(off), fine=px*B.cam.w;
-  // A wedge too thin for a pixel, new or old, is a line in the other that gets fainter, or it would break up into dashes
+  float side=off<0.0 ? -1.0 : 1.0, far=abs(off), fine=px*B.cam.w, deep=0.045*B.cam.w;
+  // A narrow wedge is a deep fold with little light in it, and one too thin for a pixel, new or old, is a line in the other that gets fainter, or it would break up into dashes. (deep: how wide it has to be for all of the light)
   bool newThin=w<0.5*h && r*w<fine, oldThin=t<1.0 && w>=0.5*h && r*(h-w)<fine;
   if(far<w && !newThin || oldThin || t>=1.0){                             // a pair of new wedges. What is in them comes out of the mirror between the two
-    float c=min(far+h-w,h);
+    // (it keeps to the plain width, not to the points, or it would be stretched there. Past that comes its next mirror)
+    float past=min(t*h-far,h), c=h-abs(past);
     Fold f=cell;
     f.q=r*vec2(cos(c),sin(c));
-    f.edge=min(f.edge,min(r*sin(far),max(r*sin(w-far),0.0)/max(smoothstep(0.0,0.3,t),1e-3)));
+    f.edge=min(f.edge,min(r*sin(far),min(r*abs(sin(past)),t<1.0 ? max(r*sin(w-far),0.0) : 1e9)));
     if(!shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s)) return false;
-    if(oldThin) s.F.dark=max(s.F.dark,0.9*r*(h-w)/fine*(1.0-smoothstep(0.5*fine,1.5*fine,r*(h-far))));
+    if(oldThin) s.F.dark=max(s.F.dark,0.85*r*(h-w)/fine*(1.0-smoothstep(0.5*fine,1.5*fine,r*(h-far))));
+    else if(t<0.5) s.F.dark=max(s.F.dark,0.85*(1.0-smoothstep(0.0,deep,r*w))*(1.0-smoothstep(0.25,0.5,t)));
     return true;
   }
   // what is left of the old ones, from the line it closes up at
@@ -496,7 +500,8 @@ bool slice(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   if(t>0.0) f.edge=min(min(f.edge,cell.edge),max(r*sin(h-w-on),0.0)/max(smoothstep(0.0,0.3,t),1e-3));
   if(into>0.0) f.edge=min(f.edge,r*sin(on)/smoothstep(0.0,0.1,uMove[1].x));
   if(!shown(A,uStyle[0],0.0,f,px*B.cam.w,rad,roomIn(A),first,s)) return false;
-  if(newThin) s.F.dark=max(s.F.dark,0.9*r*w/fine*(1.0-smoothstep(0.5*fine,1.5*fine,r*far)));
+  if(newThin) s.F.dark=max(s.F.dark,0.85*r*w/fine*(1.0-smoothstep(0.5*fine,1.5*fine,r*far)));
+  else if(t>0.5) s.F.dark=max(s.F.dark,0.85*(1.0-smoothstep(0.0,deep,r*(h-w)))*smoothstep(0.5,0.75,t));
   return true;
 }
 

@@ -55,8 +55,11 @@ function together([a, b], way, { carry, scale, turn, at }) {
 const begun = (a, b) => Math.min(a.n, b.n) > 0;
 /** Whether a layout is a room itself, with the same thing in every cell. */
 const roomy = (sc) => (sc.fam === FAMILY.MOONS || sc.fam === FAMILY.SNOWFLAKE) && !sc.count;
-/** What a transformation wishes of the cameras, from its link. */
-const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: way < 0 && b.fam !== FAMILY.PORTHOLES && !roomy(b) ? 0.65 : 0 } });
+/**
+ * What a transformation wishes of the cameras, from its link. The new camera lies on the old one's course at 0.65 of the change, about half-way through going over from the one to the other. Any
+ * earlier and it would be well off on a glide of its own by then, and its speed and that of the going over would add up.
+ */
+const carried = (link) => (a, b, way) => ({ from: 'free', to: { carry: () => meet(a, b, way, link).carry, by: 0.65 } });
 const rest = (x, full = 2 * Math.PI) => x - full * Math.floor(x / full);
 
 /** The nearest to y of all the places in a room that look just like its middle: every other cell each way, or two heights of the triangle along each of its sides. */
@@ -79,7 +82,8 @@ const sizeOf = (sc) => (sc.fam === FAMILY.PORTHOLES ? sc.R1 * (sc.four ? 1 : 0.6
 const HOLES = {
   kind: 'holes',
   stages: [40, 40],
-  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four,
+  // The camera is handed over at the scale of the cells. With cells of very different sizes it would be so far in that everything it does is much too fast
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.PORTHOLES && a.four === b.four && Math.abs(Math.log(sizeOf(b) / sizeOf(a))) < 0.53,
   gives: (seed) => { const four = rnd(seed, 90) < 0.5; return [{ four }, { four }]; },
   wish: carried(ontoHoles),
   frame({ a, b, way, share, layers }) {
@@ -234,7 +238,9 @@ function pointBetween(p, q) {
     return [(p.near * Math.sin(q.angle) - q.near * Math.sin(p.angle)) / c, (q.near * Math.cos(p.angle) - p.near * Math.cos(q.angle)) / c];
   }
   const [a, b] = [p, q].map((m) => turned([m.near + 1 / Math.max(m.bend, 1e-7), 0], m.angle)), [r1, r2] = [p, q].map((m) => 1 / Math.max(m.bend, 1e-7));
-  const to = [b[0] - a[0], b[1] - a[1]], far = Math.hypot(...to), t = (far + (r1 - r2) * (r1 + r2) / far) / 2, h = Math.sqrt(Math.max((r1 - t) * (r1 + t), 0)), at = [0, 1].map((i) => a[i] + to[i] * t / far);
+  const to = [b[0] - a[0], b[1] - a[1]], far = Math.hypot(...to);
+  if (far < 1e-9 * r1) return turned([p.near, 0], p.angle);   // a wall and its own mirror image, one on the other
+  const t = (far + (r1 - r2) * (r1 + r2) / far) / 2, h = Math.sqrt(Math.max((r1 - t) * (r1 + t), 0)), at = [0, 1].map((i) => a[i] + to[i] * t / far);
   if (h === 0) return at;
   const side = (at[0] * -to[1] + at[1] * to[0]) > 0 ? -h / far : h / far;
   return [at[0] - to[1] * side, at[1] + to[0] * side];
@@ -313,35 +319,50 @@ function takenApart(m) {
   return { turn, lean, long: Math.log(mid + far), short: Math.log(mid - far) };
 }
 const unwinds = new WeakMap();
+/** How the middle goes off and the grid comes to its seats, `u` of the way from the flower to the room. The matrix is from the grid to the layout, and `at` is where the grid's own middle is. */
+function carriedOff({ r, whole, first }, size, middle, u) {
+  // a turn, and a stretch that is the same each way for the flower
+  const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), grown = glide((u - 0.25) / 0.75), long = Math.exp(lerp(Math.log(size), whole.long, grown)), short = Math.exp(lerp(Math.log(size), whole.short, grown));
+  const map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), out = turned([r * size, 0], whole.turn);
+  return { bend, long, short, map, at: first.map((v, i) => lerp(out[i] - size * middle[i], v, away)) };
+}
+/** Whether the flower's middle stays out of sight for as long as the bend is not whole: until then there is a cut behind it, and seeds come up in it all at once. way: 1 if the room goes, -1 if it comes. */
+function unseen(plan, b, way, comes, { change, end }) {
+  for (let u = 0.41; u < 0.8; u += 0.03) {
+    const { bend, long, short, map, at } = carriedOff(plan, b.R1, b.home.middle.map((v) => 0.35 * v), u), c = cameraAt(comes, lerp(change, end, way > 0 ? 1 - u : u)), from = middleOf(c), w = Math.exp(c.zoom);
+    const [x, y] = turned(by2(map, [-plan.r / bend, 0]).map((v, i) => (v + at[i] - from[i]) / w), c.turn);
+    if (Math.hypot(Math.max(Math.abs(x) - 1.85, 0), Math.max(Math.abs(y) - 1, 0)) < 2 * Math.sqrt(long * short) / w) return false;
+  }
+  return true;
+}
 /** What stays the same all through the change between room a and sunflower b. */
 function unwindOf(a, b) {
   const kept = unwinds.get(b)?.get(a);
   if (kept) return kept;
-  const n = Math.min(a.n, b.n), { change, end } = spanOf(n);
-  // the grid, at the nearest distance from the middle that is far enough off the screen: which seeds are next to each other goes by Fibonacci's numbers
-  let r = 0, grid;
-  for (let i = 3, f = 3, g = 5; r * b.R1 < 2.15; i++) {
-    const s = wrapped(GOLDEN * f), t = wrapped(GOLDEN * g);
-    r = (-f * g / (4 * s * t)) ** 0.25 * (a.four ? 1 : 1.12784);                    // where a grid is least like squares it is nearest to triangles, and that is halfway between
-    grid = [f / (2 * r), g / (2 * r), r * s, r * t];                               // its two steps, one in each column
-    [f, g] = [g, f + g];
-  }
-  if (grid[0] * grid[3] - grid[1] * grid[2] < 0) grid = [grid[1], grid[0], grid[3], grid[2]];
-  if (!a.four && grid[0] * grid[1] + grid[2] * grid[3] < 0) grid = [grid[0] + grid[1], grid[1], grid[2] + grid[3], grid[3]];        // the two steps at sixty degrees, not a hundred and twenty
+  const n = Math.min(a.n, b.n), span = spanOf(n), { change, end } = span;
   // The seats of the seeds in the room: the middles of its cells, two of them for one seed where they are narrow, or the corners of its triangles. A seed's sides have to come
   // down on mirrors, so without mirrors across the triangles only every third corner will do.
   const pair = a.four && a.narrow < 0.7 ? 2 : 1, side = 1.6329932 * a.L1, seats = a.four ? [a.L1, 0, 0, a.L1 * a.narrow * pair] : a.across ? [side * 0.8660254, 0, side / 2, side] : [side * 1.7320508, side * 0.8660254, 0, side * 1.5], first = a.four ? [0, a.L1 * a.narrow * (pair - 1) / 2] : [side * 0.5773503, 0];
-  const ways = a.four ? 4 : 6, way = Math.floor(rnd(n, 94) * ways);
-  const steps = times2(seats, a.four ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]][way] : [[1, 0, 0, 1], [0, -1, 1, 1], [-1, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, -1], [1, 1, -1, 0]][way]);
-  const whole = takenApart(times2(steps, back2(grid)));
+  const turns = a.four ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]] : [[1, 0, 0, 1], [0, -1, 1, 1], [-1, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, -1], [1, 1, -1, 0]];
+  // The grid lies at the nearest distance from the middle that keeps this out of sight, as a longer way would be a faster one, and goes any way round that will do: which seeds are
+  // next to each other goes by Fibonacci's numbers
+  let plan;
+  for (let f = 5, g = 8; ; [f, g] = [g, f + g]) {
+    const s = wrapped(GOLDEN * f), t = wrapped(GOLDEN * g), r = (-f * g / (4 * s * t)) ** 0.25 * (a.four ? 1 : 1.12784);      // where a grid is least like squares it is nearest to triangles, and that is halfway between
+    let grid = [f / (2 * r), g / (2 * r), r * s, r * t];                           // its two steps, one in each column
+    if (grid[0] * grid[3] - grid[1] * grid[2] < 0) grid = [grid[1], grid[0], grid[3], grid[2]];
+    if (!a.four && grid[0] * grid[1] + grid[2] * grid[3] < 0) grid = [grid[0] + grid[1], grid[1], grid[2] + grid[3], grid[3]];        // the two steps at sixty degrees, not a hundred and twenty
+    const ways = turns.map((turn) => { const steps = times2(seats, turn); return { r, grid: back2(grid), steps, first, whole: takenApart(times2(steps, back2(grid))) }; });
+    const good = ways.filter((way) => unseen(way, b, a.n < b.n ? 1 : -1, Math.max(a.n, b.n), span));
+    if (good.length || r * b.R1 > 6) { const list = good.length ? good : ways; plan = list[Math.floor(rnd(n, 94) * list.length)]; break; }
+  }
   // which seed goes to the seat in the middle of the screen: the one that is nearest to it anyway
-  const flow = cameraAt(b.n, (change + end) / 2).flow;
-  let seed = 0, least = Infinity;
+  const flow = cameraAt(b.n, (change + end) / 2).flow, { r, whole } = plan;
+  let least = Infinity;
   for (let k = Math.floor(r * r - flow) - 60; k < r * r - flow + 60; k++) {
     const far = Math.hypot((k + flow - r * r) / (2 * r), r * wrapped(GOLDEN * k - whole.turn));
-    if (far < least) { least = far; seed = k; }
+    if (far < least) { least = far; plan.seed = k; }
   }
-  const plan = { r, grid: back2(grid), steps, first, whole, seed };
   if (!unwinds.has(b)) unwinds.set(b, new WeakMap());
   unwinds.get(b).set(a, plan);
   return plan;
@@ -352,11 +373,8 @@ const UNWIND = {
   fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.SUNFLOWER,
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
   frame({ a, b, way, share, seconds, layers }) {
-    const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), { r, grid, steps, first, whole, seed } = unwindOf(a, b), u = 1 - share, n = Math.min(a.n, b.n);
-    const away = glide(u / 0.51), bend = 1 - ease(0.43, 0.97, u), seated = ease(0.3, 0.85, u), grown = glide((u - 0.25) / 0.75), size = Math.log(B.p0[0]);
-    // from the grid to the screen: a turn, and a stretch that is the same each way for the flower
-    const long = Math.exp(lerp(size, whole.long, grown)), short = Math.exp(lerp(size, whole.short, grown)), map = times2(spun(whole.turn), times2(spun(whole.lean), times2([long, 0, 0, short], spun(-whole.lean)))), from = back2(map);
-    const out = turned([r * B.p0[0], 0], whole.turn), at = first.map((v, i) => lerp(out[i] - B.p0[0] * B.p0[1 + i], v, away)), scale = Math.sqrt(long * short);
+    const [A, B] = together(layers, way, meet(a, b, way, UNWIND.link)), plan = unwindOf(a, b), { r, grid, steps, first, whole, seed } = plan, u = 1 - share, n = Math.min(a.n, b.n);
+    const { bend, long, short, map, at } = carriedOff(plan, B.p0[0], [B.p0[1], B.p0[2]], u), from = back2(map), scale = Math.sqrt(long * short), seated = ease(0.3, 0.85, u);
     // where the middle seed is, by number and angle. It glides to its seat, but does not turn there before what lies behind the flower's middle is off the screen: that is cut open
     const natural = seed + cameraAt(b.n, seconds).flow, age = lerp(natural, r * r, seated), angle = wrapped(GOLDEN * seed - whole.turn) * (1 - ease(0.52, 0.95, u));
     const late = 0.12 * rnd(n, 95), open = [ease(0.36, 0.88 + late, u), ease(0.46 - late, 1, u)];
@@ -412,11 +430,33 @@ function ringsIn({ heart, rings }) {
   }
   return list;
 }
+/** How it all lies, `u` of the way from the window to the room. */
+function reeledOff({ r, turn, at }, u) {
+  const away = glide(u / 0.5), out = turned([r, 0], turn);
+  return { bend: 1 - ease(0.43, 0.97, u), laid: ease(0.4, 0.97, u), open: ease(0.42, 1, u), from: turned(at.map((v, i) => -lerp(out[i], v, away)), -turn) };
+}
+/** Between which heights the rows on the screen lie then, by the scale they are laid out on. */
+function heightsSeen(plan, u, a, b, { change, end }) {
+  const { bend, from } = reeledOff(plan, u), c = cameraAt(Math.max(a.n, b.n), lerp(change, end, a.n < b.n ? 1 - u : u)), mid = middleOf(c), w = Math.exp(c.zoom), all = [];
+  for (let i = -8; i <= 8; i++) for (const p of [[1.85 * i / 8, 1], [1.85 * i / 8, -1], [1.85, i / 8], [-1.85, i / 8]]) {
+    const y = turned(p, -c.turn).map((v, k) => v * w + mid[k]), g = turned(y, -plan.turn).map((v, k) => v + from[k]), k = bend / plan.r;
+    all.push(bend < 1e-5 ? g[0] : Math.log(Math.max(Math.hypot(1 + k * g[0], k * g[1]), 1e-3)) / k);
+  }
+  return [Math.min(...all), Math.max(...all)];
+}
 const reels = new WeakMap();
+/** What stays the same all through the change between room a and rose window b. It is laid out further off if the screen would not be covered otherwise. */
 function reelOf(a, b) {
   const kept = reels.get(b)?.get(a);
   if (kept) return kept;
-  const n = Math.min(a.n, b.n), { change, end } = spanOf(n), r = 2.15, flow = cameraAt(b.n, (change + end) / 2).flow, nearest = (x) => Math.max(1, Math.abs(Math.log(x / Math.floor(x))) < Math.log(Math.ceil(x) / x) ? Math.floor(x) : Math.ceil(x));
+  let best;
+  for (const r of [2.15, 2.5, 2.9, 3.4]) { const plan = reelAt(a, b, r); if (!best || plan.short < best.short - 1e-6) best = plan; if (best.short < 1e-6) break; }
+  if (!reels.has(b)) reels.set(b, new WeakMap());
+  reels.get(b).set(a, best);
+  return best;
+}
+function reelAt(a, b, r) {
+  const n = Math.min(a.n, b.n), span = spanOf(n), { change, end } = span, flow = cameraAt(b.n, (change + end) / 2).flow, nearest = (x) => Math.max(1, Math.abs(Math.log(x / Math.floor(x))) < Math.log(Math.ceil(x) / x) ? Math.floor(x) : Math.ceil(x));
   // which way the middle goes, in quarter turns of the room or in sixths. high, wide: the room's cells as the rows see them
   const way = Math.floor(rnd(n, 94) * (a.four ? 4 : 6)), turn = way * Math.PI / (a.four ? 2 : 3), side = 1.6329932 * a.L1;
   const [high, wide] = !a.four ? [side * 0.8660254, side] : way % 2 ? [a.L1 * a.narrow, a.L1] : [a.L1, a.L1 * a.narrow];
@@ -433,10 +473,15 @@ function reelOf(a, b) {
   for (let i = pinned; i < rows.length; i++) { rows[i].at = up; up += rows[i].tall; }
   up = 0;
   for (let i = pinned - 1; i >= 0; i--) { up -= rows[i].tall; rows[i].at = up; }
-  const seen = Math.max(0, Math.min(pinned - 3, rows.length - 6)), pin = rows[pinned].low, corner = a.four ? [a.L1 / 2, a.L1 * a.narrow / 2] : [side * 0.5773503, 0], off = turned([pin, 0], turn);
-  const plan = { r, turn, high, wide, rows: rows.slice(seen, seen + 6), pin, at: corner.map((v, i) => v - off[i]) };
-  if (!reels.has(b)) reels.set(b, new WeakMap());
-  reels.get(b).set(a, plan);
+  const pin = rows[pinned].low, corner = a.four ? [a.L1 / 2, a.L1 * a.narrow / 2] : [side * 0.5773503, 0], off = turned([pin, 0], turn);
+  const plan = { r, turn, high, wide, pin, at: corner.map((v, i) => v - off[i]), short: Infinity };
+  // There is room for six rows, and the glass past those does not open. So take those that cover the screen for as long as it does, wherever the camera has got to by then
+  const views = [0.55, 0.62, 0.7, 0.78, 0.86, 0.94, 1].map((u) => { const { laid, open } = reeledOff(plan, u); return { laid, much: ease(0, 1, open) + 0.01, see: heightsSeen(plan, u, a, b, span) }; });
+  for (let i = 0; i + 6 <= rows.length; i++) {
+    const [first, last] = [rows[i], rows[i + 5]];
+    const short = views.reduce((sum, { laid, much, see: [least, most] }) => sum + much * (Math.max(lerp(first.low, pin + first.at * high, laid) - least, 0) + Math.max(most - lerp(last.top, pin + (last.at + last.tall) * high, laid), 0)), 0);
+    if (short < plan.short) Object.assign(plan, { short, rows: rows.slice(i, i + 6) });
+  }
   return plan;
 }
 const UNREEL = {
@@ -445,8 +490,7 @@ const UNREEL = {
   fits: (a, b) => begun(a, b) && a.fam === FAMILY.ROOM && b.fam === FAMILY.ROSE,
   wish: carried(() => ({ scale: 1, turn: 0, at: [0, 0] })),
   frame({ a, b, way, share, layers }) {
-    const [A, B] = together(layers, way, meet(a, b, way, UNREEL.link)), { r, turn, high, wide, rows, pin, at } = reelOf(a, b), u = 1 - share;
-    const away = glide(u / 0.5), bend = 1 - ease(0.43, 0.97, u), laid = ease(0.4, 0.97, u), open = ease(0.42, 1, u), out = turned([r, 0], turn), from = turned(at.map((v, i) => -lerp(out[i], v, away)), -turn);
+    const [A, B] = together(layers, way, meet(a, b, way, UNREEL.link)), plan = reelOf(a, b), { r, turn, high, wide, rows, pin } = plan, u = 1 - share, { bend, laid, open, from } = reeledOff(plan, u);
     // for each row where it starts, how wide a pane is, which pane is in the middle, and where it all goes, as one number: see the shader
     const list = rows.flatMap(({ ring, from: start, low, width, broad, tall, at: up, hand, g, slid }) => [lerp(low, pin + up * high, laid), lerp(width, broad * wide, laid),
       lerp((turn + hand * B.p0[3] / (0.6 + start)) / (2 * g), -slid / 2 / broad, laid), tall + 8 * (broad + 8 * (rest(slid, 12) + 16 * (rest(up, 12) + 16 * ring)))]);
