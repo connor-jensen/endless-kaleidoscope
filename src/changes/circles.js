@@ -10,6 +10,7 @@ import { ease, smooth, glide, lerp } from '../math.js';
 import { spanOf } from '../timeline.js';
 import { cameraAt } from '../camera.js';
 import { scene, FAMILY } from '../scenes.js';
+import { RECIPE } from '../materials.js';
 
 // ---------- one camera for both ----------
 // The scene that comes takes over the camera of the one that goes. So wherever the picture is worked out it can be told in the layout of either: a point y of the one
@@ -340,6 +341,9 @@ function standing(plan, u) {
 }
 /** Whether there is time enough. The camera comes to a gasket from close by, so everything has further to go on the screen than on the way back. */
 const slowly = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); return b.fam !== FAMILY.GASKET || b.n < a.n || end - change > 118; };
+/** About how many milliseconds its slowest frame takes at 3456x2234, by what the two textures cost: as in round.js, but only the dear ones are told apart. Measured in 24 changes, which it is off by a fifth in on the average. */
+const DEAR = { [RECIPE.SPOTS]: 5.1, [RECIPE.FILIGREE]: 4.9, [RECIPE.AGATE]: 4.7, [RECIPE.CRYSTALS]: 4.2 };
+const slowest = (a, b) => (b.fam === FAMILY.COAST ? 0.9 : 1.15) * [a, b].reduce((sum, sc) => sum + (DEAR[sc.recipe] ?? 3.3), 0);
 const BULGE = {
   kind: 'bulge',
   stages: [41, 41],
@@ -348,6 +352,8 @@ const BULGE = {
     const four = rnd(seed, 90) < 0.6;
     return [{ four }, { counts: four ? [4, 5, 8, 10, 7] : [3, 6, 12] }];
   },
+  /** How readily to take it, from 1 down: less where it would draw slower than 120 frames a second. */
+  odds: (a, b) => Math.min(1, (8.3 / slowest(a, b)) ** 3),
   plan: (a, b, way) => { const plan = bendOf(a, b); return { step: () => further(plan, way) }; },
   wish: carried((a, b) => bendOf(a, b).link),
   frame({ a, b, way, share, layers }) {
