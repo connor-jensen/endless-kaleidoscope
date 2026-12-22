@@ -309,10 +309,11 @@ const curl = {
   frame: (moment) => drawn(moment, 30, 'curl'),
 };
 
-const LONG = 98;                                            // seconds: in less, the camera would fall too fast
+/** How many seconds the change between two scenes takes. Some need more than others for not going too fast. */
+const lasts = (a, b) => { const { change, end } = spanOf(Math.min(a.n, b.n)); return end - change; };
 const open = {
   kind: 'open', stages: [31, 31],
-  fits: (a, b) => a.fam === F.ROOM && b.fam === F.SPIRAL && (a.four || a.across) && spanOf(Math.min(a.n, b.n)).end - spanOf(Math.min(a.n, b.n)).change > LONG,
+  fits: (a, b) => a.fam === F.ROOM && b.fam === F.SPIRAL && (a.four || a.across) && lasts(a, b) > 98,
   wish: (a, b, way) => (way > 0 ? { from: 'free', to: { spot: {}, by: 0.5 } } : { from: { spot: {}, by: 0.5 }, to: 'free' }),
   frame: (moment) => drawn(moment, 31, 'open'),
 };
@@ -380,7 +381,9 @@ function windOf(a, b, corner) {
     }
     speeds.push((sum / points.length) ** (1 / 6));
   }
-  paced(plan, speeds);
+  // Where the floor is flat there is little to pace by, and it must not rush through. There it slows down while the ribbons go on
+  const least = 0.6 * speeds.reduce((sum, v) => sum + v, 0) / speeds.length;
+  paced(plan, speeds.map((v) => Math.hypot(v, least)));
   plans.set(b, plan);
   return plan;
 }
@@ -402,7 +405,7 @@ function windsOf(plan, t, views) {
 const NEAR = { spot: {}, by: 0.5 }, askFor = (sc) => (EYES[sc.fam](sc).size ? NEAR : 'free');
 const wind = {
   kind: 'wind', stages: [32, 32],
-  fits: (a, b) => a.fam !== b.fam && EYES[a.fam] !== undefined && EYES[b.fam] !== undefined,
+  fits: (a, b) => a.fam !== b.fam && EYES[a.fam] !== undefined && EYES[b.fam] !== undefined && lasts(a, b) > (a.fam === F.EYEROWS || b.fam === F.EYEROWS ? 100 : 92),
   wish: (a, b) => ({ from: askFor(a), to: askFor(b) }),
   frame({ a, b, share, seconds, corner }) {
     const plan = windOf(a, b, corner), t = pathAt(plan, share), now = windsOf(plan, t, plan.sides.map(({ sc, slip }) => viewOf(sc.n, seconds, slip)));
