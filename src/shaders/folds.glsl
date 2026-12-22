@@ -1132,14 +1132,15 @@ vec4 spirals(float out2, float ease){
   float m=floor(log(28.0992589*out2/(1.0-exp(-ease*out2)))/0.96242365), power=pow(1.61803399,m), turn=(mod(m,2.0)<0.5 ? 2.0 : -2.0)*PI/power;
   return vec4(floor(0.4472136*vec2(power,1.61803399*power)+0.5), turn, -0.61803399*turn);
 }
-float nearestSeed=0.0;                           // the number of the seed foldSunflower found last
+// How far round seed k is, from -PI to PI. Multiplied out in one go it would lose so many digits in full turns that seeds far out moved by jerks: 391/1024 of a turn comes out exactly.
+float goldenTurn(float k){ float a=fract(k*0.3818359375)+k*0.0001300738; return 2.0*PI*(a-floor(a+0.5)); }
 Fold foldSunflower(Layer L, vec2 y){
   float S=L.p0.x, young=L.p0.w, ease=fract(L.p1.y), by=floor(0.1*L.p1.y);
   vec2 w=rot(L.p1.x)*(y/S+L.p0.yz);
   float out2=max(dot(w,w),1e-7), full=1.0-exp(-ease*out2);
   vec4 F=spirals(out2,ease);
   // The seeds near here lie on a grid, if one goes by their numbers and their angles. Find the corners of the square of it that this is in, and the nearest of those.
-  float age=out2+log(full)/ease-young, k=floor(age), da=age-k, dt=atan(w.y,w.x)-GOLDEN_TURN*k, det=F.x*F.w-F.y*F.z, steep=0.5*full/out2, least=1e9, seed=k;
+  float age=out2+log(full)/ease-young, k=floor(age), da=age-k, dt=atan(w.y,w.x)-goldenTurn(k), det=F.x*F.w-F.y*F.z, steep=0.5*full/out2, least=1e9, seed=k;
   dt-=2.0*PI*floor(dt/(2.0*PI)+0.5);
   vec2 low=floor(vec2(da*F.w-F.y*dt, F.x*dt-F.z*da)/det);
   for(int c=0;c<4;c++){
@@ -1149,7 +1150,7 @@ Fold foldSunflower(Layer L, vec2 y){
   Around near;
   vec2 v;
   for(int pass=0;pass<4;pass++){                  // the grid is bent a little, so a neighbour may turn out to be nearer still
-    float grown=exp(ease*(seed+young)), far=seedOut(grown,ease,seed+young), a=GOLDEN_TURN*seed;
+    float grown=exp(ease*(seed+young)), far=seedOut(grown,ease,seed+young), a=goldenTurn(seed);
     vec2 ray=vec2(cos(a),sin(a));
     v=w-far*ray;
     F=spirals(far*far,ease);
@@ -1167,7 +1168,6 @@ Fold foldSunflower(Layer L, vec2 y){
     if(better==seed) break;
     seed=better;
   }
-  nearestSeed=seed;
   Fold f=plainFold();
   float size=sqrt(1.0-exp(-ease*out2));           // how large seeds are here: all alike, but for the small ones in the middle
   f.edge=foldCell(v,near)/size;
@@ -1296,11 +1296,9 @@ float ringEnd(float shape, float g, float r){
   float s=sin(g), t=tan(g), k=1.9*s;
   return r*(shape<1.5 ? 1.0+min(3.2*t/max(1.0-1.98*t,0.3),2.2) : shape<2.5 || shape>3.5 && shape<4.5 ? (1.0+s)/(1.0-s) : shape<3.5 ? 1.0+2.0*min(k/max(1.0-k,0.3),1.1) : 1.0+2.4*s);
 }
-Fold foldRose(Layer L, vec2 y){
-  Fold f=foldWedge(L,y);
-  float h=PI/L.p0.x, r0=0.0, r1=L.p0.z, shape=0.0, points=L.p0.x, g=PI, turn=1.0, ring=0.0;
-  vec2 v=y+L.p0.y*vec2(cos(0.5*h),sin(0.5*h));
-  float r=length(v), a=r>0.0 ? atan(v.y,v.x) : 0.0;
+// The pane at a distance r from the middle and at the angle a. Or, told so, at the a-th pane of its ring
+Fold roseAt(Layer L, Fold f, float r, float a, bool counted){
+  float r0=0.0, r1=L.p0.z, shape=0.0, points=L.p0.x, g=PI, turn=1.0, ring=0.0;
   for(int i=0;i<12;i++){                                   // out to the ring this is in. Past the sixth, the last two go on by turns
     if(r<=r1) break;
     float n=i<4 ? L.anim[i] : mod(float(i),2.0)<0.5 ? L.p1.x : L.p1.y;
@@ -1308,7 +1306,7 @@ Fold foldRose(Layer L, vec2 y){
     r0=r1; r1=ringEnd(shape,g,r0);
     ring+=1.0; turn=-turn;
   }
-  a+=turn*L.p0.w/(0.6+r0);
+  a=counted ? a*2.0*g : a+turn*L.p0.w/(0.6+r0);
   float pane=floor((a+g)/(2.0*g)), t=abs(a-pane*2.0*g);    // which pane, and the angle from its middle line
   vec2 w=r*vec2(cos(t),sin(t)), q=w;
   float mid=0.5*(r0+r1), within=1.0, room=mid*sin(g), edge=min(r-r0,r1-r);     // within: above 0 in the pane itself, below in the glass round it
@@ -1344,6 +1342,12 @@ Fold foldRose(Layer L, vec2 y){
   f.odd=within>0.0 ? (shape>1.5 && shape<4.5 ? mod(pane,2.0) : 0.0) : 1.0;
   f.tint=mix(1.0, within>0.0 ? 1.08 : 0.66, smoothstep(0.0,0.03,f.edge));
   return f;
+}
+Fold foldRose(Layer L, vec2 y){
+  float h=PI/L.p0.x;
+  vec2 v=y+L.p0.y*vec2(cos(0.5*h),sin(0.5*h));
+  float r=length(v);
+  return roseAt(L,foldWedge(L,y),r,r>0.0 ? atan(v.y,v.x) : 0.0,false);
 }
 
 // 30. Swell: a cloth of small tiles that balls push up from below, as in Vasarely's paintings. Tiles grow towards the middle of a ball and crowd
