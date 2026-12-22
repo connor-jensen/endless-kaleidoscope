@@ -142,6 +142,35 @@ vec2 u;
   return true;
 }
 
+// 32. Wind: from one layout with an eye to another. They change places while no eye is to be seen.
+bool wound(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float open=uMove[2].w, size;
+  vec2 u;
+  if(uMove[1].w<0.5) u=eyeFloor(A,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
+  else u=eyeFloor(B,p,uMove[0].xy,uMove[0].zw,uMove[1].xy,uMove[1].z>0.5,size);
+  float x=uMove[2].x+u.x, share=inRibbons(x,open,px*size);
+
+  Fold fa=plainFold(), fb=plainFold();
+  if(share<1.0){
+    fa=eyeTile(A,cmul(vec2(x*uMove[3].x+uMove[3].y,(uMove[2].y+u.y)*uMove[3].x),uMove[3].zw),size*uMove[3].x);
+    s.crowding=px*fa.size/roomOf(A);
+  }
+  if(share>0.0){
+    fb=eyeTile(B,cmul(vec2((x-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y)*uMove[4].x),uMove[4].zw),size*uMove[4].x);
+    s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+  }
+  if(first && s.crowding>CROWDED) return false;
+
+  Fields FA=emptyFields(), FB=emptyFields();
+  if(share<1.0) FA=fields(A,uStyle[0],fa,px,rad,1.0);
+  if(share>0.0) FB=fields(B,uStyle[1],fb,px,rad,1.0);
+  s.F=share<=0.0 ? FA : share>=1.0 ? FB : besides(FA,FB,share);
+  s.style=mixStyle(uStyle[0],uStyle[1],share);
+  s.w=share;
+  return true;
+}
+
 bool eyes(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==32) return wound(p,px,rad,first,A,B,s);
   return curled(p,px,rad,first,A,B,s);
 }

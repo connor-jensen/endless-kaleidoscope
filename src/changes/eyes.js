@@ -218,13 +218,17 @@ function planOf(a, b, corner, kind = 'curl') {
     }
     speeds.push((sum / points.length) ** (1 / 6));
   }
+  paced(plan, speeds);
+  plans.set(b, plan);
+  return plan;
+}
+/** Has a change go through all it does evenly. speeds: how fast the picture would move at every step of the way if it did not. */
+function paced(plan, speeds) {
   // (rounded off, as a pace that changes too quickly is a push)
   const at = (i) => speeds[Math.min(STEPS, Math.max(0, i))], round = speeds.map((_, i) => [-3, -2, -1, 0, 1, 2, 3].reduce((sum, k) => sum + at(i + k) * [20, 15, 6, 1][Math.abs(k)] / 64, 0)), done = [-2 * round[0] / STEPS];
   for (let i = -1; i <= STEPS + 2; i++) done.push(done[done.length - 1] + (round[Math.min(STEPS, Math.max(0, i - 1))] + round[Math.min(STEPS, Math.max(0, i))]) / 2 / STEPS);
   const first = spline(done, 2);
   Object.assign(plan, { speeds, done, first, effort: spline(done, STEPS + 2) - first });
-  plans.set(b, plan);
-  return plan;
 }
 const common = (a, b) => (b ? common(b, a % b) : a);
 /** Eyes that stand in rows without end: which of them to take for the first, so that it is near the middle of the screen. */
@@ -332,6 +336,87 @@ function drawn({ a, b, share, seconds, corner }, stage, kind) {
   ] };
 }
 
-export const CHANGES = [curl, open, bend];
+// ---------- wind ----------
+// From one layout with an eye to another. A floor cannot be wound otherwise while its eye is on screen, or it would no longer meet itself there. So the first one's eye leaves, and what
+// ran round it unrolls until it is flat. While no eye is to be seen the ribbons change places, and another one comes in, from wherever it likes, and winds them up again.
+const curled = (s) => s * s * (2 - s);                      // (coming to a rest where the floor is flat, as it bends another way afterwards)
+function windOf(a, b, corner) {
+  const held = plans.get(b);
+  if (held?.a === a && held.corner === corner && held.kind === 'wind') return held;
+  const { change, end } = spanOf(a.n), r = (salt) => rnd(a.n, 3000 + salt), near = 2, plan = { a, b, corner, kind: 'wind', step: 0 };
+  const sides = [a, b].map((sc, i) => {
+    const at = (s) => lerp(change, end, 0.5 + (i ? 0.5 : -0.5) * s), slip = homeward(sc, viewOf(sc.n, at(0.8))), eyes = EYES[sc.fam](sc);
+    const meet = corner + 0.1 + Math.max(...[0.3, 0.6, 0.8].map((s) => Math.hypot(...viewOf(sc.n, at(s), slip).middle))), goal = near / (near + meet);
+    let shut = 0;
+    while (curled(shut) < goal) shut += 1e-3;                // from here on its eye may be on screen
+    return { sc, eyes, slip, meet, near, shut, roll: between(0.45, 1, r(20 + i)), view: viewOf(sc.n, at(0.5), slip) };
+  });
+
+  // Which way everything lies when it is flat, and which mirrors of either are cut along: such that both are about as large, and rows of eyes need not turn far
+  const all = [], start = TURN * r(22);
+  for (let i = 0; i < 24; i++) for (const qa of [0, 1, 2, 3]) for (const qb of [0, 1, 2, 3]) {
+    const lean = start + i * TURN / 24, picks = sides.map(({ eyes, view, meet, roll }, k) => eyes.cuts[[qa, qb][k] % 2].map((cut) => {
+      const quarter = [qa, qb][k], way = eyes.turnTo(view, lean + quarter * QUARTER), seen = eyes.floor(view, { far: meet, way: 0, meet, roll });
+      return { ...cut, quarter, way, size: seen.tight[0] - Math.log(cut.unit) - Math.log(Math.min(seen.long, meet)), far: eyes.size ? 0.7 * Math.abs(nearest(way, TURN)) : 0 };
+    }));
+    for (const x of picks[0]) for (const y of picks[1]) all.push({ lean, cuts: [x, y], size: (x.size + y.size) / 2, off: Math.abs(x.size - y.size) + x.far + y.far });
+  }
+  const best = Math.min(...all.map((c) => c.off)), { lean, cuts, size } = pick(all.filter((c) => c.off < best + 0.3), r(23));
+  sides.forEach((side, k) => Object.assign(side, cuts[k]));
+  Object.assign(plan, { sides, flat: [size, lean] });
+  const seenAt = () => sides.map(({ view }) => view);
+  plan.step = 2 * Math.round(windsOf(plan, 0.5, seenAt()).apart / 2);
+
+  // paced as the others are
+  const points = [[0, 0]], speeds = [];
+  for (let k = 0; k < 12; k++) for (const out of [0.55, 1]) points.push(polar(out * corner, k * TURN / 12));
+  for (let i = 0; i <= STEPS; i++) {
+    const t = Math.min(1 - 1e-4, Math.max(1e-4, i / STEPS)), h = 1e-5, x = windsOf(plan, t - h, seenAt()), y = windsOf(plan, t + h, seenAt());
+    let sum = 0;
+    for (const p of points) {
+      const [u, slope] = onFloor({ b: x.of }, x, p), [v] = onFloor({ b: y.of }, y, p), moved = [0, 1].map((k) => Math.hypot(...add(less(y.floors[k], x.floors[k]), less(v, u))) / slope / (2 * h));
+      if (Math.max(...moved) * h > 0.2 / slope) continue;      // (where one turn round an eye ends and the next begins)
+      sum += (1 - x.open) * moved[0] ** 6 + x.open * moved[1] ** 6;
+    }
+    speeds.push((sum / points.length) ** (1 / 6));
+  }
+  paced(plan, speeds);
+  plans.set(b, plan);
+  return plan;
+}
+
+/** Where both floors are at t of the way, as floorsOf has it. The map is that of the one whose eye is the nearer. */
+function windsOf(plan, t, views) {
+  const { sides, flat } = plan, now = t < 0.5 ? 0 : 1, side = sides[now], s = Math.abs(2 * t - 1), { eyes, near, meet, roll, shut } = side, round = curled(s), settled = ease(0, shut, s);
+  const seen = sides.map((it, k) => it.eyes.floor(views[k], { far: k !== now ? Infinity : near * (1 - round) / Math.max(round, 1e-7), way: it.eyes.size && k === now ? it.way * (1 - ease(shut, 1, s)) : it.way, meet: it.meet, roll: it.roll }));
+  const found = seen[now], reach = Math.log(found.long), beyond = reach - Math.log(meet), long = beyond > 0 ? Math.log(meet) + 0.3 * Math.tanh(beyond / 0.3) : reach;
+  const own = [found.tight[0] - Math.log(side.unit) - long, found.tight[1] - side.quarter * QUARTER - found.turn], steep = [lerp(flat[0], own[0], settled), flat[1] + settled * nearest(own[1] - flat[1], TURN)], M = polar(Math.exp(steep[0]), steep[1]);
+  const floors = sides.map(({ quarter, unit, from }, k) => {
+    const f = by(mul(seen[k].native, polar(1, -quarter * QUARTER)), 1 / unit), there = k === now ? f : add(f, mul(M, less(found.at, seen[k].at)));      // the other is as if it had no eye at all
+    return [there[0] - from / unit + (k ? 0.5 + plan.step : 0), there[1]];
+  });
+  const shift = ease(0.5 - 0.5 * sides[0].shut, 0.5 + 0.5 * sides[1].shut, t), x = lerp(floors[0][0], floors[1][0], shift);
+  return { apart: floors[0][0] - floors[1][0], of: side.sc, now, at: found.at, long: found.long, turn: found.turn, steep, open: shift, floors: floors.map((f) => [x, f[1]]) };
+}
+
+const NEAR = { spot: {}, by: 0.5 }, askFor = (sc) => (EYES[sc.fam](sc).size ? NEAR : 'free');
+const wind = {
+  kind: 'wind', stages: [32, 32],
+  fits: (a, b) => a.fam !== b.fam && EYES[a.fam] !== undefined && EYES[b.fam] !== undefined,
+  wish: (a, b) => ({ from: askFor(a), to: askFor(b) }),
+  frame({ a, b, share, seconds, corner }) {
+    const plan = windOf(a, b, corner), t = pathAt(plan, share), now = windsOf(plan, t, plan.sides.map(({ sc, slip }) => viewOf(sc.n, seconds, slip)));
+    const far = now.long > FAR ? 1 : 0, M = polar(Math.exp(now.steep[0]), now.steep[1]), cuts = plan.sides.map(({ unit, from, quarter }) => [unit, from, ...[[1, 0], [0, 1], [-1, 0], [0, -1]][quarter]]);
+    const [first, second] = plan.sides, whole = first.eyes.period.length && second.eyes.period.length;
+    return { stage: 32, move: [
+      ...polar(1 / now.long, -now.turn), ...now.at,
+      ...(far ? M : mul(M, polar(now.long, now.turn))), far, now.now,
+      whole ? nearest(now.floors[0][0], 2) : now.floors[0][0], ...now.floors.map(([, y], k) => (plan.sides[k].again ? nearest(y, plan.sides[k].again / plan.sides[k].unit) : y)), now.open,
+      ...cuts[0], ...cuts[1],
+    ] };
+  },
+};
+
+export const CHANGES = [curl, open, bend, wind];
 /** For looking into it: see checks. */
-export const curlPlan = planOf, whereIs = pathAt;
+export const curlPlan = planOf, windPlan = windOf, whereIs = pathAt;
