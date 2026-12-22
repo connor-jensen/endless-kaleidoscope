@@ -197,7 +197,18 @@ vec2 landed(vec2 on, vec2 a, vec2 b, vec2 long2, vec2 wide, bool triangles, vec2
   if(away.x<away.y) return y+wide.x*vec2(sides.x*(m.x+c*m.y), sides.y*away.x);
   return y+wide.x*(sides.y*(m.y+c*m.x)*next+sides.x*away.y*vec2(next.y,-next.x));
 }
-bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+// What the face of a small cube shows that stands across an axis, as in foldBlocks(). u: from cornered(), as a share of its side
+Fold faceOf(vec2 u, float edge, float side, int axis){
+  Fold f=plainFold();
+  u=0.5-abs(fract(u)-0.5);
+  if(u.x<u.y) u=u.yx;
+  f.edge=edge;
+  f.q=0.9306049*side*(0.5-u.yx);
+  f.odd=axis==0 ? 1.0 : 0.0;
+  f.tint=axis==2 ? 1.16 : axis==1 ? 0.46 : 0.86;
+  return f;
+}
+bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, int styleA, inout Shown s){
   vec2 ex=uMove[0].xy, ey=uMove[0].zw, ez=uMove[1].xy;
   float big=A.p0.y, side=1.6329932*A.p0.x/big, unit=side/A.cam.w;
   vec3 eye=max(vec3(cross2(ey,ez), cross2(ez,ex), cross2(ex,ey)), vec3(0.0));      // the way towards whoever looks. Also how large each kind of face is
@@ -237,16 +248,9 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown
     s.F=fields(B,uStyle[1],fold(B,y),px*max(wide.x,wide.y),rad,1.0);
     s.style=uStyle[1];
   } else {
-    Fold f=plainFold();
-    vec2 u=q/unit;
-    u=0.5-abs(fract(u)-0.5);
-    if(u.x<u.y) u=u.yx;
-    f.edge=edge*A.cam.w;
-    f.q=0.9306049*side*(0.5-u.yx);
-    f.odd=axis==0 ? 1.0 : 0.0;
-    f.tint=axis==2 ? 1.16 : axis==1 ? 0.46 : 0.86;
-    s.F=fields(A,uStyle[0],f,px*A.cam.w,rad,1.0);
-    s.style=uStyle[0];
+    if(uMove[6].z>0.0) unit=uMove[6].z;                    // the picture on them is in some other size
+    s.F=fields(A,uStyle[styleA],faceOf(q/unit,edge*side/unit,side,axis),px*side/unit,rad,1.0);
+    s.style=uStyle[styleA];
   }
   s.F.blend=1.0;
   s.F.dark=over(s.F.dark, uMove[5].y*line(edge,min(0.006,0.1*uMove[5].x),1.4*px,1.0)*smoothstep(2.0*px,7.0*px,min(thin,uMove[5].x)));      // the outline comes in as the new faces open
@@ -427,8 +431,8 @@ Tile tileAt(vec2 r){
   }
   return t;
 }
-float stepped(float from, float to){ return smoothstep(from,to,uMove[0].w); }
-bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, int styleA, int styleB, inout Shown s){
+float stepped(float from, float to){ float x=clamp((uMove[0].w-from)/(to-from),0.0,1.0); return x*x*x*(x*(x*6.0-15.0)+10.0); }        // (which starts and ends without a push)
+bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   Tile t=tileAt(p-uMove[0].xy);
   vec2 sides, away, q=cornered(t.u,t.a,t.b,sides,away);
   float edge=min(away.x,away.y), thin=abs(cross2(t.a,t.b))/max(length(t.a),length(t.b)), unit=uMove[2].z, side=unit*A.cam.w, thinnest=1e3;
@@ -441,14 +445,18 @@ bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, int sty
   if(first && s.crowding>0.12) return false;
   vec2 pair=mod(uMove[5].zw,10.0);
   bool open=uMove[5].z>99.0 && (t.l==pair.x && t.k==pair.y || t.l==pair.y && t.k==pair.x);
-  if(open){
+  if(open && STAGE==15){                           // (uMove[6].x: which kind of face, and uMove[7].x: how long the side of a cube is)
+    float now=length(t.a);
+    s.F=fields(B,uStyle[1],faceOf(q/now,edge*uMove[7].x/now,uMove[7].x,int(uMove[6].x+0.5)),px*uMove[7].x/now,rad,1.0);
+    s.style=uStyle[1];
+  } else if(open){
     bool same=t.l==pair.x;
     vec2 on=same ? t.at+t.u : (t.at+t.u).yx, a=same ? t.a : t.b, b=same ? t.b : t.a;
     if(mod(uMove[5].z,100.0)>9.0){ on.x=-on.x; a=-a; }
     if(uMove[5].w>9.0){ on.y=-on.y; b=-b; }
     vec2 wide=uMove[7].zw*B.cam.w, y=uMove[6].xy+rot(-uMove[6].z)*landed(on,a,b,uMove[7].xy,wide,abs(uMove[6].w-0.5*PI)>0.1,vec2(cos(uMove[6].w),sin(uMove[6].w)));
-    s.F=fields(B,uStyle[styleB],fold(B,y),px*max(wide.x,wide.y),rad,1.0);
-    s.style=uStyle[styleB];
+    s.F=fields(B,uStyle[1],fold(B,y),px*max(wide.x,wide.y),rad,1.0);
+    s.style=uStyle[1];
   } else {
     // As foldPenrose() has it: a tile is two triangles with their tips at the corners in the middle, and pressed into one shape. Then c is its end with a number of its own
     const float HALF=0.589;
@@ -480,8 +488,8 @@ bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, int sty
     f.edge=edge*A.cam.w;
     f.odd=kind>1.5 && kind<3.5 ? 0.0 : 1.0;                // the thin tiles, and the thick
     f.tint=mix(1.10,0.80,f.odd);
-    s.F=fields(A,uStyle[styleA],f,px*A.cam.w,rad,1.0);
-    s.style=uStyle[styleA];
+    s.F=fields(A,uStyle[0],f,px*A.cam.w,rad,1.0);
+    s.style=uStyle[0];
   }
   s.F.blend=1.0;
   s.F.dark=over(s.F.dark, uMove[2].w*line(edge,min(0.006,0.1*thin),1.4*px,1.0)*smoothstep(2.0*px,7.0*px,thin));
@@ -490,9 +498,13 @@ bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, int sty
 
 bool straight(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   if(STAGE==10) return weave(p,px,rad,first,A,B,s);
-  if(STAGE==11) return tilt(p,px,rad,first,A,B,s);
+  if(STAGE==11) return tilt(p,px,rad,first,A,B,0,s);
   if(STAGE==12) return fan(p,px,rad,first,A,B,s);
   if(STAGE==13) return pleat(p,px,rad,first,A,B,s);
-  if(STAGE==14) return collapse(p,px,rad,first,A,B,0,1,s);
+  if(STAGE==14) return collapse(p,px,rad,first,A,B,s);
+  if(STAGE==15){                                   // into cubes: first one kind of their faces is all there is, and then the other two open up between those
+    if(uMove[7].x>0.0) return collapse(p,px,rad,first,A,B,s);
+    return tilt(p,px,rad,first,B,A,1,s);
+  }
   return true;
 }
