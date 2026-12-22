@@ -21,8 +21,8 @@ import { rnd, between } from '../random.js';
 export const MIRRORS = 'mirrors';
 const USUAL = 1;
 const ODDS = {
-  stack: 3, collapse: 3, tilt: 3, unroll: 3, open: 5, unwind: 3, settle: 3, unreel: 3, holes: 2, sink: 2, flatten: 2, curl: 2,
-  drift: 1.5,
+  stack: 3, collapse: 3, tilt: 3, unroll: 3, open: 5, unwind: 3, settle: 3, unreel: 3, crystal: 3, holes: 2, sink: 2, flatten: 2, curl: 2,
+  drift: 1.5, slice: 1.5,
   weave: 1.2, bulge: 0.8,                                   // good, but they take 10 to 15 ms to draw at 3456x2234, where 8.3 is the aim
   fan: 0.15, pleat: 0.25,                                   // the one is close to a wipe, the other the weakest there is
   [MIRRORS]: 1,
