@@ -551,7 +551,55 @@ bool crystal(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sh
   return true;
 }
 
+// Stage 47: the middle one of the lagoons grows round and becomes a disc with the same tiles in it. See circles.js.
+// uMove[0]  how much of the lagoon is left on the screen, 1 for all of it; how far the disc's texture has opened; how far the disc has glided
+//       1   and how far that has turned it; how much the lagoon is still lit as a ball; the largest distance from the mirrors there is
+bool ripen(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  float left=uMove[0].x, open=uMove[0].y, n=A.p0.y, near=A.p0.z, HR=B.p1.x, HD=B.p1.y;
+  vec2 c=A.p1.xy, y=camFwd(A,p)*left, start=y/A.p0.x, z=start;
+  bool within=false;
+  for(int i=0;i<22;i++){                           // is it in the middle one? Then every second step is too
+    float zz=dot(z,z);
+    if(zz>near*near) break;
+    if(zz<1e-4){ within=true; break; }
+    z=cmul(lower(z,n),z)+c; z=cmul(lower(z,n),z)+c;
+  }
+  if(!within){
+    Fold f=foldLagoons(A,y);
+    f.size*=left;
+    return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomOf(A),first,s);
+  }
+  // Its map onto a disc, looked at from nearer and nearer to its middle: there any map is a plain one. So the disc ends up as itself, and nothing in it is ever squashed
+  vec2 slope, at=lobed(start,n,c,n*lower(c,n),slope), w=rolledUp(at)/left;
+  float step1=length(w)*length(slope)*left/A.p0.x, r2=dot(w,w), room=abs(1.0-r2), par=0.0;
+  vec2 lean=exp(at.x)*normalize(vec2(slope.x,-slope.y)), lamp=rot(A.anim.w)*vec2(-0.45,0.6);
+  if(r2>1.0) w/=r2;                                // outside the disc is the disc turned inside out
+  w=rot(uMove[1].x)*w;
+  w=cdiv(w-uMove[0].zw, vec2(1.0,0.0)-cmul(conj(uMove[0].zw),w));
+  vec2 nrm=vec2(-sin(B.p0.w),cos(B.p0.w)), far=vec2(HD,0.0);
+  float over=0.0;
+  for(int i=0;i<32;i++){
+    float moved=0.0;
+    if(w.y<0.0){ w.y=-w.y; par+=1.0; moved=1.0; }
+    float dn=dot(w,nrm);
+    if(dn>0.0){ w-=2.0*dn*nrm; par+=1.0; moved=1.0; }
+    vec2 d=w-far; float k=dot(d,d);
+    if(k<HR*HR){ w=far+d*HR*HR/k; par+=1.0; over+=1.0; moved=1.0; }
+    if(moved<0.5) break;
+  }
+  Fold f=plainFold();
+  float side=length(w-far)-HR, edge=min(min(w.y,-dot(w,nrm)),side), wide=open*uMove[1].z;
+  f.q=w; f.back=w; f.size=(1.0-dot(w,w))/max(room,1e-6)*step1;
+  if(edge<wide){                                   // it opens along the mirrors, and what was there is left in the middle between them
+    f.edge=edge; f.size*=A.cam.w/B.cam.w; f.tint=0.82+0.18*mod(par,2.0);
+    return shown(B,uStyle[1],1.0,f,px*B.cam.w,rad,roomOf(B),first,s);
+  }
+  f.edge=max(side,0.0); f.tint=(0.90+0.10*mod(over,2.0))*mix(1.0,0.62+0.62*max(dot(facing(lean),facing(lamp)),0.0),uMove[1].y);
+  return shown(A,uStyle[0],0.0,f,px*A.cam.w,rad,roomOf(A),first,s);
+}
+
 bool circles(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
+  if(STAGE==47) return ripen(p,px,rad,first,A,B,s);
   if(STAGE==46) return crystal(p,px,rad,first,A,B,s);
   if(STAGE==42) return slice(p,px,rad,first,A,B,s);
   if(STAGE==45) return unreel(p,px,rad,first,A,B,s);

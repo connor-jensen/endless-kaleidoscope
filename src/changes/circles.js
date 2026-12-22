@@ -11,6 +11,7 @@ import { spanOf } from '../timeline.js';
 import { cameraAt } from '../camera.js';
 import { scene, FAMILY } from '../scenes.js';
 import { RECIPE } from '../materials.js';
+import { walkOf } from '../disc.js';
 
 // ---------- one camera for both ----------
 // The scene that comes takes over the camera of the one that goes. So wherever the picture is worked out it can be told in the layout of either: a point y of the one
@@ -602,4 +603,34 @@ const CRYSTAL = {
   },
 };
 
-export const CHANGES = [HOLES, BULGE, UNWIND, SETTLE, UNREEL, SLICE, CRYSTAL];
+// ---------- 47. ripen: LAGOONS to DISC ----------
+// The middle one of the lagoons is a disc that was pressed into a lobe, and the closer to its middle, the less it is squashed. So the map is taken from ever closer to the middle, while the disc keeps
+// its size: the outline grows round, and the other lagoons and the sea move off the screen. Its tiles have to be the disc's.
+
+/** Where the middle of the disc and that of the lagoon lie on each other. See lobeSize in folds.glsl. */
+function ontoLagoon({ power, c, R1 }, b) {
+  let [x, y] = [power, 0];
+  for (let i = 1; i < power; i++) [x, y] = [x * c[0] - y * c[1], x * c[1] + y * c[0]];
+  const large = Math.hypot(x, y) ** (1 / (power - 1)), angle = Math.atan2(y, x) * (power % 2 ? 0.5 : 1);
+  return { scale: large * b.R1 / R1, turn: angle, at: [0, 0] };
+}
+const handed = (a, b, way) => { const { scale, turn, at } = ontoLagoon(a, b); return { carry: way > 0 ? [scale, turn, 0, 0] : [1 / scale, -turn, 0, 0], scale, turn, at }; };
+/** How far from its mirrors one can get in a piece of the disc: that far is the middle of the circle that touches all three. */
+function roomIn({ al, HR, HD }) {
+  const [c, s] = [Math.cos(al / 2), Math.sin(al / 2)], m = HD * c + HR * s;
+  return s * (m - Math.sqrt(m * m - c * c)) / (c * c);
+}
+const RIPEN = {
+  kind: 'ripen',
+  stages: [47, 47],
+  fits: (a, b) => begun(a, b) && a.fam === FAMILY.LAGOONS && b.fam === FAMILY.DISC && Math.abs(Math.PI / a.sides - b.al) < 1e-6 && Math.abs(b.HD - b.HR - a.open) < 1e-6,
+  wish: (a, b, way) => ({ from: 'home', to: { carry: () => handed(a, b, way).carry, by: 0.65 } }),
+  frame({ a, b, way, share, seconds, layers }) {
+    // (the disc's own glide, and not the one that looks the same but lies nearer: that is another from one moment to the next, and is only the same when all of it is there)
+    const { glide: on } = cameraAt(b.n, seconds), { walk, turn } = on ? walkOf(on) : { walk: [0, 0], turn: 0 }, [x, y] = walk;
+    const [A, B] = together(layers, way, handed(a, b, way)), glided = ease(0.35, 1, share);
+    return { stage: 47, morph: share, layers: [A, B], move: [1 - 0.997 * glide(share), ease(0.25, 0.95, share), x * glided, y * glided, -turn * glided, 1 - ease(0, 0.7, share), 1.001 * roomIn(b)] };
+  },
+};
+
+export const CHANGES = [HOLES, BULGE, UNWIND, SETTLE, UNREEL, SLICE, CRYSTAL, RIPEN];
