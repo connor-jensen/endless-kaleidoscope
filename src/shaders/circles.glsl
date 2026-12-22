@@ -250,8 +250,8 @@ float outTo(float age, float soon, float low){   // the square of how far out th
 // Where that seed is, as seen from the middle seat. For a small bend it is closely even.
 vec2 bentTo(float out2, float angle, float far, float bend){
   if(bend>=1.0) return sqrt(max(out2,0.0))*vec2(cos(angle),sin(angle))-vec2(far,0.0);
-  float T=0.5*(out2-far*far)/far, q=sqrt(max(1.0+2.0*bend*T/far,1e-6)), a=bend*angle, h=0.5*a, s=abs(h)<0.01 ? 1.0-h*h/6.0 : sin(h)/h, s2=abs(a)<0.01 ? 1.0-a*a/6.0 : sin(a)/a;
-  return vec2(2.0*T*cos(a)/(1.0+q)-far*sin(h)*angle*s, far*q*angle*s2);
+  float T=0.5*(out2-far*far)/far, q=sqrt(max(1.0+2.0*bend*T/far,1e-6)), h=0.5*bend*angle, up=sin(h), s=abs(h)<0.01 ? 1.0-h*h/6.0 : up/h;
+  return vec2(2.0*T*(1.0-2.0*up*up)/(1.0+q)-far*up*angle*s, far*q*angle*s*cos(h));
 }
 vec2 by2(vec4 m, vec2 v){ return vec2(dot(m.xy,v),dot(m.zw,v)); }
 
@@ -274,7 +274,6 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     if(dot(d,d)<least){ least=dot(d,d); seed=k+dot(at,F.xy); }
   }
   Around near;
-  int count=8;
   vec2 v;
   float turn=0.0, out3=0.0;
   for(int pass=0;pass<4;pass++){
@@ -284,7 +283,8 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     v=by2(uMove[3],g-here);
     // Which four numbers the neighbours have goes by how far out a seed is, and where they change over both sets have to hold every neighbour, or a side of the cell comes up all at
     // once. So they change a little sooner than at rest: here the seeds are pulled apart one way as well, and the next number is needed first
-    F=spirals(1.3*max(mix(far*far,out3,bend),1e-7),soon);
+    float early=1.3*max(mix(far*far,out3,bend),1e-7);
+    F=spirals(early,soon);
     vec2 apart=vec2(F.y-F.x,F.w-F.z), next=F.xz;
     float nearer=dot(v,v)-1e-7, better=seed;
     for(int c=0;c<4;c++){
@@ -295,11 +295,9 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
       if(dot(h,h)<nearer){ nearer=dot(h,h); better=seed-apart.x; }
       vec2 then=apart+next; apart=next; next=then;
     }
-    // Close to the middle they change over within a seed or two, and there a cell can have a short side towards the number before these four, and closer still towards the one after. So
-    // those are asked as well: without them such a side came up all at once
-    count=bend>=1.0 || F.y>14.0 ? 8 : F.y>9.0 ? 10 : 12;
+    // Close to the middle they change over within a seed or two, and there a cell can have a short side towards the number before these four, or the one after. So those are asked as
+    // well: without them such a side came up all at once. (Always, though further out they are not needed: a way out of this loop was drawn wrongly by one compiler and not by another)
     for(int c=4;c<6;c++){
-      if(2*c>=count) break;
       vec2 more=c<5 ? 2.0*F.xz-F.yw : apart;
       vec2 d=by2(uMove[3],bentTo(outTo(seed+age0+more.x,soon,inmost),turn+more.y,far,bend)-here), e=by2(uMove[3],bentTo(outTo(seed+age0-more.x,soon,inmost),turn-more.y,far,bend)-here), h=v-d;
       near.to[2*c]=d; near.to[2*c+1]=e;
@@ -313,12 +311,14 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float by=floor(0.1*B.p1.y), odd=mod(seed+uMove[2].w,by)<0.5 ? 1.0 : 0.0, open=odd>0.5 ? uMove[6].z : uMove[6].w;
   // how far out it is towards the side of its cell that is nearest: 0 in the middle, 1 at the side
   float out1=0.0, reach=1.0;
-  for(int i=0;i<count;i++){ vec2 d=near.to[i]; float m=2.0*dot(v,d)/dot(d,d); if(m>out1){ out1=m; reach=0.5*length(d); } }
+  for(int i=0;i<12;i++){ vec2 d=near.to[i]; float m=2.0*dot(v,d)/dot(d,d); if(m>out1){ out1=m; reach=0.5*length(d); } }
   float rim=(out1-open)*reach;                     // above 0 in what is left of the seed
   if(rim<0.0 || open>=1.0){
     // the room: its cell, drawn small round its seat
     vec2 to=by2(uMove[4],vec2(age-far*far,2.0*far*far*angle)*0.5/far-vec2(0.5*(age0-far*far)/far,far*angle0)), seat=floor(by2(uMove[4],vec2(0.5*(seed+age0-far*far)/far,far*turn)-vec2(0.5*(age0-far*far)/far,far*angle0))+0.5);
-    Fold f=foldRoom(A,uMove[6].xy+by2(uMove[5],seat+(to-seat)/open));
+    // Near the flower's middle the grid is squeezed one way and drawn out the other, and a room laid out by it would be stretched. So for as long as there is much of a bend it lies in its
+    // seed as it is, and goes over to the grid as that straightens out. In the end the two are the same
+    Fold f=foldRoom(A,uMove[6].xy+by2(uMove[5],seat)+mix(by2(uMove[5],to-seat),v*uMove[7].y,smoothstep(0.0,0.3,bend))/open);
     f.size=uMove[7].y/(scale*open);
     if(open<1.0) f.edge=min(f.edge,-rim*uMove[7].y/open);
     // They are all of one size, so all would start to take more looks in the same frame. This way it begins at their sides
@@ -328,7 +328,7 @@ bool unwind(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   float size=soon>100.0 ? 1.0 : sqrt(1.0-exp(-min(soon*max(out2,1e-7),30.0)));
   if(open>0.0) v*=1.0-0.5*open/out1;               // what is in the seed moves out from its middle with the opening, half as far
   vec2 w=v;
-  f.edge=foldCell(w,near,count,0.15*smoothstep(0.0,0.15,1.0-uMorph));
+  f.edge=foldCell(w,near,12,0.15*smoothstep(0.0,0.15,1.0-uMorph));
   if(open>0.0) f.edge=min(f.edge,rim/smoothstep(0.0,0.3,open));                // the shade round the opening deepens as that grows
   size/=uMove[7].z;
   f.edge/=size;
