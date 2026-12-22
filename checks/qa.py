@@ -471,6 +471,7 @@ def main():
     parser.add_argument('--at', metavar='N or N-M', help='play only from scene N (to M)')
     parser.add_argument('--play', choices=WAYS, action='append', help='only in this way (may be given more than once)')
     parser.add_argument('--pair', metavar='A,B', help='force this pair of layouts, by name')
+    parser.add_argument('--from', dest='outof', metavar='N,N', help='with --pair: the scenes whose changes to play, instead of 2 and 3')
     parser.add_argument('--scenes', type=int, metavar='N', help='how many changes to sample')
     parser.add_argument('--seed', default='1', help='which ones: a number, or `random`')
     parser.add_argument('--root', type=Path, default=HERE.parent, help='the checkout to check')
@@ -539,7 +540,7 @@ def check(options, limits, seed, root, where, began):
         if not told['pair']:
             stop('this source cannot force a pair: it needs pin({ pair: [a, b] }), see checks/qa/source.js')
         for way in options.play or ['forward']:
-            for n in (2, 3):
+            for n in [int(n) for n in options.outof.split(',')] if options.outof else (2, 3):
                 add(way, *((n + 1.12, n) if way == 'backward' else (n, n + 1.12)), options={**modes, 'pair': pair})
     elif options.at:
         first, _, last = options.at.partition('-')
