@@ -1,0 +1,70 @@
+/* The panel of review.html: bottom left, across from the pause button. */
+#review {
+  position: fixed;
+  z-index: 3;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: min(348px, calc(100vw - 28px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  background: rgba(6, 9, 20, .82);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  font-size: 13px;
+  line-height: 1.4;
+}
+#review[hidden], .tucked #review { display: none; }
+#review p { margin: 0; }
+#review h1 { margin: 1px 0 2px; font-size: 19px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+#place, #about, #progress, #keys { color: rgba(245, 242, 234, .72); }
+#place { font-variant-numeric: tabular-nums; }
+#keys { margin-top: 6px !important; font-size: 11.5px; }
+#keys b { color: var(--ink); font-weight: 600; }
+
+#rows { margin: 10px 0; }
+.row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 2px 0; }
+.row:first-child { padding-bottom: 8px; margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+.row .what { min-width: 0; overflow-wrap: anywhere; }
+.marks { display: flex; }
+
+#review button {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#review button:hover { background: rgba(255, 255, 255, .14); }
+.marks button + button { border-left: 0; }
+.marks button:first-child { border-radius: 4px 0 0 4px; }
+.marks button:last-child { border-radius: 0 4px 4px 0; }
+#review .marks [aria-pressed="true"] { color: #08101c; font-weight: 600; }
+#review .marks [data-mark="1"][aria-pressed="true"] { background: #ff8f7d; }
+#review .marks [data-mark="2"][aria-pressed="true"] { background: #e8c468; }
+#review .marks [data-mark="3"][aria-pressed="true"] { background: #8fd694; }
+#review .marks [data-mark="4"][aria-pressed="true"] { background: #7fd3f0; }
+
+#words {
+  width: 100%;
+  display: block;
+  resize: vertical;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .06);
+  color: var(--ink);
+  font: inherit;
+}
+#words::placeholder { color: rgba(245, 242, 234, .6); }
+#review nav { display: flex; gap: 6px; margin: 8px 0; }
+#review nav button { border-radius: 4px; }
+#unrated { margin-left: auto; }
+#state:empty { display: none; }
+#state { color: #e8c468; }
+@media (pointer: coarse) { #review button { height: 38px; } #keys { display: none; } }

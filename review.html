@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- The kaleidoscope with a panel that names what is on screen and takes ratings of it. Start it with  python3 review/serve.py  and see review/review.js. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Review: Endless kaleidoscope</title>
+<link rel="stylesheet" href="src/styles.css">
+<link rel="stylesheet" href="review/review.css">
+<link rel="icon" type="image/png" href="src/icons/icon-180.png">
+</head>
+<body>
+
+<canvas id="scope" aria-hidden="true"></canvas>
+<button type="button" id="pause" aria-pressed="false" aria-label="Pause motion"><i></i></button>
+<aside id="note" class="plate" role="status" hidden><p></p><small></small></aside>
+
+<section id="review" aria-label="Rate what is on screen" hidden>
+  <header>
+    <p id="place"></p>
+    <h1 id="title"></h1>
+    <p id="about"></p>
+  </header>
+  <div id="rows"></div>
+  <textarea id="words" rows="2" aria-label="Note" placeholder="Note (N)"></textarea>
+  <nav>
+    <button type="button" id="back" title="Left arrow">← Back</button>
+    <button type="button" id="next" title="Right arrow">Next →</button>
+    <button type="button" id="unrated" title="U">Next unrated</button>
+  </nav>
+  <p id="progress"></p>
+  <p id="state" role="status"></p>
+  <p id="keys"><b>1–4</b> rate overall · <b>← →</b> move · <b>space</b> pause · <b>U</b> next unrated · <b>H</b> hide</p>
+</section>
+
+<main id="story">
+  <section class="stretch"></section>
+  <section class="stretch"></section>
+  <section class="stretch"></section>
+  <section class="stretch"></section>
+  <section class="stretch"></section>
+</main>
+
+<script type="module" src="src/main.js"></script>
+<script type="module" src="review/review.js"></script>
+</body>
+</html>

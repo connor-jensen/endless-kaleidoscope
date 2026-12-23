@@ -5,3 +5,6 @@ __pycache__/
 # local experiments and tool settings
 .lab/
 .claude/
+
+# what was said on the review page
+review/ratings.*

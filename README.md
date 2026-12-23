@@ -73,6 +73,12 @@ translated from there, so there is no second copy to keep up.
   the top of `screensaver/tools/main.swift`.
 - If a texture starts or stops using `uTime`, update `TIMELESS` in `screensaver/director.js`.
 
+## Rating what it shows
+
+`python3 review/serve.py`, then open <http://127.0.0.1:8174/review.html>. That is the same page with a panel that names the
+pattern, the texture and the change on screen, and takes ratings and notes. They are kept in `review/ratings.json`, each with
+the commit it was given for, because the scenes come out differently once the code changes.
+
 ## How the picture is made
 
 Every pixel goes through the same four steps:
