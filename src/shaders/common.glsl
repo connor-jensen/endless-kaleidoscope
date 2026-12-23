@@ -56,6 +56,8 @@ bool isFlower(Layer L){ return abs(L.family-25.5)<1.0; }            // sunflower
 bool isRose(Layer L){ return abs(L.family-29.0)<0.5; }
 // Layouts that set their tiles apart, see fields(): the tilings from interlock to vortex, those from the sunflower to the rose window, and some swelling cloths.
 bool isParquet(Layer L){ return abs(L.family-19.0)<2.5 || abs(L.family-27.0)<2.5 || L.family>29.5 && L.p1.z>0.5; }
+// Those whose tiles meet with nothing drawn between them: all but the rose window, which has lead between its panes.
+bool isBare(Layer L){ return isParquet(L) && !isRose(L); }
 bool hairlines(Layer L){ return abs(L.recipe-7.0)<0.5 || abs(L.recipe-10.0)<0.5 || abs(L.recipe-12.5)<1.0; }
 // Layouts whose tiles shrink to nothing somewhere, which need several looks at a pixel there. Nothing hides that place: the
 // pattern is drawn down to the size of a pixel, and only what is left beyond that settles to its average colour.

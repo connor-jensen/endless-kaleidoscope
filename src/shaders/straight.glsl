@@ -146,16 +146,23 @@ bool weave(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   float shrunk=px*(isA ? length(lieA.xy)/grown.x : length(lieB.xy)/grown.y);
   // Four looks will do for a strip as thin as a hair, and nine for the smallest tiles. (Their textures are drawn for a pixel this large as it is. More looks took twice as long, and next to a picture
   // with sixteen of them everywhere it came out no nearer)
-  s.crowding=max(min(0.8*px/f.thin,0.23)*step(1.5,f.kind), min(shrunk*(isA ? A.mat.w : B.mat.w),0.35));
+  float meet=min(f.seam,f.slip>0.01 ? f.fold : 1e3);         // how far it is to where two pictures meet in a strip
+  s.crowding=max(max(min(0.8*px/f.thin,0.23),0.23*(1.0-smoothstep(px,2.0*px,meet)))*step(1.5,f.kind), min(shrunk*(isA ? A.mat.w : B.mat.w),0.35));
   if(first && s.crowding>0.12) return false;
   s.w=t;
   // (Each by its own name. With the one that shows put into a variable first, as `fan` has it, this was a twentieth slower to draw)
-  if(isA){ s.F=fields(A,uStyle[0],fold(A,onto(lieA,(x-grown.y*f.b)/grown.x)),shrunk,rad,1.0); s.style=uStyle[0]; }
-  else { s.F=fields(B,uStyle[1],fold(B,onto(lieB,(x-grown.x*f.a)/grown.y)),shrunk,rad,1.0); s.style=uStyle[1]; }
+  if(isA){
+    Fold c=fold(A,onto(lieA,(x-grown.y*f.b)/grown.x));
+    s.crowding=max(s.crowding,bare(A,c,shrunk));
+    if(first && s.crowding>0.12) return false;
+    s.F=fields(A,uStyle[0],c,shrunk,rad,1.0); s.style=uStyle[0];
+  } else {
+    Fold c=fold(B,onto(lieB,(x-grown.x*f.a)/grown.y));
+    s.crowding=max(s.crowding,bare(B,c,shrunk));
+    if(first && s.crowding>0.12) return false;
+    s.F=fields(B,uStyle[1],c,shrunk,rad,1.0); s.style=uStyle[1];
+  }
   s.F.blend=1.0;
-  float seen=smoothstep(2.0*px,7.0*px,f.thin);     // strips thinner than that go on just as the tiles beside them do
-  s.F.dark=over(s.F.dark, line(f.seam,min(0.007,0.12*f.thin),1.4*px,1.0)*seen);
-  s.F.dark=over(s.F.dark, 0.8*line(f.fold,min(0.005,0.08*f.thin),1.4*px,1.0)*seen*smoothstep(0.01,0.12,f.slip));
   return true;
 }
 
@@ -163,7 +170,7 @@ bool weave(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 // Any three arrows on paper are the edges of a cube seen from somewhere, as long as no two are more than half a turn apart. So all there is to a stack that turns is three arrows:
 // uMove[0].xy, uMove[0].zw and uMove[1].xy, for the axes x, y and z of foldBlocks(). uMove[1].zw: where the corner uMove[2].xyz of a cube is on screen. uMove[2].w: the axis that the
 // faces that close stand across. uMove[3]: the share, 1 once they show the room, and which point of the room that corner becomes. uMove[4]: how long their sides are there, and which
-// way the first runs, as an angle. uMove[5]: how long the edges are that shrink away, how strong the outlines are, and which way the second side of a face runs, seen along the first.
+// way the first runs, as an angle. uMove[5]: how long the edges are that shrink away, nothing, and which way the second side of a face runs, seen along the first.
 // uMove[6]: how much smaller the room still is along either side.
 
 // Where a face shows its picture, from how far u the point is along its edges a and b, seen on screen. Every face shows a square's corner in each of its own, as much of it
@@ -229,9 +236,8 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, int styleA,
   vec2 q=cornered(fract(on),a,b,sides,away);
   float edge=min(away.x,away.y), thin=abs(cross2(a,b))/max(length(a),length(b));
   s.w=uMove[3].x;
-  // A face thinner than a pixel or two is missed by some pixels it crosses, which makes dots of a line. So whatever lies along an edge while one is that thin takes several looks
-  float la=length(ex), lb=length(ey), lc=length(ez), thinnest=all*min(eye.x/max(lb,lc),min(eye.y/max(lc,la),eye.z/max(la,lb)));
-  s.crowding=max(0.5*px/thin, 0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,thinnest)));
+  // Nothing is drawn where faces meet, so whatever lies along an edge takes several looks, or it would be jagged. And so does a face so thin that some pixels it crosses would miss it
+  s.crowding=max(0.5*px/thin, mix(0.23,0.45,1.0-smoothstep(1.5*px,4.0*px,thin))*(1.0-smoothstep(px,2.0*px,edge)));
   if(first && s.crowding>0.12) return false;
   if(axis==chosen && uMove[3].y>0.5){
     vec3 from3=uMove[2].xyz;
@@ -245,7 +251,6 @@ bool tilt(vec2 p, float px, float rad, bool first, Layer A, Layer B, int styleA,
     s.style=uStyle[styleA];
   }
   s.F.blend=1.0;
-  s.F.dark=over(s.F.dark, uMove[5].y*line(edge,min(0.006,0.1*uMove[5].x),1.4*px,1.0)*smoothstep(2.0*px,7.0*px,min(thin,uMove[5].x)));      // the outline comes in as the new faces open
   return true;
 }
 
@@ -273,23 +278,25 @@ bool fan(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown 
     if(at<=from) break;
   }
   nextA=(axisB ? i+0.5 : i)/uMove[1].x; nextB=(axisB ? j : j+0.5)/uMove[1].y;
-  float off=abs(at-middle), narrow=2.0*r*min(a,b);
+  float off=abs(at-middle);
   bool other=isB!=(at<middle && !wrapped ? wasB : nextB<nextA);        // whether what lies past the nearer side is of the other kind. (Both sides of the first leaf are alike)
   float edge=r*sin(clamp(half1-off,0.0,0.5*PI));
   Layer L=A;
   if(isB) L=B;
   vec4 lie=isB ? uMove[4] : uMove[3];
   float whole=isB ? uMove[2].w : uMove[2].z, own=px*L.cam.w;
-  s.crowding=max(other ? 0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow)) : 0.0, 0.5*px/max(2.0*r*half1,1e-6));
+  s.crowding=max(other ? mix(0.23,0.45,1.0-smoothstep(1.5*px,4.0*px,2.0*r*min(a,b)))*(1.0-smoothstep(px,2.0*px,edge)) : 0.0, 0.5*px/max(2.0*r*half1,1e-6));
   if(first && s.crowding>0.12) return false;
   // the sides of a leaf keep what they show, and the middle line gives out more of it or takes it in
   float way=lie.z+(lie.w>1.5 ? 2.0*whole*which+at-middle : lie.w>0.5 ? half1-off : whole-half1+off);
   s.style=uStyle[0];
   if(isB) s.style=uStyle[1];
-  s.F=fields(L,s.style,fold(L,lie.xy+r*L.cam.w*vec2(cos(way),sin(way))),own,rad,1.0);
+  Fold f=fold(L,lie.xy+r*L.cam.w*vec2(cos(way),sin(way)));
+  s.crowding=max(s.crowding,bare(L,f,own));
+  if(first && s.crowding>0.12) return false;
+  s.F=fields(L,s.style,f,own,rad,1.0);
   s.w=uMove[0].w;
   s.F.blend=1.0;
-  if(other) s.F.dark=over(s.F.dark, 0.9*line(edge,min(0.006,0.08*narrow),1.4*px,1.0)*smoothstep(2.0*px,9.0*px,narrow));
   return true;
 }
 
@@ -313,21 +320,23 @@ bool pleat(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   vec2 bx=along(r.x-0.5*both.x,both.x,uMove[1].z,uMove[1].w,uMove[3].z,B.cam.w), by=along(r.y-0.5*both.y,both.y,uMove[2].z,uMove[2].w,uMove[3].w,B.cam.w);
   // past is above 0 in the bands of B, and says there how far the next tile of A is; and the other way round in those of A
   bool isB=past.x+past.y>0.0, strip=past.x*past.y<0.0;
-  float edge=strip ? 0.7071*abs(past.x+past.y) : 1.0, narrow=min(min(uMove[1].x,uMove[1].z),min(uMove[2].x,uMove[2].z));
+  float edge=strip ? 0.7071*abs(past.x+past.y) : 1.0;
   Layer L=A;
   if(isB) L=B;
   vec4 lie=isB ? uMove[5] : uMove[4];
   vec2 y=isB ? vec2(bx.x,by.x) : vec2(ax.x,ay.x);
   float zoom=L.cam.w;
-  s.crowding=0.45*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow));
+  s.crowding=mix(0.23,0.45,1.0-smoothstep(1.5*px,4.0*px,min(min(uMove[1].x,uMove[1].z),min(uMove[2].x,uMove[2].z))))*(1.0-smoothstep(px,2.0*px,edge));
   if(first && s.crowding>0.12) return false;
   y=lie.xy+vec2(cos(lie.z)*y.x-sin(lie.z)*y.y, sin(lie.z)*y.x+cos(lie.z)*y.y);
   s.style=uStyle[0];
   if(isB) s.style=uStyle[1];
-  s.F=fields(L,s.style,fold(L,y),px*zoom,rad,1.0);
+  Fold f=fold(L,y);
+  s.crowding=max(s.crowding,bare(L,f,px*zoom));
+  if(first && s.crowding>0.12) return false;
+  s.F=fields(L,s.style,f,px*zoom,rad,1.0);
   s.w=uMove[0].w;
   s.F.blend=1.0;
-  s.F.dark=over(s.F.dark, 0.9*line(edge,min(0.006,0.08*narrow),1.4*px,1.0)*smoothstep(2.0*px,9.0*px,narrow));
   return true;
 }
 
@@ -339,8 +348,8 @@ bool pleat(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
 // Which tiles there are never changes. It is settled by five sets of parallel lines on the ground (de Bruijn's pentagrid): a place between the lines stands for a corner of the tiling, and
 // crossing a line steps over an edge. The place where two lines cross stands for a tile.
 // uMove[0]: the corner that all are counted from, on screen; the share; how far in the mirrors are that make the picture alike on every edge. uMove[1] and [2].x: where that corner's place is
-// between the lines of each set. uMove[2].y: its number, by which edges are told apart. .z: how long an edge is on screen where a tile shows the picture in full size. .w: how strong new outlines
-// are. uMove[3] to [5].xy: the five edges on screen. uMove[5].zw: which two are the sides of the tiles that become the room, plus 10 if it is minus that edge, and plus 100 once they show it.
+// between the lines of each set. uMove[2].y: its number, by which edges are told apart. .z: how long an edge is on screen where a tile shows the picture in full size. .w: nothing.
+// uMove[3] to [5].xy: the five edges on screen. uMove[5].zw: which two are the sides of the tiles that become the room, plus 10 if it is minus that edge, and plus 100 once they show it.
 // uMove[6]: the point of the room that the corner becomes, which way the first side runs there, and the angle to the second. uMove[7]: how long the sides are there, and how much smaller the room still is.
 
 struct Tile {
@@ -427,13 +436,12 @@ float stepped(float from, float to){ float x=clamp((uMove[0].w-from)/(to-from),0
 bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Shown s){
   Tile t=tileAt(p-uMove[0].xy);
   vec2 sides, away, q=cornered(t.u,t.a,t.b,sides,away);
-  float edge=min(away.x,away.y), thin=abs(cross2(t.a,t.b))/max(length(t.a),length(t.b)), unit=uMove[2].z, side=unit*A.cam.w, thinnest=1e3;
-  for(int m=0;m<5;m++) for(int k=0;k<m;k++) thinnest=min(thinnest,abs(cross2(edgeOf(m),edgeOf(k)))/max(length(edgeOf(m)),length(edgeOf(k))));
+  float edge=min(away.x,away.y), thin=abs(cross2(t.a,t.b))/max(length(t.a),length(t.b)), unit=uMove[2].z, side=unit*A.cam.w;
   s.w=uMove[0].z;
-  // (Four looks are enough for that here. And nobody can see ribbons a tenth of that wide)
+  // (Nobody can see ribbons a tenth of that wide)
   float ribbon=1e3;
   for(int m=0;m<5;m++) ribbon=min(ribbon,length(edgeOf(m)));
-  s.crowding=smoothstep(0.05*px,0.3*px,ribbon)*max(min(0.5*px/thin,0.23), 0.23*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,thinnest)));
+  s.crowding=smoothstep(0.05*px,0.3*px,ribbon)*max(min(0.5*px/thin,0.23), 0.23*(1.0-smoothstep(px,2.0*px,edge)));
   if(first && s.crowding>0.12) return false;
   vec2 pair=mod(uMove[5].zw,10.0);
   bool open=uMove[5].z>99.0 && (t.l==pair.x && t.k==pair.y || t.l==pair.y && t.k==pair.x);
@@ -484,7 +492,7 @@ bool collapse(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout S
     s.style=uStyle[0];
   }
   s.F.blend=1.0;
-  s.F.dark=over(s.F.dark, uMove[2].w*line(edge,min(0.006,0.1*thin),1.4*px,1.0)*smoothstep(2.0*px,7.0*px,thin));
+  s.F.wash=max(s.F.wash,1.0-smoothstep(0.004,0.03,thin));      // in a tile as thin as a hair the picture would be a row of specks, so that one is a plain line
   return true;
 }
 
@@ -500,20 +508,25 @@ bool drift(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
   float k=floor(at/pitch+0.5), off=at-k*pitch, edge=abs(abs(off)-half2)*grows, narrow=2.0*grows*min(half1,half2);
   bool isB=abs(off)<half2;
   s.w=uMove[0].w;
-  s.crowding=max(0.23*(1.0-smoothstep(px,2.0*px,edge))*(1.0-smoothstep(1.5*px,4.0*px,narrow))*smoothstep(0.05*px,0.3*px,narrow), 0.5*px/max(grows*pitch,1e-6));
+  s.crowding=max(0.23*(1.0-smoothstep(px,2.0*px,edge))*smoothstep(0.05*px,0.3*px,narrow), 0.5*px/max(grows*pitch,1e-6));
   if(first && s.crowding>0.12) return false;
   if(isB){                                         // in the middle of every leaf stands a wall
     vec2 y=uMove[3].xy+rot(-uMove[3].z)*vec2(on*B.cam.w, k*uMove[3].w+off*grows*B.cam.w);
     s.style=uStyle[1];
-    s.F=fields(B,uStyle[1],fold(B,y),px*B.cam.w,rad,1.0);
+    Fold f=fold(B,y);
+    s.crowding=max(s.crowding,bare(B,f,px*B.cam.w));
+    if(first && s.crowding>0.12) return false;
+    s.F=fields(B,uStyle[1],f,px*B.cam.w,rad,1.0);
   } else {                                         // (a leaf stays as it is, and only shows less. The middle goes off without it)
     float j=k+(off>0.0 ? 0.5 : -0.5), past=at-j*pitch, turn=past*bent, low=sin(0.5*turn);
     vec2 v=vec2(uMove[1].w+on-(bent>0.0 ? 2.0*low*low*grows/bent : 0.0), past*grows*(abs(turn)>1e-3 ? sin(turn)/turn : 1.0));
     s.style=uStyle[0];
-    s.F=fields(A,uStyle[0],fold(A,uMove[2].xy+rot(-uMove[2].z-2.0*j*uMove[2].w)*v*A.cam.w),px*A.cam.w,rad,1.0);
+    Fold f=fold(A,uMove[2].xy+rot(-uMove[2].z-2.0*j*uMove[2].w)*v*A.cam.w);
+    s.crowding=max(s.crowding,bare(A,f,px*A.cam.w));
+    if(first && s.crowding>0.12) return false;
+    s.F=fields(A,uStyle[0],f,px*A.cam.w,rad,1.0);
   }
   s.F.blend=1.0;
-  s.F.dark=over(s.F.dark, 0.9*line(edge,min(0.006,0.08*narrow),1.4*px,1.0)*smoothstep(2.0*px,9.0*px,narrow));
   return true;
 }
 

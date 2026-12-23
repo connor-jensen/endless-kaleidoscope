@@ -357,10 +357,12 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
     if(w<0.5){
       Fold f=landed(A,z,edge,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,floor(uMove[5].z)-8.0*wallB,swapA);
       if(dwindles(A)) s.crowding=px*f.size/roomOf(A);
+      s.crowding=max(s.crowding,bare(A,f,px));
       s.w=0.0; s.F=fields(A,uStyle[0],f,px,rad,1.0);
     } else {
       Fold f=landed(B,z,edge,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,swapB);
       if(dwindles(B)) s.crowding=px*f.size/roomOf(B);
+      s.crowding=max(s.crowding,bare(B,f,px));
       s.w=1.0; s.F=fields(B,uStyle[1],f,px,rad,1.0); s.style=uStyle[1];
     }
     return true;
@@ -369,10 +371,12 @@ bool curved(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Sho
   if(w<1.0){
     fa=landed(A,z,edge,mod(flags,2.0)>0.5,uMove[6],uMove[5].x,uMove[1].w,floor(uMove[5].z)-8.0*wallB,swapA);
     if(dwindles(A)) s.crowding=px*fa.size/roomOf(A);
+    s.crowding=max(s.crowding,bare(A,fa,px));
   }
   if(w>0.0){
     fb=landed(B,z,edge,turnedB>0.5,uMove[7],uMove[5].y,uMove[5].w,wallB,swapB);
     if(dwindles(B)) s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+    s.crowding=max(s.crowding,bare(B,fb,px));
   }
   mostLooks=isQuilt(A) && w<0.5 || isQuilt(B) && w>=0.5 || w>0.0 && w<1.0 ? 3.0 : 6.0;
   if(first && s.crowding>0.12) return false;       // CROWDED in main.glsl

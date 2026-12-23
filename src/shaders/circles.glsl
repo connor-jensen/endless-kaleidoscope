@@ -7,7 +7,7 @@ const float CROWDED_ROOM=0.12;                   // CROWDED in main.glsl, which 
 
 // Hands over the fields of one scene. f: where the point is in it. px: the size of a pixel in its layout, before any mirror.
 bool shown(Layer L, Style st, float which, Fold f, float px, float rad, float room, bool first, inout Shown s){
-  s.crowding=px*f.size/room;
+  s.crowding=max(px*f.size/room,bare(L,f,px));
   if(first && s.crowding>CROWDED_ROOM) return false;
   s.F=fields(L,st,f,px,rad,1.0); s.style=st; s.w=which; s.light=f.traps;
   return true;

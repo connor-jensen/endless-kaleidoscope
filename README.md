@@ -172,6 +172,8 @@ The rest follows the same rule:
 - **The tilings after them** work in the same ways. Twelvefold cuts squares and triangles so that every side is a true mirror. The limit, after
   Escher, halves its tiles for ever towards the walls. The vortex cuts rings of triangles through the middle and slides one half along, which makes a
   spiral whose arms keep one width. The blocks are a flat tiling shaded to look like cubes.
+- **No tile has an outline**, in any layout or change, except the panes of the rose window, which have lead between them. Pixels on the
+  edge of a tile take several looks instead, so that it is smooth: see `bare` in `fields.glsl`.
 - **Maps that only turn and resize** carry one layout into the shape of another. The quilt presses the disc into squares and triangles, the tracery unrolls the
   ball over the whole plane, and the lagoons press discs into the lobes of a Julia set. Finding the way back through that last map step by step was most
   of its cost, so it is a short power series instead (`unlobed` in `folds.glsl`).

@@ -1054,6 +1054,12 @@ void beads(vec2 s, float pm, vec4 knobs, inout Fields F){
 // Whether a build has any use for a texture: see HAS_FAMILY in folds.glsl.
 #define HAS_RECIPE(n) (RECIPE_A<0 || RECIPE_A==n || RECIPE_B==n)
 
+// How crowded a pixel counts as because the edge of a tile without an outline runs through it: that takes four looks, or it would be jagged. (Sixteen were twice as slow where tiles are small.)
+float bare(Layer L, Fold f, float px){
+  float pq=px*f.size;
+  return isBare(L) ? 0.23*(1.0-smoothstep(pq,1.6*pq,f.edge)) : 0.0;
+}
+
 // One scene's fields at a folded point: its material, then its mirror lines laid on top.
 // px is the size of a pixel where the point was before it was folded. Every edge is blended over at least that much.
 // presence is how much of this pixel belongs to this scene, 0 to 1.
@@ -1099,13 +1105,13 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
     fine=smoothstep(0.5,1.4,pq/L.p1.w);
   }
   if(isParquet(L)){
-    // p1.z: 1 to swap light and dark in half the tiles (and the limit has a third kind, in the accent colour). They meet at a shared middle value, under an outline, so tone has no jumps. p1.w: the size of a tile
+    // p1.z: 1 to swap light and dark in half the tiles (and the limit has a third kind, in the accent colour). Under lead they meet at a shared middle value. p1.w: the size of a tile
     if(f.odd>1.5) F.accent=0.75*smoothstep(0.2,0.6,F.tone);
     else if(f.odd*L.p1.z>0.5){ F.tone=1.02-F.tone; F.accent=0.0; }
-    float own=smoothstep(0.0,max(0.02*L.p1.w,2.0*pq),f.edge);
+    float own=isBare(L) ? 1.0 : smoothstep(0.0,max(0.02*L.p1.w,2.0*pq),f.edge);
     F.tone=mix(0.5,F.tone,own); F.accent*=own;
     if(isRose(L)){ F.light=mix(1.0,F.light,own); F.glow*=own; F.bright*=own; }     // its panes do not agree, so here nothing of them may reach the lead
-    F.dark=over(F.dark, 0.9*line(f.edge, 0.016*L.p1.w, 1.6*pq, presence));
+    if(!isBare(L)) F.dark=over(F.dark, 0.9*line(f.edge, 0.016*L.p1.w, 1.6*pq, presence));
   }
 
   F.wash=max(F.wash, fine);
@@ -1116,7 +1122,8 @@ Fields fields(Layer L, Style st, Fold f, float px, float rad, float presence){
   float vein=smoothstep(0.0, max(2.0*L.lines.z,2.0*pq), f.edge);
   if((L.recipe>5.5 && L.recipe<7.5) || L.recipe>9.5) vein=1.0;   // silk, labyrinths and the textures after filigree run on across a mirror, so no line is drawn there
   float lined=1.0;
-  if(dwindles(L)){ F.blend=1.0; lined=1.0-F.wash; }  // where tiles are too small to see, so are their lines
+  if(isBare(L)){ vein=1.0; lined=0.0; }           // nor where tiles do without an outline
+  if(dwindles(L)){ F.blend=1.0; lined*=1.0-F.wash; }  // where tiles are too small to see, so are their lines
   F.light*=mix(0.91, f.tint, vein);
   F.bright=over(F.bright, line(f.edge-0.5*pq, L.lines.z, 1.5*pq, presence)*L.lines.x*lined);
   F.dark=over(F.dark, line(f.edge, 2.0*L.lines.z, 2.0*pq, presence)*L.lines.y*lined);

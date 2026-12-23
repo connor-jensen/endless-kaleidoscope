@@ -147,7 +147,7 @@ const tilt = {
     return {
       stage: 11, morph: t,
       move: [...edges.flat(), lerp(p[0], q[0], over), lerp(p[1], q[1], over),  ...corner, axis,  t, share >= CLOSED ? 1 : 0, ...place,
-        ...long, way, 0,  last, share < CLOSED ? 0 : ease(0, 0.35, Math.sin(apart)), Math.cos(angle), Math.sin(angle),  full[0] / sides[0], full[1] / sides[1]],
+        ...long, way, 0,  last, 0, Math.cos(angle), Math.sin(angle),  full[0] / sides[0], full[1] / sides[1]],
       layers: bends ? [layers[0], straightened(layers[1], ease(BENT - 0.06, 1, whole))] : layers,
     };
   },
@@ -329,7 +329,7 @@ const collapse = {
     const [p, q] = [shown(now, corner), shown(then, place)];
     return {
       stage: 14, morph: t,
-      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), t, Math.min(1, share / 0.32),  ...between2, number, unit, 0.9 * ease(0, 0.2, share) * (1 - ease(0.9, 1, share)),
+      move: [lerp(p[0], q[0], over), lerp(p[1], q[1], over), t, Math.min(1, share / 0.32),  ...between2, number, unit, 0,
         ...edgesOf(plan, facing, apart, sides, unit * Math.max(LEAST, 1 - ease(0.3, 1, share))).flat(), pair[0] + open, pair[1],  ...place, way, angle,  ...long, full[0] / sides[0], full[1] / sides[1]],
       layers,
     };
@@ -351,7 +351,7 @@ const stack = {
     const unit = a.tile / now.zoom, full = b.side / then.zoom, side = unit * (full / unit) ** ease(BEGIN, 1, share) * swell ** (ease(BEGIN, ALONE, share) * (1 - ease(ALONE, 1, share))), [p, q] = [shown(now, corner), shown(then, place)], at = [lerp(p[0], q[0], over), lerp(p[1], q[1], over)];
     if (share < ALONE) return {
       stage: 15, morph: t,
-      move: [...at, t, Math.min(1, share / (BEGIN + 0.01)),  ...between2, number, unit, 0.9 * ease(0, 0.2, share) * (1 - ease(0.4, ALONE, share)),
+      move: [...at, t, Math.min(1, share / (BEGIN + 0.01)),  ...between2, number, unit, 0,
         ...edgesOf(plan, facing, apart, [side, side], unit * Math.max(LEAST, 1 - ease(BEGIN, ALONE, share))).flat(), pair[0] + (share >= flat ? 100 : 0), pair[1],  axis, 0, 0, 0,  b.side, 0, 0, 0],
       layers,
     };

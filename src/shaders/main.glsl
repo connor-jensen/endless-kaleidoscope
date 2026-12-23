@@ -39,6 +39,7 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     Fold f=fold(A,camFwd(A,p));
     px*=A.cam.w;
     if(dwindles(A)) crowding=px*f.size/roomOf(A);
+    crowding=max(crowding,bare(A,f,px));
     if(first && crowding>CROWDED) return vec3(0.0);
     F=fields(A,uStyle[0],f,px,rad,1.0);
     light=f.traps;
@@ -65,10 +66,12 @@ vec3 picture(vec2 p, float px, bool first, out float crowding, out float settled
     // reflection alike, and the last of A is a window in the middle of each cell.
     if(morphing) w=wave(0.86*fb.order+0.14*noise((isRose(B) ? fb.back : fb.q)*3.0+1.7));      // (from one pane of a rose window to the next, q jumps)
 
+    if(w>0.001) crowding=max(crowding,bare(B,fb,pb));
     Fold fa=plainFold();
     if(w<0.999){
       fa=fold(A,camFwd(A,camInv(B,fb.back)));
       if(dwindles(A)) crowding=max(crowding, pa*fa.size/roomOf(A));
+      crowding=max(crowding,bare(A,fa,pa));
     }
     if(first && crowding>CROWDED) return vec3(0.0);
 

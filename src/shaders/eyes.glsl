@@ -225,13 +225,13 @@ bool wound(vec2 p, float px, float rad, bool first, Layer A, Layer B, inout Show
     if(own && (asB || share>0.0)){
       float fit=uMove[7].z, middle=floor(x+0.5);
       fb=eyeTile(B,cmul(vec2((middle+(x-middle)*fit-0.5)*uMove[4].x+uMove[4].y,(uMove[2].z+u.y*fit)*uMove[4].x),uMove[4].zw),size*uMove[4].x*fit);
-      s.crowding=max(s.crowding,px*fb.size/roomOf(B));
+      s.crowding=max(s.crowding,max(px*fb.size/roomOf(B),bare(B,fb,px)));
       if(asB) share=onMirrors(B,fb,px,open);
     }
     if(!own && (asA || share<1.0)){
       float fit=uMove[7].y, middle=floor(x)+0.5;
       fa=eyeTile(A,cmul(vec2((middle+(x-middle)*fit)*uMove[3].x+uMove[3].y,(uMove[2].y+u.y*fit)*uMove[3].x),uMove[3].zw),size*uMove[3].x*fit);
-      s.crowding=max(s.crowding,px*fa.size/roomOf(A));
+      s.crowding=max(s.crowding,max(px*fa.size/roomOf(A),bare(A,fa,px)));
       if(asA) share=onMirrors(A,fa,px,open);
     }
   }
