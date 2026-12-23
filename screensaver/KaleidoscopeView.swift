@@ -205,16 +205,23 @@ private final class Ticker: NSObject {
 /// Since macOS 14 it no longer calls stopAnimation when a screensaver is dismissed, and it makes a new view each time one
 /// starts. Left alone, the old ones would go on drawing unseen. So: listen for the dismissal, stop then, and end the
 /// process that hosts us, which is the only way to be sure nothing is left behind. The system starts a new one when needed.
-private final class Showings {
+private final class Showings: NSObject {
     static let shared = Showings()
     private let views = NSHashTable<KaleidoscopeView>.weakObjects()
     private var leaving: DispatchWorkItem?
 
-    private init() {
+    private override init() {
+        super.init()
         let center = DistributedNotificationCenter.default()
         for name in ["com.apple.screensaver.willstop", "com.apple.screensaver.didstop", "com.apple.screenIsUnlocked"] {
-            center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in self?.dismissed(name) }
+            // at once: otherwise they may be held back for as long as the process is not the one in front, which one that hosts a screensaver need not be
+            center.addObserver(self, selector: #selector(heard(_:)), name: Notification.Name(name), object: nil, suspensionBehavior: .deliverImmediately)
         }
+    }
+
+    @objc private func heard(_ message: Notification) {
+        let name = message.name.rawValue
+        DispatchQueue.main.async { self.dismissed(name) }
     }
 
     func add(_ view: KaleidoscopeView) { views.add(view) }
